@@ -10,11 +10,11 @@ enum TeacherSessionError: Error, Equatable {
 /// The one entry point the UI (and the tests) use: the teacher's Subjects, their lists and Defenses.
 @Observable
 final class TeacherSession {
-    private let gateway: any SubjectSpreadsheetGateway
+    let gateway: any SubjectSpreadsheetGateway
     private let store: any WorkingCopyStore
     private let now: () -> Date
     private let timeZone: TimeZone
-    private var copy: WorkingCopy
+    private(set) var copy: WorkingCopy
 
     init(gateway: any SubjectSpreadsheetGateway, store: any WorkingCopyStore, now: @escaping () -> Date = Date.init, timeZone: TimeZone = .current) throws {
         self.gateway = gateway
@@ -70,6 +70,7 @@ final class TeacherSession {
         // Another call may have connected the Subject while the gateway was busy.
         _ = try disconnectedSubject(subject.id)
         try commit { $0.subjects[$0.indexOfSubject(subject.id)].subject.connection = connection }
+        try await pull(subjectID: subject.id)
     }
 
     private func ensureSheets(of connection: SpreadsheetConnection) async throws {
@@ -84,7 +85,7 @@ final class TeacherSession {
 
     // MARK: Lookup and persistence
 
-    private func subjectState(_ id: UUID) throws -> SubjectState {
+    func subjectState(_ id: UUID) throws -> SubjectState {
         guard let state = copy.subjects.first(where: { $0.subject.id == id }) else { throw TeacherSessionError.unknownSubject }
         return state
     }
@@ -96,7 +97,7 @@ final class TeacherSession {
     }
 
     /// Applies `change` to a copy and saves it; the live working copy changes only if saving succeeds.
-    private func commit(_ change: (inout WorkingCopy) -> Void) throws {
+    func commit(_ change: (inout WorkingCopy) -> Void) throws {
         var updated = copy
         change(&updated)
         try store.save(updated)

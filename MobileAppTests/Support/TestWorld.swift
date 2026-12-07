@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 @testable import MobileApp
 
 /// A teacher's phone and spreadsheet: a session wired to an in-memory spreadsheet with an adjustable clock.
@@ -31,6 +32,21 @@ final class TestWorld {
 
     func restart() throws {
         session = try Self.makeSession(gateway: sheets, store: store, clock: clock)
+    }
+
+    /// The unprefixed title of a sheet in a spreadsheet the app created.
+    func sheet(_ kind: SheetKind) -> String { kind.rawValue }
+
+    /// A Subject connected to a new spreadsheet, with the given rows added by the teacher and pulled.
+    func connectedSubject(_ name: String = "Web development", students: [[String]] = [], works: [[String]] = [], questions: [[String]] = []) async throws -> (subject: Subject, spreadsheet: SpreadsheetID) {
+        let subject = try session.createSubject(name: name)
+        try await session.connectToNewSpreadsheet(subjectID: subject.id)
+        let spreadsheet = try #require(session.subjects.first { $0.id == subject.id }?.connection?.spreadsheetID)
+        for row in students { sheets.teacherAppendRow(row, sheet: sheet(.students), in: spreadsheet) }
+        for row in works { sheets.teacherAppendRow(row, sheet: sheet(.works), in: spreadsheet) }
+        for row in questions { sheets.teacherAppendRow(row, sheet: sheet(.questions), in: spreadsheet) }
+        try await session.syncNow()
+        return (subject, spreadsheet)
     }
 
     private static func makeSession(gateway: InMemorySubjectSpreadsheet, store: any WorkingCopyStore, clock: Clock) throws -> TeacherSession {

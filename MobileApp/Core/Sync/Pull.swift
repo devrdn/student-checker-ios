@@ -1,0 +1,125 @@
+import Foundation
+
+/// Reading the teacher's lists from the Subject Spreadsheet, which is the master copy for them.
+extension TeacherSession {
+    func students(subjectID: UUID) -> [Student] {
+        (try? subjectState(subjectID))?.students.sortedBySurname() ?? []
+    }
+
+    func groups(subjectID: UUID) -> [String] {
+        Array(Set(students(subjectID: subjectID).map(\.group))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    func subgroups(subjectID: UUID, group: String) -> [String] {
+        let names = students(subjectID: subjectID).filter { $0.group == group }.compactMap(\.subgroup)
+        return Array(Set(names)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    func works(subjectID: UUID) -> [Work] {
+        (try? subjectState(subjectID))?.works ?? []
+    }
+
+    func preparedQuestions(subjectID: UUID, workID: UUID) -> [PreparedQuestion] {
+        ((try? subjectState(subjectID))?.questions ?? []).filter { $0.workID == workID }
+    }
+
+    /// Pulls every connected Subject.
+    func syncNow() async throws {
+        for subject in subjects where subject.connection != nil {
+            try await pull(subjectID: subject.id)
+        }
+    }
+
+    /// Replaces the Subject's Students, Works and Prepared Questions with what the spreadsheet holds,
+    /// writing IDs for hand-added rows back into it.
+    func pull(subjectID: UUID) async throws {
+        guard let connection = try subjectState(subjectID).subject.connection else { throw TeacherSessionError.notConnected }
+        let spreadsheet = connection.spreadsheetID
+
+        let students = try await pullStudents(connection, spreadsheet)
+        let works = try await pullWorks(connection, spreadsheet)
+        let questions = try await pullQuestions(connection, spreadsheet, works: works)
+
+        // The working copy may have changed during the awaits above: only replace the lists.
+        guard (try? subjectState(subjectID)) != nil else { return }
+        try commit {
+            let index = $0.subjects.firstIndex { $0.subject.id == subjectID }!
+            $0.subjects[index].students = students
+            $0.subjects[index].works = works
+            $0.subjects[index].questions = questions
+        }
+    }
+
+    // MARK: Sheets
+
+    private func dataRows(_ kind: SheetKind, _ connection: SpreadsheetConnection, _ spreadsheet: SpreadsheetID) async throws -> [(row: Int, cells: [String])] {
+        let rows = try await gateway.readRows(sheet: connection.title(of: kind), in: spreadsheet)
+        return rows.enumerated().dropFirst().map { index, cells in (index, cells) }
+    }
+
+    private func pullStudents(_ connection: SpreadsheetConnection, _ spreadsheet: SpreadsheetID) async throws -> [Student] {
+        var seen = Set<UUID>()
+        var students: [Student] = []
+        for (row, cells) in try await dataRows(.students, connection, spreadsheet) {
+            let name = normalizedName(cells.cell(1))
+            guard !name.isEmpty else { continue }
+            let id = try await claimID(cells.cell(0), seen: &seen, row: row, sheet: connection.title(of: .students), spreadsheet)
+            let subgroup = normalizedName(cells.cell(3))
+            students.append(Student(id: id, fullName: name, group: normalizedName(cells.cell(2)), subgroup: subgroup.isEmpty ? nil : subgroup))
+        }
+        return students
+    }
+
+    private func pullWorks(_ connection: SpreadsheetConnection, _ spreadsheet: SpreadsheetID) async throws -> [Work] {
+        var seen = Set<UUID>()
+        var works: [Work] = []
+        for (row, cells) in try await dataRows(.works, connection, spreadsheet) {
+            let name = normalizedName(cells.cell(1))
+            guard !name.isEmpty else { continue }
+            let kind: WorkKind = normalizedName(cells.cell(2)).caseInsensitiveCompare("individual") == .orderedSame ? .individual : .lab
+            if kind == .individual, works.contains(where: { $0.kind == .individual }) { continue }
+            let id = try await claimID(cells.cell(0), seen: &seen, row: row, sheet: connection.title(of: .works), spreadsheet)
+            works.append(Work(id: id, name: name, kind: kind))
+        }
+        return works
+    }
+
+    private func pullQuestions(_ connection: SpreadsheetConnection, _ spreadsheet: SpreadsheetID, works: [Work]) async throws -> [PreparedQuestion] {
+        let title = connection.title(of: .questions)
+        var seen = Set<UUID>()
+        var questions: [PreparedQuestion] = []
+        for (row, cells) in try await dataRows(.questions, connection, spreadsheet) {
+            let text = cells.cell(2).trimmingCharacters(in: .whitespacesAndNewlines)
+            let workCell = normalizedName(cells.cell(1))
+            let work = UUID(uuidString: workCell).flatMap { id in works.first { $0.id == id } }
+                ?? works.first { $0.name.caseInsensitiveCompare(workCell) == .orderedSame }
+            guard !text.isEmpty, let work else { continue }
+
+            let existing = UUID(uuidString: cells.cell(0)).flatMap { seen.contains($0) ? nil : $0 }
+            let id = existing ?? UUID()
+            seen.insert(id)
+            if existing == nil || workCell != work.id.uuidString {
+                try await gateway.updateRow([.text(id.uuidString), .text(work.id.uuidString)], at: row, sheet: title, in: spreadsheet)
+            }
+            questions.append(PreparedQuestion(id: id, workID: work.id, text: text))
+        }
+        return questions
+    }
+
+    /// The ID in a row's first cell if it is a UUID not used by an earlier row; otherwise a new one, written back.
+    private func claimID(_ cell: String, seen: inout Set<UUID>, row: Int, sheet: String, _ spreadsheet: SpreadsheetID) async throws -> UUID {
+        if let id = UUID(uuidString: cell), !seen.contains(id) {
+            seen.insert(id)
+            return id
+        }
+        let id = UUID()
+        try await gateway.updateRow([.text(id.uuidString)], at: row, sheet: sheet, in: spreadsheet)
+        seen.insert(id)
+        return id
+    }
+}
+
+private extension Array where Element == String {
+    /// A missing cell reads as "".
+    func cell(_ index: Int) -> String { index < count ? self[index] : "" }
+}
