@@ -12,8 +12,8 @@ enum TeacherSessionError: Error, Equatable {
 final class TeacherSession {
     let gateway: any SubjectSpreadsheetGateway
     private let store: any WorkingCopyStore
-    private let now: () -> Date
-    private let timeZone: TimeZone
+    let now: () -> Date
+    let timeZone: TimeZone
     private(set) var copy: WorkingCopy
     /// Lets one push or pull run at a time.
     let syncGate = SyncGate()

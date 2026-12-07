@@ -64,8 +64,13 @@ extension TeacherSession {
             try await upsertRow(id: id, [.text(question.workID.uuidString), .text(question.text)], in: .questions, connection)
         case .deleteQuestion(let id):
             try await deleteRow(id: id, in: .questions, connection)
-        case .upsertJournal, .deleteJournal, .refreshSummaryCell:
-            // Journal rows and Summary cells are not written yet.
+        case .upsertJournal(let id):
+            guard let cells = journalRow(defenseID: id, in: state) else { return }
+            try await upsertRow(id: id, Array(cells.dropFirst()), in: .journal, connection)
+        case .deleteJournal(let id):
+            try await deleteRow(id: id, in: .journal, connection)
+        case .refreshSummaryCell:
+            // Summary cells are not written yet.
             break
         }
     }
