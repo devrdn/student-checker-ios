@@ -54,10 +54,13 @@ final class TeacherSession {
         try await connect(subject, to: SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: nil))
     }
 
-    /// Adds the Subject's sheets, prefixed with its name, to a spreadsheet the teacher already has.
+    /// Adds the Subject's sheets, prefixed with its name, to a spreadsheet the teacher already has. A spreadsheet
+    /// that already holds the five unprefixed sheets (one the app created for a Subject) is used as it is.
     func connectToExistingSpreadsheet(subjectID: UUID, spreadsheetID: SpreadsheetID) async throws {
         let subject = try disconnectedSubject(subjectID)
-        try await connect(subject, to: SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: subject.name))
+        let titles = Set(try await gateway.sheetTitles(in: spreadsheetID))
+        let isAppCreated = SheetKind.allCases.allSatisfy { titles.contains($0.rawValue) }
+        try await connect(subject, to: SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: isAppCreated ? nil : subject.name))
     }
 
     /// Keeps the spreadsheet and its sheets; only the phone forgets the connection.

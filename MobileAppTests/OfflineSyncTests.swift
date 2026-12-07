@@ -133,6 +133,18 @@ struct OfflineSyncTests {
         #expect(!s.pending)
     }
 
+    @Test func editFindsJournalRowWhoseIDTheTeacherRetyped() async throws {
+        let s = try await setUp()
+        let defense = try await s.record(s.shevchenko, grade: 5)
+        let journal = s.world.sheet(.journal)
+        s.sheets.teacherSetCell(.text(" \(defense.id.uuidString.lowercased()) "), "A2", sheet: journal, in: s.spreadsheet)
+
+        _ = try await s.session.updateDefense(id: defense.id, questions: [], grade: 8, note: "")
+
+        #expect(s.journal.dropFirst().map { [$0[0], $0[8]] } == [[defense.id.uuidString, "8"]])
+        #expect(!s.pending)
+    }
+
     @Test func concurrentRecordsBothSurvive() async throws {
         let s = try await setUp()
         async let a = s.record(s.shevchenko, answers(.answered))

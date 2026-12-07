@@ -13,18 +13,7 @@ struct FakeCell: Equatable {
     var background: CellBackground = .none
     var otherFormatting: String?
 
-    var displayedText: String {
-        switch content {
-        case .empty, .formula: ""
-        case .text(let text): text
-        case .number(let number): Self.format(number)
-        }
-    }
-
-    private static func format(_ number: Double) -> String {
-        if number == number.rounded(), abs(number) < 1e15 { return String(Int64(number)) }
-        return String(number)
-    }
+    var displayedText: String { content.displayedText }
 }
 
 /// A sheet's cells. Rows may be ragged; a missing cell is an empty cell. Hidden flags move with their row or column.
@@ -54,10 +43,19 @@ private struct FakeSheet {
     }
 
     var displayedRows: [[String]] {
-        var rows = cells.map { row in
-            var texts = row.map(\.displayedText)
-            while texts.last == "" { texts.removeLast() }
-            return texts
+        Self.trimmed(cells.map { $0.map(\.displayedText) }, empty: "")
+    }
+
+    var contentRows: [[CellContent]] {
+        Self.trimmed(cells.map { $0.map(\.content) }, empty: .empty)
+    }
+
+    /// Without trailing empty cells and trailing empty rows.
+    private static func trimmed<Value: Equatable>(_ rows: [[Value]], empty: Value) -> [[Value]] {
+        var rows = rows.map { row in
+            var row = row
+            while row.last == empty { row.removeLast() }
+            return row
         }
         while rows.last?.isEmpty == true { rows.removeLast() }
         return rows
@@ -136,6 +134,8 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     var failNextWriteAfterApplying = false
     /// Mutating gateway calls that applied.
     private(set) var writeCount = 0
+    /// Reading gateway calls that returned.
+    private(set) var readCount = 0
 
     private var spreadsheets: [FakeSpreadsheet] = []
     private var nextNumber = 1
@@ -155,7 +155,7 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
 
     func sheetTitles(in spreadsheet: SpreadsheetID) async throws -> [String] {
         try await connect()
-        return try sheetTitles(ofExisting: spreadsheet)
+        return try finishRead(sheetTitles(ofExisting: spreadsheet))
     }
 
     func addSheet(title: String, rows: [[String]], hiddenRows: Set<Int>, hiddenColumns: Set<Int>, in spreadsheet: SpreadsheetID) async throws {
@@ -166,7 +166,12 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
 
     func readRows(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[String]] {
         try await connect()
-        return try withSheet(sheet, in: spreadsheet) { $0.displayedRows }
+        return try finishRead(withSheet(sheet, in: spreadsheet) { $0.displayedRows })
+    }
+
+    func readContents(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[CellContent]] {
+        try await connect()
+        return try finishRead(withSheet(sheet, in: spreadsheet) { $0.contentRows })
     }
 
     func appendRow(_ values: [CellContent], sheet: String, in spreadsheet: SpreadsheetID) async throws {
@@ -198,11 +203,6 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         try await connect()
         try mutateSheet(sheet, in: spreadsheet) { try $0.move(dimension, from: from, to: to) }
         try finishWrite()
-    }
-
-    func readCell(row: Int, column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws -> CellContent {
-        try await connect()
-        return try withSheet(sheet, in: spreadsheet) { $0.cell(row: row, column: column).content }
     }
 
     func writeCell(_ content: CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
@@ -310,6 +310,11 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     private func connect() async throws {
         await Task.yield()
         if isOffline { throw GatewayError.offline }
+    }
+
+    private func finishRead<T>(_ result: T) -> T {
+        readCount += 1
+        return result
     }
 
     private func finishWrite() throws {

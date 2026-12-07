@@ -58,7 +58,7 @@ extension TeacherSession {
     func recordDefense(studentID: UUID, questions: [AskedQuestionInput], grade: Int?, note: String) async throws -> DefenseRecord {
         guard let pair else { throw TeacherSessionError.noPair }
         let state = try subjectState(pair.subjectID)
-        guard state.students.contains(where: { $0.id == studentID }) else { throw TeacherSessionError.unknownStudent }
+        try checkStillListed(studentID: studentID, workID: pair.workID, in: state)
         let (asked, added) = try askedQuestions(questions, grade: grade, workID: pair.workID, in: state)
 
         let defense = Defense(id: UUID(), studentID: studentID, workID: pair.workID, recordedAt: now(), askedQuestions: asked, grade: grade, note: note)
@@ -77,7 +77,7 @@ extension TeacherSession {
     func updateDefense(id: UUID, questions: [AskedQuestionInput], grade: Int?, note: String) async throws -> DefenseRecord {
         let (subjectID, original) = try defenseLocation(id)
         let state = try subjectState(subjectID)
-        guard state.students.contains(where: { $0.id == original.studentID }) else { throw TeacherSessionError.unknownStudent }
+        try checkStillListed(studentID: original.studentID, workID: original.workID, in: state)
         let (asked, added) = try askedQuestions(questions, grade: grade, workID: original.workID, in: state)
 
         var defense = original
@@ -94,10 +94,14 @@ extension TeacherSession {
         return updated
     }
 
-    /// Removes a Defense and its Journal row; the Student's other Defenses of the Work are renumbered.
+    /// Removes a Defense and its Journal row; the Student's other Defenses of the Work are renumbered. Refused,
+    /// like an edit, while the Student or the Work is gone from the lists, since the renumbered Journal rows could
+    /// not be written.
     func deleteDefense(id: UUID) async throws {
         let (subjectID, defense) = try defenseLocation(id)
-        let remaining = try subjectState(subjectID).defenses.filter {
+        let state = try subjectState(subjectID)
+        try checkStillListed(studentID: defense.studentID, workID: defense.workID, in: state)
+        let remaining = state.defenses.filter {
             $0.id != id && $0.studentID == defense.studentID && $0.workID == defense.workID
         }
         let operations = [OutboxOperation.deleteJournal(id)]
@@ -145,6 +149,13 @@ extension TeacherSession {
             if let defense = state.defenses.first(where: { $0.id == id }) { return (state.subject.id, defense) }
         }
         throw TeacherSessionError.unknownDefense
+    }
+
+    /// A Defense is recorded, edited or deleted only while its Student and Work are in the Subject's lists:
+    /// otherwise its Journal row cannot be written. A pull that removes them leaves their Defenses as they are.
+    private func checkStillListed(studentID: UUID, workID: UUID, in state: SubjectState) throws {
+        guard state.students.contains(where: { $0.id == studentID }) else { throw TeacherSessionError.unknownStudent }
+        guard state.works.contains(where: { $0.id == workID }) else { throw TeacherSessionError.unknownWork }
     }
 
     /// The Asked Questions for `inputs`, and the Prepared Questions the typed ones add to the Work. Checks the

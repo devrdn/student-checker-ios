@@ -104,6 +104,19 @@ struct DeviceFootprintTests {
         #expect(try contents(of: temporary).isEmpty)
     }
 
+    @Test func housekeepingRunsWhenClockWentBackwards() async throws {
+        let s = try await setUp()
+        let temporary = try TestWorld.makeTemporaryDirectory()
+        let caches = try TestWorld.makeTemporaryDirectory()
+        await s.session.performHousekeepingIfDue(temporaryDirectory: temporary, cachesDirectory: caches)
+
+        s.world.setToday("2026-09-10")
+        try Data("leftover".utf8).write(to: temporary.appendingPathComponent("leftover.tmp"))
+        await s.session.performHousekeepingIfDue(temporaryDirectory: temporary, cachesDirectory: caches)
+
+        #expect(try contents(of: temporary).isEmpty)
+    }
+
     @Test func housekeepingKeepsDefenses() async throws {
         let s = try await setUp(store: fileStore())
         let first = try await s.record(grade: 4)
@@ -129,6 +142,32 @@ struct DeviceFootprintTests {
 
         let previous = s.world.session.previousDefenses(studentID: s.shevchenko.id, workID: s.lab1.id)
         #expect(previous.map(\.id) == recorded)
+    }
+
+    // MARK: Requests
+
+    @Test func savingDefenseReadsAsOftenForAnyNumberOfStudents() async throws {
+        let small = try await readsForOneDefense(studentCount: 10)
+        let large = try await readsForOneDefense(studentCount: 100)
+
+        #expect(large == small)
+        #expect(small <= 3)
+    }
+
+    /// Gateway reads of one online Defense save in a Subject with `studentCount` Students and one Lab.
+    private func readsForOneDefense(studentCount: Int) async throws -> Int {
+        let world = try TestWorld()
+        let students = (0..<studentCount).map { ["", "Student\($0) Taras", "21-1"] }
+        let (subject, _) = try await world.connectedSubject(students: students, works: [["", "Lab 1", "Lab"]])
+        let student = try #require(world.session.students(subjectID: subject.id).first)
+        let lab1 = try #require(world.session.works(subjectID: subject.id).first)
+        try world.session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
+        let readsBefore = world.sheets.readCount
+
+        _ = try await world.session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+
+        #expect(!world.session.hasPendingChanges(subjectID: subject.id))
+        return world.sheets.readCount - readsBefore
     }
 
     private func contents(of directory: URL) throws -> [String] {

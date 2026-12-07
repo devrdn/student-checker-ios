@@ -70,7 +70,7 @@ extension TeacherSession {
     }
 
     /// The one place that turns an operation into gateway calls. An upsert whose item is no longer
-    /// on the phone does nothing, which drops it.
+    /// on the phone does nothing, which drops it. A Journal upsert whose row cannot be built throws instead.
     private func perform(_ operation: OutboxOperation, subjectID: UUID, connection: SpreadsheetConnection) async throws {
         let state = try subjectState(subjectID)
         switch operation {
@@ -87,7 +87,11 @@ extension TeacherSession {
         case .deleteQuestion(let id):
             try await deleteRow(id: id, in: .questions, connection)
         case .upsertJournal(let id):
-            guard let cells = journalRow(defenseID: id, in: state) else { return }
+            guard let defense = state.defenses.first(where: { $0.id == id }) else { return }
+            // The Defense is still on the phone: its row must reach the Journal, so the operation stays pending.
+            guard let cells = journalRow(defenseID: id, in: state) else {
+                throw state.works.contains { $0.id == defense.workID } ? TeacherSessionError.unknownStudent : TeacherSessionError.unknownWork
+            }
             try await upsertRow(id: id, Array(cells.dropFirst()), in: .journal, connection)
         case .deleteJournal(let id):
             try await deleteRow(id: id, in: .journal, connection)
@@ -128,9 +132,11 @@ extension TeacherSession {
         try await gateway.delete(.rows, at: row, sheet: sheet, in: connection.spreadsheetID)
     }
 
-    /// The data row (below the header) whose first cell is `id`.
+    /// The data row (below the header) whose first cell holds `id`, in any letter case and with any spaces around it.
     private func rowIndex(of id: UUID, sheet: String, _ spreadsheet: SpreadsheetID) async throws -> Int? {
-        try await gateway.readRows(sheet: sheet, in: spreadsheet).dropFirst().firstIndex { $0.first == id.uuidString }
+        try await gateway.readRows(sheet: sheet, in: spreadsheet).dropFirst().firstIndex { cells in
+            cells.first.flatMap { UUID(uuidString: $0.trimmingCharacters(in: .whitespaces)) } == id
+        }
     }
 }
 

@@ -27,6 +27,19 @@ struct StudentSearchTests {
         #expect(names("xyz") == [])
     }
 
+    @Test func findsIgnoringDiacritics() async throws {
+        let world = try TestWorld()
+        let (subject, _) = try await world.connectedSubject(students: [
+            ["", "Šimonová Jana", "21-1"],
+            ["", "Shevchenko Taras", "21-1"],
+        ])
+        func names(_ query: String) -> [String] {
+            world.session.searchStudents(subjectID: subject.id, query: query, group: nil, subgroup: nil).map(\.fullName)
+        }
+        #expect(names("simo") == ["Šimonová Jana"])
+        #expect(names("SIMONOVA jan") == ["Šimonová Jana"])
+    }
+
     @Test func groupFirstThenRestOfSubject() async throws {
         let (world, id, _) = try await subjectWithStudents()
         let all = world.session.searchStudents(subjectID: id, query: "ko", group: "21-2", subgroup: nil).map(\.fullName)

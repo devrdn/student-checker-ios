@@ -237,6 +237,30 @@ struct SummaryCellTests {
         #expect(s.cell("D4").background == .none)
     }
 
+    // MARK: Works removed and restored
+
+    @Test func restoredWorkColumnIsRefilled() async throws {
+        let s = try await setUp()
+        try await s.record(s.shevchenko, grade: 7)
+        let works = s.world.sheet(.works)
+        // Works sheet: header, Lab 1, Coursework, Lab 2.
+        s.sheets.teacherDeleteRow(at: 1, sheet: works, in: s.spreadsheet)
+        try await s.session.syncNow()
+        #expect(s.cell("D2").content == .text("Lab 2"))
+
+        s.sheets.teacherInsertRow(at: 1, sheet: works, in: s.spreadsheet)
+        s.sheets.teacherSetRow([s.lab1.id.uuidString, "Lab 1", "Lab"], at: 1, sheet: works, in: s.spreadsheet)
+        try await s.session.syncNow()
+
+        #expect(s.cell("D1").content == .text(s.lab1.id.uuidString))
+        #expect(s.cell("D4").content == .number(7))
+        let note = try #require(s.cell("D4").note)
+        #expect(note.hasPrefix("Date: 2026-09-15\nAttempt: 1\nGrade: 7"))
+        #expect(s.cell("D4").background == .none)
+        #expect(s.cell("D3").content == .empty)
+        #expect(s.cell("D3").note == nil)
+    }
+
     /// Shevchenko defends Lab 1 with grade 7, then the teacher deletes his Students row and syncs.
     private func removeShevchenkoAfterDefense(_ s: Setup) async throws {
         try await s.record(s.shevchenko, grade: 7)

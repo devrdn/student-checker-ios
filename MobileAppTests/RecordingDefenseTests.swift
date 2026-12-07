@@ -161,4 +161,46 @@ struct RecordingDefenseTests {
         let c = try await session.recordDefense(studentID: f.student.id, questions: [], grade: 7, note: "")
         #expect(session.pairDefenses().map(\.id) == [c.id, b.id])
     }
+
+    // MARK: The pair's Work removed in the spreadsheet
+
+    @Test func removedWorkEndsPairAndRefusesDefenses() async throws {
+        let f = try await fixture()
+        let session = f.session
+        let defense = try await session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+        // Works sheet: header, Lab 1, Lab 2.
+        f.world.sheets.teacherDeleteRow(at: 1, sheet: f.world.sheet(.works), in: f.spreadsheet)
+
+        try await session.syncNow()
+
+        #expect(session.pair == nil)
+        await #expect(throws: TeacherSessionError.noPair) {
+            try await session.recordDefense(studentID: f.student.id, questions: [], grade: 6, note: "")
+        }
+        await #expect(throws: TeacherSessionError.unknownWork) {
+            try await session.updateDefense(id: defense.id, questions: [AskedQuestionInput(source: .typed("Explain ARC"), result: .answered)], grade: 6, note: "")
+        }
+        await #expect(throws: TeacherSessionError.unknownWork) {
+            try await session.deleteDefense(id: defense.id)
+        }
+        #expect(!session.hasPendingChanges(subjectID: f.subject.id))
+        #expect(!f.world.sheets.rows(f.world.sheet(.questions), in: f.spreadsheet).contains { $0.contains("Explain ARC") })
+        #expect(f.journal.dropFirst().map { [$0[0], $0[6], $0[8]] } == [[defense.id.uuidString, "Lab 1", "5"]])
+    }
+
+    @Test func defenseRecordedBeforeWorkRemovedReachesJournal() async throws {
+        let f = try await fixture()
+        f.world.sheets.isOffline = true
+        let defense = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+        // Works sheet: header, Lab 1, Lab 2.
+        f.world.sheets.teacherDeleteRow(at: 1, sheet: f.world.sheet(.works), in: f.spreadsheet)
+
+        f.world.sheets.isOffline = false
+        try await f.session.syncNow()
+
+        #expect(f.journal.dropFirst().map { [$0[0], $0[6], $0[8]] } == [[defense.id.uuidString, "Lab 1", "5"]])
+        #expect(!f.session.hasPendingChanges(subjectID: f.subject.id))
+        #expect(f.session.pair == nil)
+        #expect(f.session.works(subjectID: f.subject.id).map(\.name) == ["Lab 2"])
+    }
 }
