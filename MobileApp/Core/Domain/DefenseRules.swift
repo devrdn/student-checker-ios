@@ -24,7 +24,7 @@ enum DefenseRules {
         }
     }
 
-    /// With any score: the average of the questions (answered counts 10, half 5, not answered 0), rounded to a
+    /// With any score: the average of the questions (answered counts 10, half 5, not answered 1), rounded to a
     /// whole number. Otherwise "<answered>/<asked>", a half answer counting 0.5.
     static func answeredSummary(of questions: [AskedQuestion]) -> CellContent {
         let hasScore = questions.contains { if case .score = $0.result { true } else { false } }
@@ -33,7 +33,7 @@ enum DefenseRules {
                 switch question.result {
                 case .answered: 10
                 case .half: 5
-                case .notAnswered: 0
+                case .notAnswered: 1
                 case .score(let score): score
                 }
             }

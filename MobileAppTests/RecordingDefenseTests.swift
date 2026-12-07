@@ -76,6 +76,20 @@ struct RecordingDefenseTests {
         #expect(f.journal[1][9] == "8")
     }
 
+    @Test func notAnsweredCountsAsOneInMixedAverage() async throws {
+        let f = try await fixture()
+        _ = try await f.session.recordDefense(
+            studentID: f.student.id,
+            questions: [
+                AskedQuestionInput(source: .typed("Explain ARC"), result: .notAnswered),
+                AskedQuestionInput(source: .typed("Explain GCD"), result: .score(6)),
+            ],
+            grade: nil,
+            note: ""
+        )
+        #expect(f.journal[1][9] == "4")
+    }
+
     @Test func noQuestionsNoGradeSaves() async throws {
         let f = try await fixture()
         _ = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: nil, note: "")
