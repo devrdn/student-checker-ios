@@ -78,6 +78,14 @@ extension TeacherSession {
             summary.set(student.fullName, row: row, column: 1)
             summary.set(student.group, row: row, column: 2)
             writtenFormulas[id] = formula
+
+            // A Student who comes back gets the Work cells of the Defenses still on the phone; the background
+            // stays the sheet's.
+            for column in summary.appColumns {
+                guard let workID = UUID(uuidString: summary.text(row: 0, column: column)),
+                      let cell = summaryCell(studentID: student.id, workID: workID, in: state) else { continue }
+                try await gateway.writeCell(cell.value, note: .set(cell.note), whiteBackground: false, row: row, column: column, sheet: sheet, in: spreadsheet)
+            }
         }
 
         // The block now matches the target: app column i is target column i, app row i is Student i.

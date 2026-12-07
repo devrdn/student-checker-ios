@@ -1,16 +1,20 @@
 import Foundation
 
-/// Rules for turning recorded Defenses into what the teacher sees: attempt numbers, answer summaries, Journal text.
+/// Rules for turning recorded Defenses into what the teacher sees: attempt numbers, answer summaries, Journal text
+/// and Summary cells.
 enum DefenseRules {
-    /// Attempt number of each Defense of one Student on one Work: 1, 2, … in the order recorded
-    /// (by `recordedAt`, ties by position in `defenses`).
+    /// In the order recorded: by `recordedAt`, ties by position in `defenses` (the order they were saved).
+    static func orderedByRecording(_ defenses: [Defense]) -> [Defense] {
+        defenses.enumerated()
+            .sorted { ($0.element.recordedAt, $0.offset) < ($1.element.recordedAt, $1.offset) }
+            .map(\.element)
+    }
+
+    /// Attempt number of each Defense of one Student on one Work: 1, 2, … in the order recorded.
     static func attemptNumbers(of defenses: [Defense]) -> [UUID: Int] {
-        let ordered = defenses.enumerated().sorted {
-            ($0.element.recordedAt, $0.offset) < ($1.element.recordedAt, $1.offset)
-        }
         var numbers: [UUID: Int] = [:]
-        for (attempt, entry) in ordered.enumerated() {
-            numbers[entry.element.id] = attempt + 1
+        for (attempt, defense) in orderedByRecording(defenses).enumerated() {
+            numbers[defense.id] = attempt + 1
         }
         return numbers
     }
@@ -50,6 +54,46 @@ enum DefenseRules {
         let answered = halves % 2 == 0 ? String(halves / 2) : "\(halves / 2).5"
         return .text("\(answered)/\(questions.count)")
     }
+
+    /// The question lines of the Journal and the Summary note: "<text> — <result>".
+    static func questionLines(_ questions: [AskedQuestion]) -> [String] {
+        questions.map { "\($0.text) — \(resultText($0.result))" }
+    }
+
+    // MARK: Summary
+
+    /// A Student's Work cell: the latest Defense's Grade, or else its answered summary; empty with no Defense.
+    static func summaryValue(latest: Defense?) -> CellContent {
+        guard let latest else { return .empty }
+        if let grade = latest.grade { return .number(Double(grade)) }
+        return answeredSummary(of: latest.askedQuestions)
+    }
+
+    /// One block per Defense, newest first, joined by a line of ten hyphens; nil when there is no Defense.
+    static func summaryNote(_ defenses: [Defense], attempts: [UUID: Int], timeZone: TimeZone) -> String? {
+        guard !defenses.isEmpty else { return nil }
+        let blocks = orderedByRecording(defenses).reversed().map { defense in
+            var lines = ["Date: \(day(defense.recordedAt, in: timeZone))", "Attempt: \(attempts[defense.id] ?? 1)", gradeLine(defense)]
+            let questions = questionLines(defense.askedQuestions)
+            if !questions.isEmpty { lines += ["Questions:"] + questions.map { "• \($0)" } }
+            let comments = noteLines(defense.note)
+            if !comments.isEmpty { lines += ["Comments:"] + comments.map { "• \($0)" } }
+            return lines.joined(separator: "\n")
+        }
+        return blocks.joined(separator: "\n----------\n")
+    }
+
+    /// "Grade: 7"; without a Grade, "Answered: 1.5/3" or "Average: 8".
+    private static func gradeLine(_ defense: Defense) -> String {
+        if let grade = defense.grade { return "Grade: \(grade)" }
+        switch answeredSummary(of: defense.askedQuestions) {
+        case .number(let average): return "Average: \(Int(average))"
+        case .text(let answered): return "Answered: \(answered)"
+        case .empty, .formula: preconditionFailure("answeredSummary gives a number or text")
+        }
+    }
+
+    // MARK: Text
 
     /// The non-empty lines of a note, each trimmed.
     static func noteLines(_ note: String) -> [String] {

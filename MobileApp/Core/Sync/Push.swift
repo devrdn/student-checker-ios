@@ -91,9 +91,22 @@ extension TeacherSession {
             try await upsertRow(id: id, Array(cells.dropFirst()), in: .journal, connection)
         case .deleteJournal(let id):
             try await deleteRow(id: id, in: .journal, connection)
-        case .refreshSummaryCell:
-            // Summary cells are not written yet.
-            break
+        case .refreshSummaryCell(let studentID, let workID):
+            try await refreshSummaryCell(studentID: studentID, workID: workID, subjectID: subjectID, connection)
+        }
+    }
+
+    /// Writes a Student's Work cell in the Summary from the Defenses on the phone now: the latest Defense's value,
+    /// a note listing every Defense and a white background; with no Defense left, an empty cell without a note in
+    /// the teacher's colour. Does nothing when the Student's row or the Work's column is not in the Summary.
+    private func refreshSummaryCell(studentID: UUID, workID: UUID, subjectID: UUID, _ connection: SpreadsheetConnection) async throws {
+        let sheet = connection.title(of: .summary)
+        let rows = try await gateway.readRows(sheet: sheet, in: connection.spreadsheetID)
+        guard let (row, column) = SummaryLayout.cell(studentID: studentID, workID: workID, in: rows) else { return }
+        if let cell = summaryCell(studentID: studentID, workID: workID, in: try subjectState(subjectID)) {
+            try await gateway.writeCell(cell.value, note: .set(cell.note), whiteBackground: true, row: row, column: column, sheet: sheet, in: connection.spreadsheetID)
+        } else {
+            try await gateway.writeCell(.empty, note: .clear, whiteBackground: false, row: row, column: column, sheet: sheet, in: connection.spreadsheetID)
         }
     }
 
