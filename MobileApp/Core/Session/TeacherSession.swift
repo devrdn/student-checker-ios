@@ -1,0 +1,111 @@
+import Foundation
+import Observation
+
+enum TeacherSessionError: Error, Equatable {
+    case emptyName, duplicateSubjectName, unknownSubject, notConnected, alreadyConnected,
+         secondIndividualWork, unknownWork, unknownStudent, unknownQuestion, unknownDefense,
+         noPair, invalidGrade, invalidScore, emptyQuestion
+}
+
+/// The one entry point the UI (and the tests) use: the teacher's Subjects, their lists and Defenses.
+@Observable
+final class TeacherSession {
+    private let gateway: any SubjectSpreadsheetGateway
+    private let store: any WorkingCopyStore
+    private let now: () -> Date
+    private let timeZone: TimeZone
+    private var copy: WorkingCopy
+
+    init(gateway: any SubjectSpreadsheetGateway, store: any WorkingCopyStore, now: @escaping () -> Date = Date.init, timeZone: TimeZone = .current) throws {
+        self.gateway = gateway
+        self.store = store
+        self.now = now
+        self.timeZone = timeZone
+        self.copy = try store.load() ?? WorkingCopy()
+    }
+
+    /// In creation order.
+    var subjects: [Subject] { copy.subjects.map(\.subject) }
+
+    @discardableResult
+    func createSubject(name: String) throws -> Subject {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw TeacherSessionError.emptyName }
+        guard !copy.subjects.contains(where: { $0.subject.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            throw TeacherSessionError.duplicateSubjectName
+        }
+        let subject = Subject(id: UUID(), name: name, connection: nil)
+        try commit { $0.subjects.append(SubjectState(subject: subject)) }
+        return subject
+    }
+
+    /// Creates a spreadsheet titled with the Subject's name, with the Subject's sheets unprefixed.
+    func connectToNewSpreadsheet(subjectID: UUID) async throws {
+        let subject = try disconnectedSubject(subjectID)
+        let spreadsheetID = try await gateway.createSpreadsheet(title: subject.name)
+        try await connect(subject, to: SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: nil))
+    }
+
+    /// Adds the Subject's sheets, prefixed with its name, to a spreadsheet the teacher already has.
+    func connectToExistingSpreadsheet(subjectID: UUID, spreadsheetID: SpreadsheetID) async throws {
+        let subject = try disconnectedSubject(subjectID)
+        try await connect(subject, to: SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: subject.name))
+    }
+
+    /// Keeps the spreadsheet and its sheets; only the phone forgets the connection.
+    func disconnect(subjectID: UUID) throws {
+        _ = try subjectState(subjectID)
+        try commit { $0.subjects[$0.indexOfSubject(subjectID)].subject.connection = nil }
+    }
+
+    func spreadsheetURL(subjectID: UUID) -> URL? {
+        guard let connection = copy.subjects.first(where: { $0.subject.id == subjectID })?.subject.connection else { return nil }
+        return gateway.url(of: connection.spreadsheetID)
+    }
+
+    // MARK: Connecting
+
+    private func connect(_ subject: Subject, to connection: SpreadsheetConnection) async throws {
+        try await ensureSheets(of: connection)
+        // Another call may have connected the Subject while the gateway was busy.
+        _ = try disconnectedSubject(subject.id)
+        try commit { $0.subjects[$0.indexOfSubject(subject.id)].subject.connection = connection }
+    }
+
+    private func ensureSheets(of connection: SpreadsheetConnection) async throws {
+        var existing = Set(try await gateway.sheetTitles(in: connection.spreadsheetID))
+        for kind in SheetKind.allCases {
+            let title = connection.title(of: kind)
+            guard !existing.contains(title) else { continue }
+            try await gateway.addSheet(title: title, rows: kind.headerRows, hiddenRows: kind.hiddenRows, hiddenColumns: kind.hiddenColumns, in: connection.spreadsheetID)
+            existing.insert(title)
+        }
+    }
+
+    // MARK: Lookup and persistence
+
+    private func subjectState(_ id: UUID) throws -> SubjectState {
+        guard let state = copy.subjects.first(where: { $0.subject.id == id }) else { throw TeacherSessionError.unknownSubject }
+        return state
+    }
+
+    private func disconnectedSubject(_ id: UUID) throws -> Subject {
+        let subject = try subjectState(id).subject
+        guard subject.connection == nil else { throw TeacherSessionError.alreadyConnected }
+        return subject
+    }
+
+    /// Applies `change` to a copy and saves it; the live working copy changes only if saving succeeds.
+    private func commit(_ change: (inout WorkingCopy) -> Void) throws {
+        var updated = copy
+        change(&updated)
+        try store.save(updated)
+        copy = updated
+    }
+}
+
+private extension WorkingCopy {
+    func indexOfSubject(_ id: UUID) -> Int {
+        subjects.firstIndex { $0.subject.id == id }!
+    }
+}

@@ -1,0 +1,358 @@
+import Foundation
+
+enum CellBackground: Equatable {
+    case none
+    case white
+    case custom(String)
+}
+
+/// One cell as Google Sheets keeps it: content plus everything that travels with the cell when rows or columns move.
+struct FakeCell: Equatable {
+    var content: CellContent = .empty
+    var note: String?
+    var background: CellBackground = .none
+    var otherFormatting: String?
+
+    var displayedText: String {
+        switch content {
+        case .empty, .formula: ""
+        case .text(let text): text
+        case .number(let number): Self.format(number)
+        }
+    }
+
+    private static func format(_ number: Double) -> String {
+        if number == number.rounded(), abs(number) < 1e15 { return String(Int64(number)) }
+        return String(number)
+    }
+}
+
+/// A sheet's cells. Rows may be ragged; a missing cell is an empty cell. Hidden flags move with their row or column.
+private struct FakeSheet {
+    var title: String
+    var cells: [[FakeCell]] = []
+    var hiddenRows: Set<Int> = []
+    var hiddenColumns: Set<Int> = []
+
+    var columnCount: Int { cells.map(\.count).max() ?? 0 }
+
+    func cell(row: Int, column: Int) -> FakeCell {
+        guard row >= 0, column >= 0, row < cells.count, column < cells[row].count else { return FakeCell() }
+        return cells[row][column]
+    }
+
+    mutating func modifyCell(row: Int, column: Int, _ change: (inout FakeCell) -> Void) {
+        while cells.count <= row { cells.append([]) }
+        while cells[row].count <= column { cells[row].append(FakeCell()) }
+        change(&cells[row][column])
+    }
+
+    mutating func setRow(_ values: [CellContent], at row: Int) {
+        for (column, content) in values.enumerated() {
+            modifyCell(row: row, column: column) { $0.content = content }
+        }
+    }
+
+    var displayedRows: [[String]] {
+        var rows = cells.map { row in
+            var texts = row.map(\.displayedText)
+            while texts.last == "" { texts.removeLast() }
+            return texts
+        }
+        while rows.last?.isEmpty == true { rows.removeLast() }
+        return rows
+    }
+
+    var firstRowAfterContent: Int {
+        (cells.lastIndex { row in row.contains { $0.content != .empty } }).map { $0 + 1 } ?? 0
+    }
+
+    mutating func insert(_ dimension: Dimension, at index: Int) throws {
+        switch dimension {
+        case .rows:
+            guard (0...cells.count).contains(index) else { throw GatewayError.indexOutOfRange }
+            cells.insert([], at: index)
+            hiddenRows = Set(hiddenRows.map { $0 >= index ? $0 + 1 : $0 })
+        case .columns:
+            guard (0...columnCount).contains(index) else { throw GatewayError.indexOutOfRange }
+            for row in cells.indices where cells[row].count > index {
+                cells[row].insert(FakeCell(), at: index)
+            }
+            hiddenColumns = Set(hiddenColumns.map { $0 >= index ? $0 + 1 : $0 })
+        }
+    }
+
+    mutating func delete(_ dimension: Dimension, at index: Int) throws {
+        switch dimension {
+        case .rows:
+            guard (0..<cells.count).contains(index) else { throw GatewayError.indexOutOfRange }
+            cells.remove(at: index)
+            hiddenRows = Set(hiddenRows.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 })
+        case .columns:
+            guard (0..<columnCount).contains(index) else { throw GatewayError.indexOutOfRange }
+            for row in cells.indices where cells[row].count > index {
+                cells[row].remove(at: index)
+            }
+            hiddenColumns = Set(hiddenColumns.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 })
+        }
+    }
+
+    mutating func move(_ dimension: Dimension, from: Int, to: Int) throws {
+        switch dimension {
+        case .rows:
+            guard cells.indices.contains(from), cells.indices.contains(to) else { throw GatewayError.indexOutOfRange }
+            cells.insert(cells.remove(at: from), at: to)
+            hiddenRows = Self.moved(hiddenRows, count: cells.count, from: from, to: to)
+        case .columns:
+            let width = columnCount
+            guard (0..<width).contains(from), (0..<width).contains(to) else { throw GatewayError.indexOutOfRange }
+            for row in cells.indices {
+                while cells[row].count < width { cells[row].append(FakeCell()) }
+                cells[row].insert(cells[row].remove(at: from), at: to)
+            }
+            hiddenColumns = Self.moved(hiddenColumns, count: width, from: from, to: to)
+        }
+    }
+
+    private static func moved(_ hidden: Set<Int>, count: Int, from: Int, to: Int) -> Set<Int> {
+        var flags = (0..<count).map { hidden.contains($0) }
+        flags.insert(flags.remove(at: from), at: to)
+        return Set(flags.indices.filter { flags[$0] })
+    }
+}
+
+private struct FakeSpreadsheet {
+    let id: SpreadsheetID
+    var title: String
+    var sheets: [FakeSheet] = []
+}
+
+/// A spreadsheet in memory that behaves like Google Sheets for everything the app relies on.
+/// Gateway methods are what the app calls; the `teacher…` helpers act as the teacher editing the sheet by hand.
+final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
+    /// Every gateway call throws `.offline`.
+    var isOffline = false
+    /// The next mutating call applies its change, then throws `.offline` and resets (a lost response).
+    var failNextWriteAfterApplying = false
+    /// Mutating gateway calls that applied.
+    private(set) var writeCount = 0
+
+    private var spreadsheets: [FakeSpreadsheet] = []
+    private var nextNumber = 1
+
+    // MARK: Gateway
+
+    func createSpreadsheet(title: String) async throws -> SpreadsheetID {
+        try await connect()
+        let id = makeSpreadsheet(title: title)
+        try finishWrite()
+        return id
+    }
+
+    func url(of spreadsheet: SpreadsheetID) -> URL {
+        URL(string: "https://docs.google.com/spreadsheets/d/\(spreadsheet.rawValue)")!
+    }
+
+    func sheetTitles(in spreadsheet: SpreadsheetID) async throws -> [String] {
+        try await connect()
+        return try sheetTitles(ofExisting: spreadsheet)
+    }
+
+    func addSheet(title: String, rows: [[String]], hiddenRows: Set<Int>, hiddenColumns: Set<Int>, in spreadsheet: SpreadsheetID) async throws {
+        try await connect()
+        try addSheetNow(title: title, rows: rows, hiddenRows: hiddenRows, hiddenColumns: hiddenColumns, in: spreadsheet)
+        try finishWrite()
+    }
+
+    func readRows(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[String]] {
+        try await connect()
+        return try withSheet(sheet, in: spreadsheet) { $0.displayedRows }
+    }
+
+    func appendRow(_ values: [CellContent], sheet: String, in spreadsheet: SpreadsheetID) async throws {
+        try await connect()
+        try mutateSheet(sheet, in: spreadsheet) { $0.setRow(values, at: $0.firstRowAfterContent) }
+        try finishWrite()
+    }
+
+    func updateRow(_ values: [CellContent], at row: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
+        try await connect()
+        guard row >= 0 else { throw GatewayError.indexOutOfRange }
+        try mutateSheet(sheet, in: spreadsheet) { $0.setRow(values, at: row) }
+        try finishWrite()
+    }
+
+    func insert(_ dimension: Dimension, at index: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
+        try await connect()
+        try mutateSheet(sheet, in: spreadsheet) { try $0.insert(dimension, at: index) }
+        try finishWrite()
+    }
+
+    func delete(_ dimension: Dimension, at index: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
+        try await connect()
+        try mutateSheet(sheet, in: spreadsheet) { try $0.delete(dimension, at: index) }
+        try finishWrite()
+    }
+
+    func move(_ dimension: Dimension, from: Int, to: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
+        try await connect()
+        try mutateSheet(sheet, in: spreadsheet) { try $0.move(dimension, from: from, to: to) }
+        try finishWrite()
+    }
+
+    func readCell(row: Int, column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws -> CellContent {
+        try await connect()
+        return try withSheet(sheet, in: spreadsheet) { $0.cell(row: row, column: column).content }
+    }
+
+    func writeCell(_ content: CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
+        try await connect()
+        guard row >= 0, column >= 0 else { throw GatewayError.indexOutOfRange }
+        try mutateSheet(sheet, in: spreadsheet) { sheet in
+            sheet.modifyCell(row: row, column: column) { cell in
+                cell.content = content
+                switch note {
+                case .keep: break
+                case .set(let text): cell.note = text
+                case .clear: cell.note = nil
+                }
+                if whiteBackground { cell.background = .white }
+            }
+        }
+        try finishWrite()
+    }
+
+    // MARK: Teacher's view of the spreadsheet (never offline, never counted)
+
+    /// A spreadsheet the teacher already has.
+    func makeSpreadsheet(title: String) -> SpreadsheetID {
+        let id = SpreadsheetID(rawValue: "fake-spreadsheet-\(nextNumber)")
+        nextNumber += 1
+        spreadsheets.append(FakeSpreadsheet(id: id, title: title))
+        return id
+    }
+
+    /// Titles of every spreadsheet, in creation order.
+    var spreadsheetTitles: [String] { spreadsheets.map(\.title) }
+
+    func addTeacherSheet(_ title: String, rows: [[String]], in spreadsheet: SpreadsheetID) {
+        try! addSheetNow(title: title, rows: rows, hiddenRows: [], hiddenColumns: [], in: spreadsheet)
+    }
+
+    func sheetTitles(of spreadsheet: SpreadsheetID) -> [String] {
+        try! sheetTitles(ofExisting: spreadsheet)
+    }
+
+    /// Same text as `readRows`, regardless of `isOffline`.
+    func rows(_ sheet: String, in spreadsheet: SpreadsheetID) -> [[String]] {
+        try! withSheet(sheet, in: spreadsheet) { $0.displayedRows }
+    }
+
+    func cell(_ sheet: String, _ a1: String, in spreadsheet: SpreadsheetID) -> FakeCell {
+        let (row, column) = Self.position(of: a1)
+        return try! withSheet(sheet, in: spreadsheet) { $0.cell(row: row, column: column) }
+    }
+
+    func isRowHidden(_ row: Int, sheet: String, in spreadsheet: SpreadsheetID) -> Bool {
+        try! withSheet(sheet, in: spreadsheet) { $0.hiddenRows.contains(row) }
+    }
+
+    func isColumnHidden(_ column: Int, sheet: String, in spreadsheet: SpreadsheetID) -> Bool {
+        try! withSheet(sheet, in: spreadsheet) { $0.hiddenColumns.contains(column) }
+    }
+
+    func teacherAppendRow(_ values: [String], sheet: String, in spreadsheet: SpreadsheetID) {
+        try! mutateSheet(sheet, in: spreadsheet) { $0.setRow(values.map(Self.content), at: $0.firstRowAfterContent) }
+    }
+
+    func teacherSetRow(_ values: [String], at row: Int, sheet: String, in spreadsheet: SpreadsheetID) {
+        try! mutateSheet(sheet, in: spreadsheet) { $0.setRow(values.map(Self.content), at: row) }
+    }
+
+    func teacherDeleteRow(at row: Int, sheet: String, in spreadsheet: SpreadsheetID) {
+        try! mutateSheet(sheet, in: spreadsheet) { try $0.delete(.rows, at: row) }
+    }
+
+    func teacherMoveRow(from: Int, to: Int, sheet: String, in spreadsheet: SpreadsheetID) {
+        try! mutateSheet(sheet, in: spreadsheet) { try $0.move(.rows, from: from, to: to) }
+    }
+
+    func teacherSetCell(_ content: CellContent, _ a1: String, sheet: String, in spreadsheet: SpreadsheetID) {
+        let (row, column) = Self.position(of: a1)
+        try! mutateSheet(sheet, in: spreadsheet) { $0.modifyCell(row: row, column: column) { $0.content = content } }
+    }
+
+    func teacherSetBackground(_ background: CellBackground, _ a1: String, sheet: String, in spreadsheet: SpreadsheetID) {
+        let (row, column) = Self.position(of: a1)
+        try! mutateSheet(sheet, in: spreadsheet) { $0.modifyCell(row: row, column: column) { $0.background = background } }
+    }
+
+    func teacherSetOtherFormatting(_ formatting: String?, _ a1: String, sheet: String, in spreadsheet: SpreadsheetID) {
+        let (row, column) = Self.position(of: a1)
+        try! mutateSheet(sheet, in: spreadsheet) { $0.modifyCell(row: row, column: column) { $0.otherFormatting = formatting } }
+    }
+
+    // MARK: Internals
+
+    /// Every gateway call starts like a network call: other callers may run, then the connection is checked.
+    private func connect() async throws {
+        await Task.yield()
+        if isOffline { throw GatewayError.offline }
+    }
+
+    private func finishWrite() throws {
+        writeCount += 1
+        if failNextWriteAfterApplying {
+            failNextWriteAfterApplying = false
+            throw GatewayError.offline
+        }
+    }
+
+    private func spreadsheetIndex(_ id: SpreadsheetID) throws -> Int {
+        guard let index = spreadsheets.firstIndex(where: { $0.id == id }) else { throw GatewayError.spreadsheetNotFound }
+        return index
+    }
+
+    private func sheetTitles(ofExisting id: SpreadsheetID) throws -> [String] {
+        try spreadsheets[spreadsheetIndex(id)].sheets.map(\.title)
+    }
+
+    private func addSheetNow(title: String, rows: [[String]], hiddenRows: Set<Int>, hiddenColumns: Set<Int>, in id: SpreadsheetID) throws {
+        let index = try spreadsheetIndex(id)
+        precondition(!spreadsheets[index].sheets.contains { $0.title == title }, "Sheet '\(title)' already exists")
+        var sheet = FakeSheet(title: title, hiddenRows: hiddenRows, hiddenColumns: hiddenColumns)
+        for (row, values) in rows.enumerated() {
+            sheet.setRow(values.map(Self.content), at: row)
+        }
+        spreadsheets[index].sheets.append(sheet)
+    }
+
+    private func withSheet<T>(_ title: String, in id: SpreadsheetID, _ read: (FakeSheet) throws -> T) throws -> T {
+        let index = try spreadsheetIndex(id)
+        guard let sheet = spreadsheets[index].sheets.first(where: { $0.title == title }) else {
+            throw GatewayError.sheetNotFound(title)
+        }
+        return try read(sheet)
+    }
+
+    private func mutateSheet(_ title: String, in id: SpreadsheetID, _ change: (inout FakeSheet) throws -> Void) throws {
+        let index = try spreadsheetIndex(id)
+        guard let sheetIndex = spreadsheets[index].sheets.firstIndex(where: { $0.title == title }) else {
+            throw GatewayError.sheetNotFound(title)
+        }
+        try change(&spreadsheets[index].sheets[sheetIndex])
+    }
+
+    private static func content(_ text: String) -> CellContent {
+        text.isEmpty ? .empty : .text(text)
+    }
+
+    /// "C12" → (row 11, column 2). Supports multi-letter columns ("AA1").
+    private static func position(of a1: String) -> (row: Int, column: Int) {
+        let letters = a1.prefix { $0.isLetter }.uppercased()
+        let digits = a1.dropFirst(letters.count)
+        let column = letters.unicodeScalars.reduce(0) { $0 * 26 + Int($1.value - 64) } - 1
+        guard column >= 0, let number = Int(digits), number >= 1 else { preconditionFailure("Bad A1 reference '\(a1)'") }
+        return (number - 1, column)
+    }
+}

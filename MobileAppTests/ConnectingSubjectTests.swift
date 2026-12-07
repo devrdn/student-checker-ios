@@ -1,0 +1,121 @@
+import Foundation
+import Testing
+@testable import MobileApp
+
+@MainActor
+struct ConnectingSubjectTests {
+    private let allSheets = ["Students", "Works", "Questions", "Journal", "Summary"]
+
+    @Test func createSubjectTrimsName() throws {
+        let world = try TestWorld()
+        let subject = try world.session.createSubject(name: "  Web development ")
+        #expect(subject.name == "Web development")
+        #expect(world.session.subjects.count == 1)
+    }
+
+    @Test func createSubjectRejectsEmptyAndDuplicate() throws {
+        let world = try TestWorld()
+        #expect(throws: TeacherSessionError.emptyName) {
+            try world.session.createSubject(name: "  ")
+        }
+        try world.session.createSubject(name: "Web development")
+        #expect(throws: TeacherSessionError.duplicateSubjectName) {
+            try world.session.createSubject(name: "web DEVELOPMENT")
+        }
+    }
+
+    @Test func connectToNewSpreadsheetCreatesSheets() async throws {
+        let world = try TestWorld()
+        let subject = try world.session.createSubject(name: "Web development")
+        try await world.session.connectToNewSpreadsheet(subjectID: subject.id)
+
+        let id = try #require(world.session.subjects[0].connection?.spreadsheetID)
+        #expect(world.sheets.spreadsheetTitles == ["Web development"])
+        #expect(world.sheets.sheetTitles(of: id) == allSheets)
+        #expect(world.sheets.rows("Journal", in: id)[0] == [
+            "Defense ID", "Date", "Student ID", "Student", "Group", "Subgroup",
+            "Work", "Attempt", "Grade", "Answered", "Questions", "Comments",
+        ])
+        #expect(world.sheets.rows("Summary", in: id) == [
+            ["ID", "", "", "LAB_TOTAL"],
+            ["", "Full Name", "Group", "Lab Total"],
+        ])
+        for sheet in allSheets {
+            #expect(world.sheets.isColumnHidden(0, sheet: sheet, in: id))
+        }
+        #expect(world.sheets.isColumnHidden(2, sheet: "Journal", in: id))
+        #expect(!world.sheets.isColumnHidden(1, sheet: "Journal", in: id))
+        #expect(world.sheets.isRowHidden(0, sheet: "Summary", in: id))
+        #expect(!world.sheets.isRowHidden(1, sheet: "Summary", in: id))
+        #expect(world.session.spreadsheetURL(subjectID: subject.id) == world.sheets.url(of: id))
+    }
+
+    @Test func twoSubjectsShareExistingSpreadsheet() async throws {
+        let world = try TestWorld()
+        let id = world.sheets.makeSpreadsheet(title: "Teaching")
+        world.sheets.addTeacherSheet("Notes", rows: [["a", "b"], ["c"]], in: id)
+        let web = try world.session.createSubject(name: "Web development")
+        let db = try world.session.createSubject(name: "Databases")
+        try await world.session.connectToExistingSpreadsheet(subjectID: web.id, spreadsheetID: id)
+        try await world.session.connectToExistingSpreadsheet(subjectID: db.id, spreadsheetID: id)
+
+        let expected = ["Notes"]
+            + allSheets.map { "Web development - \($0)" }
+            + allSheets.map { "Databases - \($0)" }
+        #expect(world.sheets.sheetTitles(of: id) == expected)
+        #expect(world.sheets.rows("Notes", in: id) == [["a", "b"], ["c"]])
+    }
+
+    @Test func reconnectDoesNotDuplicateSheets() async throws {
+        let world = try TestWorld()
+        let id = world.sheets.makeSpreadsheet(title: "Teaching")
+        let subject = try world.session.createSubject(name: "Web development")
+        try await world.session.connectToExistingSpreadsheet(subjectID: subject.id, spreadsheetID: id)
+        await #expect(throws: TeacherSessionError.alreadyConnected) {
+            try await world.session.connectToExistingSpreadsheet(subjectID: subject.id, spreadsheetID: id)
+        }
+        await #expect(throws: TeacherSessionError.alreadyConnected) {
+            try await world.session.connectToNewSpreadsheet(subjectID: subject.id)
+        }
+        try world.session.disconnect(subjectID: subject.id)
+        try await world.session.connectToExistingSpreadsheet(subjectID: subject.id, spreadsheetID: id)
+        #expect(world.sheets.sheetTitles(of: id).count == 5)
+        #expect(world.sheets.sheetTitles(of: id) == allSheets.map { "Web development - \($0)" })
+    }
+
+    @Test func disconnectKeepsSpreadsheet() async throws {
+        let world = try TestWorld()
+        let subject = try world.session.createSubject(name: "Web development")
+        try await world.session.connectToNewSpreadsheet(subjectID: subject.id)
+        let id = try #require(world.session.subjects[0].connection?.spreadsheetID)
+        try world.session.disconnect(subjectID: subject.id)
+
+        #expect(world.session.subjects[0].connection == nil)
+        #expect(world.session.spreadsheetURL(subjectID: subject.id) == nil)
+        #expect(world.sheets.sheetTitles(of: id) == allSheets)
+    }
+
+    @Test func connectOfflineFails() async throws {
+        let world = try TestWorld()
+        let subject = try world.session.createSubject(name: "Web development")
+        world.sheets.isOffline = true
+        await #expect(throws: GatewayError.offline) {
+            try await world.session.connectToNewSpreadsheet(subjectID: subject.id)
+        }
+        #expect(world.session.subjects[0].connection == nil)
+    }
+
+    @Test func subjectsSurviveRestart() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let world = try TestWorld(store: FileWorkingCopyStore(url: dir.appendingPathComponent("wc.json")))
+        let subject = try world.session.createSubject(name: "Web development")
+        try await world.session.connectToNewSpreadsheet(subjectID: subject.id)
+
+        try world.restart()
+
+        #expect(world.session.subjects.map(\.name) == ["Web development"])
+        #expect(world.session.subjects[0].connection != nil)
+    }
+}
