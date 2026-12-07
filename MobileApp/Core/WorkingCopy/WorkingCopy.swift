@@ -1,10 +1,10 @@
 import Foundation
 
-/// A change made on the phone that has not reached the spreadsheet yet.
-/// Placeholder: it has no cases until the outbox is built; the one `placeholder` case exists only so
-/// the type can be encoded and decoded, and is never created.
+/// A change made on the phone that has not reached the spreadsheet yet. Each names the item by ID;
+/// push writes the item as it is on the phone at that moment.
 enum OutboxOperation: Codable, Equatable {
-    case placeholder
+    case upsertStudent(UUID), upsertWork(UUID), upsertQuestion(UUID), deleteQuestion(UUID),
+         upsertJournal(UUID), deleteJournal(UUID), refreshSummaryCell(studentID: UUID, workID: UUID)
 }
 
 struct SubjectState: Codable, Equatable {

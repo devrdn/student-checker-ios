@@ -15,6 +15,8 @@ final class TeacherSession {
     private let now: () -> Date
     private let timeZone: TimeZone
     private(set) var copy: WorkingCopy
+    /// Lets one push or pull run at a time.
+    let syncGate = SyncGate()
 
     init(gateway: any SubjectSpreadsheetGateway, store: any WorkingCopyStore, now: @escaping () -> Date = Date.init, timeZone: TimeZone = .current) throws {
         self.gateway = gateway
@@ -61,6 +63,25 @@ final class TeacherSession {
     func spreadsheetURL(subjectID: UUID) -> URL? {
         guard let connection = copy.subjects.first(where: { $0.subject.id == subjectID })?.subject.connection else { return nil }
         return gateway.url(of: connection.spreadsheetID)
+    }
+
+    /// For every connected Subject: push its pending changes, then pull its lists if nothing is left pending.
+    /// Goes on with the other Subjects when one fails, then rethrows the first failure.
+    func syncNow() async throws {
+        var firstError: (any Error)?
+        for subjectID in copy.subjects.map(\.subject.id) {
+            do {
+                try await syncGate.run {
+                    guard (try? subjectState(subjectID))?.subject.connection != nil else { return }
+                    try await pushOutbox(subjectID: subjectID)
+                    guard (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
+                    try await pullLists(subjectID: subjectID)
+                }
+            } catch {
+                firstError = firstError ?? error
+            }
+        }
+        if let firstError { throw firstError }
     }
 
     // MARK: Connecting
@@ -110,7 +131,7 @@ final class TeacherSession {
     }
 }
 
-private extension WorkingCopy {
+extension WorkingCopy {
     func indexOfSubject(_ id: UUID) -> Int {
         subjects.firstIndex { $0.subject.id == id }!
     }

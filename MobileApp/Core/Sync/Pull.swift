@@ -23,16 +23,14 @@ extension TeacherSession {
         ((try? subjectState(subjectID))?.questions ?? []).filter { $0.workID == workID }
     }
 
-    /// Pulls every connected Subject.
-    func syncNow() async throws {
-        for subject in subjects where subject.connection != nil {
-            try await pull(subjectID: subject.id)
-        }
+    /// Pulls one Subject's lists once no other sync is running.
+    func pull(subjectID: UUID) async throws {
+        try await syncGate.run { try await pullLists(subjectID: subjectID) }
     }
 
     /// Replaces the Subject's Students, Works and Prepared Questions with what the spreadsheet holds,
-    /// writing IDs for hand-added rows back into it.
-    func pull(subjectID: UUID) async throws {
+    /// writing IDs for hand-added rows back into it. Call only while holding `syncGate`.
+    func pullLists(subjectID: UUID) async throws {
         guard let connection = try subjectState(subjectID).subject.connection else { throw TeacherSessionError.notConnected }
         let spreadsheet = connection.spreadsheetID
 
@@ -40,10 +38,11 @@ extension TeacherSession {
         let works = try await pullWorks(connection, spreadsheet)
         let questions = try await pullQuestions(connection, spreadsheet, works: works)
 
-        // The working copy may have changed during the awaits above: only replace the lists.
-        guard (try? subjectState(subjectID)) != nil else { return }
+        // The working copy may have changed during the awaits above: only replace the lists, and not at all if
+        // a list was changed on the phone meanwhile (the change would be lost; the next sync pushes it, then pulls).
+        guard (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
         try commit {
-            let index = $0.subjects.firstIndex { $0.subject.id == subjectID }!
+            let index = $0.indexOfSubject(subjectID)
             $0.subjects[index].students = students
             $0.subjects[index].works = works
             $0.subjects[index].questions = questions

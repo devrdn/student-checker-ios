@@ -1,0 +1,95 @@
+import Foundation
+
+/// Writing the phone's pending changes (the outbox) to the Subject Spreadsheet, oldest first.
+extension TeacherSession {
+    func hasPendingChanges(subjectID: UUID) -> Bool {
+        pendingChangeCount(subjectID: subjectID) > 0
+    }
+
+    func pendingChangeCount(subjectID: UUID) -> Int {
+        (try? subjectState(subjectID))?.outbox.count ?? 0
+    }
+
+    /// Applies `change` to the Subject, queues `operations` and saves, then tries to push. A failed push
+    /// is ignored: the changes stay pending until the next push.
+    func commitAndPush(subjectID: UUID, _ operations: [OutboxOperation], _ change: (inout SubjectState) -> Void) async throws {
+        try commit {
+            let index = $0.indexOfSubject(subjectID)
+            change(&$0.subjects[index])
+            $0.subjects[index].outbox += operations
+        }
+        try? await push(subjectID: subjectID)
+    }
+
+    /// Pushes one Subject's outbox once no other sync is running.
+    func push(subjectID: UUID) async throws {
+        try await syncGate.run { try await pushOutbox(subjectID: subjectID) }
+    }
+
+    /// Performs the pending operations in order until the outbox is empty or one fails; an operation leaves
+    /// the outbox only after it succeeded. Works on the live working copy, so changes made meanwhile are kept
+    /// (and pushed by this loop too). Call only while holding `syncGate`.
+    func pushOutbox(subjectID: UUID) async throws {
+        while let (connection, operation) = nextOperation(subjectID) {
+            try await perform(operation, subjectID: subjectID, connection: connection)
+            try commit { copy in
+                guard let index = copy.subjects.firstIndex(where: { $0.subject.id == subjectID }),
+                      copy.subjects[index].outbox.first == operation else { return }
+                copy.subjects[index].outbox.removeFirst()
+            }
+        }
+    }
+
+    private func nextOperation(_ subjectID: UUID) -> (SpreadsheetConnection, OutboxOperation)? {
+        guard let state = try? subjectState(subjectID),
+              let connection = state.subject.connection,
+              let operation = state.outbox.first else { return nil }
+        return (connection, operation)
+    }
+
+    /// The one place that turns an operation into gateway calls. An upsert whose item is no longer
+    /// on the phone does nothing, which drops it.
+    private func perform(_ operation: OutboxOperation, subjectID: UUID, connection: SpreadsheetConnection) async throws {
+        let state = try subjectState(subjectID)
+        switch operation {
+        case .upsertStudent(let id):
+            guard let student = state.students.first(where: { $0.id == id }) else { return }
+            let subgroup = student.subgroup.map(CellContent.text) ?? .empty
+            try await upsertRow(id: id, [.text(student.fullName), .text(student.group), subgroup], in: .students, connection)
+        case .upsertWork(let id):
+            guard let work = state.works.first(where: { $0.id == id }) else { return }
+            try await upsertRow(id: id, [.text(work.name), .text(work.kind.rawValue)], in: .works, connection)
+        case .upsertQuestion(let id):
+            guard let question = state.questions.first(where: { $0.id == id }) else { return }
+            try await upsertRow(id: id, [.text(question.workID.uuidString), .text(question.text)], in: .questions, connection)
+        case .deleteQuestion(let id):
+            try await deleteRow(id: id, in: .questions, connection)
+        case .upsertJournal, .deleteJournal, .refreshSummaryCell:
+            // Journal rows and Summary cells are not written yet.
+            break
+        }
+    }
+
+    /// Overwrites the row whose ID cell holds `id`, or appends a new row.
+    private func upsertRow(id: UUID, _ values: [CellContent], in kind: SheetKind, _ connection: SpreadsheetConnection) async throws {
+        let sheet = connection.title(of: kind)
+        let cells = [CellContent.text(id.uuidString)] + values
+        if let row = try await rowIndex(of: id, sheet: sheet, connection.spreadsheetID) {
+            try await gateway.updateRow(cells, at: row, sheet: sheet, in: connection.spreadsheetID)
+        } else {
+            try await gateway.appendRow(cells, sheet: sheet, in: connection.spreadsheetID)
+        }
+    }
+
+    /// Deletes the row whose ID cell holds `id`; nothing to do if there is none.
+    private func deleteRow(id: UUID, in kind: SheetKind, _ connection: SpreadsheetConnection) async throws {
+        let sheet = connection.title(of: kind)
+        guard let row = try await rowIndex(of: id, sheet: sheet, connection.spreadsheetID) else { return }
+        try await gateway.delete(.rows, at: row, sheet: sheet, in: connection.spreadsheetID)
+    }
+
+    /// The data row (below the header) whose first cell is `id`.
+    private func rowIndex(of id: UUID, sheet: String, _ spreadsheet: SpreadsheetID) async throws -> Int? {
+        try await gateway.readRows(sheet: sheet, in: spreadsheet).dropFirst().firstIndex { $0.first == id.uuidString }
+    }
+}
