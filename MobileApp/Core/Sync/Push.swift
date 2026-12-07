@@ -29,8 +29,18 @@ extension TeacherSession {
     /// Performs the pending operations in order until the outbox is empty or one fails; an operation leaves
     /// the outbox only after it succeeded. Works on the live working copy, so changes made meanwhile are kept
     /// (and pushed by this loop too). Call only while holding `syncGate`.
+    ///
+    /// When Students, Works or Summary cells are to be pushed, the Summary is first laid out for the lists;
+    /// if the lists change while this push runs, it is laid out again before their operations are pushed.
     func pushOutbox(subjectID: UUID) async throws {
+        var laidOutFor: SummaryLists?
+        if (try? subjectState(subjectID))?.outbox.contains(where: \.needsSummaryLayout) == true {
+            laidOutFor = try await layOutSummary(subjectID)
+        }
         while let (connection, operation) = nextOperation(subjectID) {
+            if operation.needsSummaryLayout, summaryLists(subjectID) != laidOutFor {
+                laidOutFor = try await layOutSummary(subjectID)
+            }
             try await perform(operation, subjectID: subjectID, connection: connection)
             try commit { copy in
                 guard let index = copy.subjects.firstIndex(where: { $0.subject.id == subjectID }),
@@ -38,6 +48,18 @@ extension TeacherSession {
                 copy.subjects[index].outbox.removeFirst()
             }
         }
+    }
+
+    /// Lays out the Summary and returns the lists it was laid out for (taken first, so a change made during
+    /// the layout counts as a change).
+    private func layOutSummary(_ subjectID: UUID) async throws -> SummaryLists? {
+        let lists = summaryLists(subjectID)
+        try await reconcileSummary(subjectID: subjectID)
+        return lists
+    }
+
+    private func summaryLists(_ subjectID: UUID) -> SummaryLists? {
+        (try? subjectState(subjectID)).map { SummaryLists(students: $0.students, works: $0.works) }
     }
 
     private func nextOperation(_ subjectID: UUID) -> (SpreadsheetConnection, OutboxOperation)? {
@@ -97,4 +119,10 @@ extension TeacherSession {
     private func rowIndex(of id: UUID, sheet: String, _ spreadsheet: SpreadsheetID) async throws -> Int? {
         try await gateway.readRows(sheet: sheet, in: spreadsheet).dropFirst().firstIndex { $0.first == id.uuidString }
     }
+}
+
+/// The lists the Summary's layout follows.
+private struct SummaryLists: Equatable {
+    var students: [Student]
+    var works: [Work]
 }

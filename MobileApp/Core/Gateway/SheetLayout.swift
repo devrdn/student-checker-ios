@@ -8,8 +8,6 @@ enum SheetKind: String, CaseIterable, Codable, Sendable {
     case journal = "Journal"
     case summary = "Summary"
 
-    static let labTotalMarker = "LAB_TOTAL"
-
     /// Rows written when the sheet is created.
     var headerRows: [[String]] {
         switch self {
@@ -18,7 +16,7 @@ enum SheetKind: String, CaseIterable, Codable, Sendable {
         case .questions: [["ID", "Work ID", "Text"]]
         case .journal: [["Defense ID", "Date", "Student ID", "Student", "Group", "Subgroup",
                          "Work", "Attempt", "Grade", "Answered", "Questions", "Comments"]]
-        case .summary: [["ID", "", "", Self.labTotalMarker], ["", "Full Name", "Group", "Lab Total"]]
+        case .summary: [["ID", "", "", SummaryLayout.labTotalMarker], ["", "Full Name", "Group", SummaryLayout.labTotalHeader]]
         }
     }
 

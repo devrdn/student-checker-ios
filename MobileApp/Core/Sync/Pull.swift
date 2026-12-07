@@ -24,7 +24,8 @@ extension TeacherSession {
     }
 
     /// Replaces the Subject's Students, Works and Prepared Questions with what the spreadsheet holds,
-    /// writing IDs for hand-added rows back into it. Call only while holding `syncGate`.
+    /// writing IDs for hand-added rows back into it, then lays out the Summary for them.
+    /// Call only while holding `syncGate`.
     func pullLists(subjectID: UUID) async throws {
         guard let connection = try subjectState(subjectID).subject.connection else { throw TeacherSessionError.notConnected }
         let spreadsheet = connection.spreadsheetID
@@ -42,6 +43,7 @@ extension TeacherSession {
             $0.subjects[index].works = works
             $0.subjects[index].questions = questions
         }
+        try await reconcileSummary(subjectID: subjectID)
     }
 
     // MARK: Sheets

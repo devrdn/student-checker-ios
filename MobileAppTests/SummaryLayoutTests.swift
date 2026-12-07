@@ -1,0 +1,154 @@
+import Foundation
+import Testing
+@testable import MobileApp
+
+@MainActor
+struct SummaryLayoutTests {
+    /// A Subject with Students Shevchenko and Antonenko and Works Lab 1, Coursework, Lab 2, pulled into the app.
+    @MainActor private struct Setup {
+        let world: TestWorld
+        let subject: Subject
+        let spreadsheet: SpreadsheetID
+        var session: TeacherSession { world.session }
+        var sheets: InMemorySubjectSpreadsheet { world.sheets }
+        var summary: String { world.sheet(.summary) }
+
+        func studentID(_ fullName: String) throws -> String {
+            try #require(session.students(subjectID: subject.id).first { $0.fullName == fullName }).id.uuidString
+        }
+
+        func workID(_ name: String) throws -> String {
+            try #require(session.works(subjectID: subject.id).first { $0.name == name }).id.uuidString
+        }
+
+        func summaryRows() -> [[String]] { sheets.rows(summary, in: spreadsheet) }
+
+        func cell(_ a1: String) -> FakeCell { sheets.cell(summary, a1, in: spreadsheet) }
+    }
+
+    private func setUp(works: [[String]] = [["", "Lab 1", "Lab"], ["", "Coursework", "Individual"], ["", "Lab 2", "Lab"]]) async throws -> Setup {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject(
+            students: [["", "Shevchenko Taras", "21-1"], ["", "Antonenko Ivan", "21-2"]],
+            works: works
+        )
+        return Setup(world: world, subject: subject, spreadsheet: spreadsheet)
+    }
+
+    private func labTotal(_ range: String) -> CellContent {
+        .formula("=IFERROR(AVERAGE(\(range)),\"\")")
+    }
+
+    @Test func layoutAfterPull() async throws {
+        let s = try await setUp()
+
+        #expect(s.summaryRows() == [
+            ["ID", "", "", try s.workID("Lab 1"), try s.workID("Lab 2"), "LAB_TOTAL", try s.workID("Coursework")],
+            ["", "Full Name", "Group", "Lab 1", "Lab 2", "Lab Total", "Coursework"],
+            [try s.studentID("Antonenko Ivan"), "Antonenko Ivan", "21-2"],
+            [try s.studentID("Shevchenko Taras"), "Shevchenko Taras", "21-1"],
+        ])
+        #expect(s.cell("F3").content == labTotal("D3:E3"))
+        #expect(s.cell("F4").content == labTotal("D4:E4"))
+    }
+
+    @Test func newLabInsertsColumnAndKeepsTeacherCells() async throws {
+        let s = try await setUp()
+        s.sheets.teacherSetBackground(.custom("green"), "E3", sheet: s.summary, in: s.spreadsheet)
+        s.sheets.teacherSetOtherFormatting("bold", "E3", sheet: s.summary, in: s.spreadsheet)
+
+        _ = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+
+        #expect(s.summaryRows()[1] == ["", "Full Name", "Group", "Lab 1", "Lab 2", "Lab 3", "Lab Total", "Coursework"])
+        #expect(s.cell("E3").background == .custom("green"))
+        #expect(s.cell("E3").otherFormatting == "bold")
+        #expect(s.cell("G3").content == labTotal("D3:F3"))
+    }
+
+    @Test func reorderedWorksMoveColumns() async throws {
+        let s = try await setUp()
+        s.sheets.teacherSetBackground(.custom("red"), "D3", sheet: s.summary, in: s.spreadsheet)
+        // Works sheet: header, Lab 1, Coursework, Lab 2.
+        s.sheets.teacherMoveRow(from: 3, to: 1, sheet: s.world.sheet(.works), in: s.spreadsheet)
+
+        try await s.session.syncNow()
+
+        #expect(Array(s.summaryRows()[1][3...4]) == ["Lab 2", "Lab 1"])
+        #expect(s.cell("E3").background == .custom("red"))
+    }
+
+    @Test func labTotalOverrideStays() async throws {
+        let s = try await setUp()
+        s.sheets.teacherSetCell(.number(9), "F3", sheet: s.summary, in: s.spreadsheet)
+
+        _ = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+
+        #expect(s.cell("G3").content == .number(9))
+        #expect(s.cell("G4").content == labTotal("D4:F4"))
+    }
+
+    @Test func newStudentRowInsertedSorted() async throws {
+        let s = try await setUp()
+
+        let kovalenko = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
+
+        let studentRows = Array(s.summaryRows().dropFirst(2))
+        #expect(studentRows.map { $0[1] } == ["Antonenko Ivan", "Kovalenko Olha", "Shevchenko Taras"])
+        #expect(studentRows[1] == [kovalenko.id.uuidString, "Kovalenko Olha", "21-1"])
+        #expect(s.cell("F4").content == labTotal("D4:E4"))
+    }
+
+    @Test func renamedStudentMovesRow() async throws {
+        let s = try await setUp()
+        let antonenkoID = try s.studentID("Antonenko Ivan")
+        s.sheets.teacherSetBackground(.custom("blue"), "D3", sheet: s.summary, in: s.spreadsheet)
+        // Students sheet: header, Shevchenko, Antonenko.
+        s.sheets.teacherSetCell(.text("Yaremenko Ivan"), "B3", sheet: s.world.sheet(.students), in: s.spreadsheet)
+
+        try await s.session.syncNow()
+
+        let studentRows = Array(s.summaryRows().dropFirst(2))
+        #expect(studentRows == [
+            [try s.studentID("Shevchenko Taras"), "Shevchenko Taras", "21-1"],
+            [antonenkoID, "Yaremenko Ivan", "21-2"],
+        ])
+        #expect(s.cell("D4").background == .custom("blue"))
+    }
+
+    @Test func removedStudentRowDeleted() async throws {
+        let s = try await setUp()
+        let antonenkoID = try s.studentID("Antonenko Ivan")
+        // Students sheet: header, Shevchenko, Antonenko.
+        s.sheets.teacherDeleteRow(at: 1, sheet: s.world.sheet(.students), in: s.spreadsheet)
+
+        try await s.session.syncNow()
+
+        let studentRows = Array(s.summaryRows().dropFirst(2))
+        #expect(studentRows == [[antonenkoID, "Antonenko Ivan", "21-2"]])
+    }
+
+    @Test func foreignCellsUntouched() async throws {
+        let s = try await setUp()
+        // The block is D…G (Lab 1, Lab 2, Lab Total, Coursework) and rows 3…4.
+        s.sheets.teacherSetCell(.text("Notes"), "H2", sheet: s.summary, in: s.spreadsheet)
+        s.sheets.teacherSetCell(.text("x"), "H3", sheet: s.summary, in: s.spreadsheet)
+        s.sheets.teacherAppendRow(["", "Comment"], sheet: s.summary, in: s.spreadsheet)
+        #expect(s.cell("B5").content == .text("Comment"))
+
+        _ = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+        _ = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
+
+        #expect(s.cell("I2").content == .text("Notes"))
+        #expect(s.cell("I3").content == .text("x"))
+        #expect(s.summaryRows()[5] == ["", "Comment"])
+        #expect(s.summaryRows()[0].count == 8)
+    }
+
+    @Test func noLabsFormula() async throws {
+        let s = try await setUp(works: [["", "Coursework", "Individual"]])
+
+        #expect(s.summaryRows()[1] == ["", "Full Name", "Group", "Lab Total", "Coursework"])
+        #expect(s.cell("D3").content == .formula("=IFERROR(AVERAGE(\"\"),\"\")"))
+        #expect(s.cell("D4").content == .formula("=IFERROR(AVERAGE(\"\"),\"\")"))
+    }
+}
