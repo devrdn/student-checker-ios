@@ -26,6 +26,7 @@ final class FileWorkingCopyStore: WorkingCopyStore {
     }
 
     func save(_ copy: WorkingCopy) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(copy).write(to: url, options: .atomic)
     }
 }
