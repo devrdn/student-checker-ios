@@ -151,4 +151,105 @@ struct SummaryLayoutTests {
         #expect(s.cell("D3").content == .formula("=IFERROR(AVERAGE(\"\"),\"\")"))
         #expect(s.cell("D4").content == .formula("=IFERROR(AVERAGE(\"\"),\"\")"))
     }
+
+    // MARK: Failures and the teacher's own changes
+
+    @Test func lostInsertResponseLeavesNoDuplicates() async throws {
+        let s = try await setUp()
+
+        s.sheets.failNextWriteAfterApplying = true
+        let lab3 = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+        try await s.session.syncNow()
+        s.sheets.failNextWriteAfterApplying = true
+        let kovalenko = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
+        try await s.session.syncNow()
+
+        let rows = s.summaryRows()
+        #expect(rows[0].dropFirst(3).filter { !$0.isEmpty } == [
+            try s.workID("Lab 1"), try s.workID("Lab 2"), lab3.id.uuidString, "LAB_TOTAL", try s.workID("Coursework"),
+        ])
+        #expect(rows[1].dropFirst(3).filter { !$0.isEmpty } == ["Lab 1", "Lab 2", "Lab 3", "Lab Total", "Coursework"])
+        #expect(rows.dropFirst(2).compactMap(\.first).filter { !$0.isEmpty } == [
+            try s.studentID("Antonenko Ivan"), kovalenko.id.uuidString, try s.studentID("Shevchenko Taras"),
+        ])
+        #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
+    }
+
+    @Test func deletedHiddenRowStopsLayout() async throws {
+        try await expectDamagedSummaryLeftAlone(deletingRow: 0)
+    }
+
+    @Test func deletedHeaderRowStopsLayout() async throws {
+        try await expectDamagedSummaryLeftAlone(deletingRow: 1)
+    }
+
+    /// The teacher deletes a header row and adds a Student: sync fails and the Summary keeps every cell.
+    private func expectDamagedSummaryLeftAlone(deletingRow deletedRow: Int) async throws {
+        let s = try await setUp()
+        s.sheets.teacherSetBackground(.custom("red"), "D3", sheet: s.summary, in: s.spreadsheet)
+        s.sheets.teacherDeleteRow(at: deletedRow, sheet: s.summary, in: s.spreadsheet)
+        s.sheets.teacherAppendRow(["", "Kovalenko Olha", "21-1"], sheet: s.world.sheet(.students), in: s.spreadsheet)
+        let before = s.summaryRows()
+
+        await #expect(throws: TeacherSessionError.summaryLayoutDamaged) {
+            try await s.session.syncNow()
+        }
+
+        #expect(s.summaryRows() == before)
+        #expect(s.cell("D2").background == .custom("red"))
+    }
+
+    @Test func emptiedSummaryIsRebuilt() async throws {
+        let s = try await setUp()
+        for _ in s.summaryRows() {
+            s.sheets.teacherDeleteRow(at: 0, sheet: s.summary, in: s.spreadsheet)
+        }
+        #expect(s.summaryRows().isEmpty)
+
+        try await s.session.syncNow()
+
+        #expect(s.summaryRows() == [
+            ["ID", "", "", try s.workID("Lab 1"), try s.workID("Lab 2"), "LAB_TOTAL", try s.workID("Coursework")],
+            ["", "Full Name", "Group", "Lab 1", "Lab 2", "Lab Total", "Coursework"],
+            [try s.studentID("Antonenko Ivan"), "Antonenko Ivan", "21-2"],
+            [try s.studentID("Shevchenko Taras"), "Shevchenko Taras", "21-1"],
+        ])
+        #expect(s.cell("F3").content == labTotal("D3:E3"))
+        #expect(s.cell("F4").content == labTotal("D4:E4"))
+    }
+
+    @Test func teacherColumnInsideBlockStays() async throws {
+        let s = try await setUp()
+        // Between Lab 2 (E) and Lab Total (F).
+        s.sheets.teacherInsertColumn(at: 5, sheet: s.summary, in: s.spreadsheet)
+        s.sheets.teacherSetCell(.text("Final"), "F2", sheet: s.summary, in: s.spreadsheet)
+        s.sheets.teacherSetCell(.number(8), "F3", sheet: s.summary, in: s.spreadsheet)
+
+        let lab3 = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+        try await s.session.syncNow()
+
+        let rows = s.summaryRows()
+        #expect(rows[0] == ["ID", "", "", try s.workID("Lab 1"), try s.workID("Lab 2"), "", lab3.id.uuidString, "LAB_TOTAL", try s.workID("Coursework")])
+        #expect(rows[1] == ["", "Full Name", "Group", "Lab 1", "Lab 2", "Final", "Lab 3", "Lab Total", "Coursework"])
+        #expect(s.cell("F3").content == .number(8))
+        #expect(s.cell("H3").content == labTotal("D3:G3"))
+    }
+
+    @Test func teacherRowInsideBlockStays() async throws {
+        let s = try await setUp()
+        // Between Antonenko (row 3) and Shevchenko (row 4).
+        s.sheets.teacherInsertRow(at: 3, sheet: s.summary, in: s.spreadsheet)
+
+        let kovalenko = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
+        try await s.session.syncNow()
+
+        #expect(Array(s.summaryRows().dropFirst(2)) == [
+            [try s.studentID("Antonenko Ivan"), "Antonenko Ivan", "21-2"],
+            [],
+            [kovalenko.id.uuidString, "Kovalenko Olha", "21-1"],
+            [try s.studentID("Shevchenko Taras"), "Shevchenko Taras", "21-1"],
+        ])
+        #expect(s.cell("F5").content == labTotal("D5:E5"))
+        #expect(s.cell("F6").content == labTotal("D6:E6"))
+    }
 }

@@ -269,6 +269,14 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         try! mutateSheet(sheet, in: spreadsheet) { $0.setRow(values.map(Self.content), at: row) }
     }
 
+    func teacherInsertRow(at row: Int, sheet: String, in spreadsheet: SpreadsheetID) {
+        try! mutateSheet(sheet, in: spreadsheet) { try $0.insert(.rows, at: row) }
+    }
+
+    func teacherInsertColumn(at column: Int, sheet: String, in spreadsheet: SpreadsheetID) {
+        try! mutateSheet(sheet, in: spreadsheet) { try $0.insert(.columns, at: column) }
+    }
+
     func teacherDeleteRow(at row: Int, sheet: String, in spreadsheet: SpreadsheetID) {
         try! mutateSheet(sheet, in: spreadsheet) { try $0.delete(.rows, at: row) }
     }

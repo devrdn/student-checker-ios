@@ -5,6 +5,8 @@ enum TeacherSessionError: Error, Equatable {
     case emptyName, duplicateSubjectName, unknownSubject, notConnected, alreadyConnected,
          secondIndividualWork, unknownWork, unknownStudent, unknownQuestion, unknownDefense,
          noPair, invalidGrade, invalidScore, emptyQuestion
+    /// The Summary's header rows were moved or removed by hand; the app writes nothing into it until they are back.
+    case summaryLayoutDamaged
 }
 
 /// The one entry point the UI (and the tests) use: the teacher's Subjects, their lists and Defenses.

@@ -17,8 +17,9 @@ enum LayoutStep: Equatable {
     }
 }
 
-/// Where the app's block sits in the Summary and how it changes. The block's columns start at D and run until
-/// the first blank marker in the hidden row 1; its rows start at row 3 and run until the first blank ID in column A.
+/// Where the app's block sits in the Summary and how it changes. The block's columns run from D to the last
+/// column with an app marker (a Work ID or LAB_TOTAL) in the hidden row 1; its rows run from row 3 to the last row
+/// with a Student ID in column A. Other columns and rows, inside the block or after it, are the teacher's.
 enum SummaryLayout {
     static let labTotalMarker = "LAB_TOTAL"
     static let labTotalHeader = "Lab Total"
@@ -65,10 +66,16 @@ enum SummaryLayout {
         return letters
     }
 
-    /// The average of the Lab columns (which start at D) in `row` (0-based), blank when there is nothing to average.
+    /// The average of `labCount` Lab columns starting at D in `row` (0-based), blank when there is nothing to average.
     static func labTotalFormula(row: Int, labCount: Int) -> String {
-        guard labCount > 0 else { return "=IFERROR(AVERAGE(\"\"),\"\")" }
-        let first = columnLetter(firstWorkColumn), last = columnLetter(firstWorkColumn + labCount - 1)
+        labTotalFormula(row: row, labColumns: labCount > 0 ? firstWorkColumn...(firstWorkColumn + labCount - 1) : nil)
+    }
+
+    /// The average of the columns from the first to the last Lab column in `row` (0-based); a teacher's column in
+    /// between does no harm, since AVERAGE skips text and blanks. `nil` when there are no Labs.
+    static func labTotalFormula(row: Int, labColumns: ClosedRange<Int>?) -> String {
+        guard let labColumns else { return "=IFERROR(AVERAGE(\"\"),\"\")" }
+        let first = columnLetter(labColumns.lowerBound), last = columnLetter(labColumns.upperBound)
         return "=IFERROR(AVERAGE(\(first)\(row + 1):\(last)\(row + 1)),\"\")"
     }
 

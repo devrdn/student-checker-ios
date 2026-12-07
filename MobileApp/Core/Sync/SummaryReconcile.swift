@@ -4,73 +4,112 @@ import Foundation
 /// Layout changes insert, delete and move whole rows and columns, so the teacher's colours and Final Grades
 /// travel with their cells; then only the app's own cells whose text differs are written.
 extension TeacherSession {
+    /// Throws `summaryLayoutDamaged`, writing nothing, when the header rows are not where the app put them.
     /// Call only while holding `syncGate`; never pushes or syncs itself.
     func reconcileSummary(subjectID: UUID) async throws {
         guard let connection = try subjectState(subjectID).subject.connection else { return }
         let sheet = connection.title(of: .summary)
         let spreadsheet = connection.spreadsheetID
-        var rows = try await gateway.readRows(sheet: sheet, in: spreadsheet)
+        let read = try await gateway.readRows(sheet: sheet, in: spreadsheet)
 
         // The lists may have changed during the read: lay out what the phone holds now.
         guard let state = try? subjectState(subjectID), state.subject.connection == connection else { return }
         let target = SummaryTarget(state)
-        let currentColumns = Array((rows.first ?? []).dropFirst(SummaryLayout.firstWorkColumn).prefix { !$0.isEmpty })
-        let currentRows = rows.dropFirst(SummaryLayout.firstStudentRow).prefix { !($0.first ?? "").isEmpty }.map { $0[0] }
 
-        // A rectangular model of the sheet's text, kept in step with every structural change below.
-        let width = max(rows.map(\.count).max() ?? 0, SummaryLayout.firstWorkColumn + currentColumns.count)
-        rows = rows.map { $0 + Array(repeating: "", count: width - $0.count) }
-        while rows.count < SummaryLayout.firstStudentRow { rows.append(Array(repeating: "", count: width)) }
-
-        let columnSteps = SummaryLayout.steps(current: currentColumns, target: target.columnIDs)
-        for step in columnSteps.map({ $0.shifted(by: SummaryLayout.firstWorkColumn) }) {
-            try await applyToSheet(step, on: .columns, sheet: sheet, spreadsheet)
-            for index in rows.indices { step.apply(to: &rows[index]) { _ in "" } }
-        }
-        let rowSteps = SummaryLayout.steps(current: currentRows, target: target.students.map(\.id.uuidString))
-        let blankRow = Array(repeating: "", count: rows[0].count)
-        for step in rowSteps.map({ $0.shifted(by: SummaryLayout.firstStudentRow) }) {
-            try await applyToSheet(step, on: .rows, sheet: sheet, spreadsheet)
-            step.apply(to: &rows) { _ in blankRow }
+        var summary: SummaryModel
+        if read.isEmpty {
+            // The teacher emptied the sheet: start again from the header rows the sheet was created with.
+            let headerRows = SheetKind.summary.headerRows
+            for (row, texts) in headerRows.enumerated() {
+                try await gateway.updateRow(texts.map(CellContent.init(text:)), at: row, sheet: sheet, in: spreadsheet)
+            }
+            summary = SummaryModel(rows: headerRows)
+        } else {
+            summary = SummaryModel(rows: read)
+            // Rows or columns added or removed above the block would make the app write over the teacher's cells.
+            guard summary.text(row: 0, column: 0) == "ID", summary.text(row: 1, column: 1) == "Full Name" else {
+                throw TeacherSessionError.summaryLayoutDamaged
+            }
         }
 
-        // The block now matches the target: column firstWorkColumn + i is target column i, row firstStudentRow + i is Student i.
+        func write(_ content: CellContent, row: Int, column: Int) async throws {
+            try await gateway.writeCell(content, note: .keep, whiteBackground: false, row: row, column: column, sheet: sheet, in: spreadsheet)
+        }
+        /// Lab Total formulas this reconcile wrote, by Student ID: cells the app is known to own.
+        var writtenFormulas: [String: String] = [:]
+
+        // Each inserted column or row gets its marker or ID right away, before the next call: one left blank
+        // would be the teacher's from then on.
+        for step in SummaryLayout.steps(current: summary.columnIDs, target: target.columnIDs) {
+            let sheetStep = summary.sheetStep(step, .columns)
+            try await applyToSheet(sheetStep, .columns, sheet: sheet, spreadsheet)
+            summary.apply(sheetStep, .columns)
+            guard case .insert(let id, let column) = sheetStep else { continue }
+            try await write(.text(id), row: 0, column: column)
+            summary.set(id, row: 0, column: column)
+            if id == SummaryLayout.labTotalMarker {
+                // A new Lab Total column holds nothing of the teacher's yet.
+                for row in summary.appRows {
+                    let formula = summary.labTotalFormula(row: row, labIDs: target.labIDs)
+                    try await write(.formula(formula), row: row, column: column)
+                    writtenFormulas[summary.text(row: row, column: 0)] = formula
+                }
+            }
+        }
+
+        // Column steps are done, so the Lab Total column is where it stays.
+        for step in SummaryLayout.steps(current: summary.rowIDs, target: target.students.map(\.id.uuidString)) {
+            let sheetStep = summary.sheetStep(step, .rows)
+            try await applyToSheet(sheetStep, .rows, sheet: sheet, spreadsheet)
+            summary.apply(sheetStep, .rows)
+            guard case .insert(let id, let row) = sheetStep, let student = target.students.first(where: { $0.id.uuidString == id }) else { continue }
+            // One call fills the new (blank) row: ID, Full Name, Group and the Lab Total formula.
+            let labTotalColumn = summary.labTotalColumn
+            let formula = summary.labTotalFormula(row: row, labIDs: target.labIDs)
+            var values = [CellContent](repeating: .empty, count: labTotalColumn + 1)
+            values[0] = .text(id)
+            values[1] = CellContent(text: student.fullName)
+            values[2] = CellContent(text: student.group)
+            values[labTotalColumn] = .formula(formula)
+            try await gateway.updateRow(values, at: row, sheet: sheet, in: spreadsheet)
+            summary.set(id, row: row, column: 0)
+            summary.set(student.fullName, row: row, column: 1)
+            summary.set(student.group, row: row, column: 2)
+            writtenFormulas[id] = formula
+        }
+
+        // The block now matches the target: app column i is target column i, app row i is Student i.
         var writes: [(row: Int, column: Int, content: CellContent)] = []
-        func write(_ text: String, row: Int, column: Int) {
-            guard rows[row][column] != text else { return }
-            writes.append((row, column, text.isEmpty ? .empty : .text(text)))
+        func update(_ text: String, row: Int, column: Int) {
+            guard summary.text(row: row, column: column) != text else { return }
+            writes.append((row, column, CellContent(text: text)))
         }
-        for (index, column) in target.columnIDs.enumerated() {
-            write(column, row: 0, column: SummaryLayout.firstWorkColumn + index)
-            write(target.headers[index], row: 1, column: SummaryLayout.firstWorkColumn + index)
+        for (column, header) in zip(summary.appColumns, target.headers) {
+            update(header, row: 1, column: column)
         }
+        let labTotalColumn = summary.labTotalColumn
+        for (row, student) in zip(summary.appRows, target.students) {
+            update(student.fullName, row: row, column: 1)
+            update(student.group, row: row, column: 2)
 
-        let insertedRows = Set(rowSteps.compactMap(\.insertedID))
-        let labTotalColumnInserted = columnSteps.contains { $0.insertedID == SummaryLayout.labTotalMarker }
-        for (index, student) in target.students.enumerated() {
-            let row = SummaryLayout.firstStudentRow + index
-            write(student.id.uuidString, row: row, column: 0)
-            write(student.fullName, row: row, column: 1)
-            write(student.group, row: row, column: 2)
-
-            let formula = SummaryLayout.labTotalFormula(row: row, labCount: target.labCount)
-            if insertedRows.contains(student.id.uuidString) || labTotalColumnInserted {
-                writes.append((row, target.labTotalColumn, .formula(formula)))
-            } else if rows[row][target.labTotalColumn].isEmpty {
+            let formula = summary.labTotalFormula(row: row, labIDs: target.labIDs)
+            if let written = writtenFormulas[student.id.uuidString] {
+                if written != formula { writes.append((row, labTotalColumn, .formula(formula))) }
+            } else if summary.text(row: row, column: labTotalColumn).isEmpty {
                 // Formulas read as "": only the app's own formula is brought up to date; anything else is the teacher's.
-                let content = try await gateway.readCell(row: row, column: target.labTotalColumn, sheet: sheet, in: spreadsheet)
+                let content = try await gateway.readCell(row: row, column: labTotalColumn, sheet: sheet, in: spreadsheet)
                 if case .formula(let existing) = content, SummaryLayout.isAppLabTotalFormula(existing), existing != formula {
-                    writes.append((row, target.labTotalColumn, .formula(formula)))
+                    writes.append((row, labTotalColumn, .formula(formula)))
                 }
             }
         }
 
         for (row, column, content) in writes {
-            try await gateway.writeCell(content, note: .keep, whiteBackground: false, row: row, column: column, sheet: sheet, in: spreadsheet)
+            try await write(content, row: row, column: column)
         }
     }
 
-    private func applyToSheet(_ step: LayoutStep, on dimension: Dimension, sheet: String, _ spreadsheet: SpreadsheetID) async throws {
+    private func applyToSheet(_ step: LayoutStep, _ dimension: Dimension, sheet: String, _ spreadsheet: SpreadsheetID) async throws {
         switch step {
         case .delete(let index):
             try await gateway.delete(dimension, at: index, sheet: sheet, in: spreadsheet)
@@ -97,31 +136,92 @@ extension OutboxOperation {
 private struct SummaryTarget {
     let columnIDs: [String]
     let headers: [String]
+    let labIDs: Set<String>
     let students: [Student]
-    let labCount: Int
 
     init(_ state: SubjectState) {
         let labs = state.works.filter { $0.kind == .lab }
         let individual = state.works.first { $0.kind == .individual }
         columnIDs = labs.map(\.id.uuidString) + [SummaryLayout.labTotalMarker] + (individual.map { [$0.id.uuidString] } ?? [])
         headers = labs.map(\.name) + [SummaryLayout.labTotalHeader] + (individual.map { [$0.name] } ?? [])
+        labIDs = Set(labs.map(\.id.uuidString))
         students = state.students.sortedBySurname()
-        labCount = labs.count
     }
-
-    var labTotalColumn: Int { SummaryLayout.firstWorkColumn + labCount }
 }
 
-private extension LayoutStep {
-    func shifted(by offset: Int) -> LayoutStep {
-        switch self {
-        case .delete(let index): .delete(at: index + offset)
-        case .insert(let id, let index): .insert(id: id, at: index + offset)
-        case .move(let from, let to): .move(from: from + offset, to: to + offset)
+/// The Summary's text as the app last saw it, kept in step with every change the app makes, so the sheet is
+/// read only once. App columns are those from D on with an app marker (a UUID or LAB_TOTAL) in row 1; app rows
+/// are those from row 3 on with a UUID in column A. Any other column or row is the teacher's, wherever it is.
+private struct SummaryModel {
+    /// Rectangular: every row is as wide as the widest.
+    private(set) var rows: [[String]]
+
+    init(rows: [[String]]) {
+        let width = max(rows.map(\.count).max() ?? 0, SummaryLayout.firstWorkColumn)
+        self.rows = rows.map { $0 + Array(repeating: "", count: width - $0.count) }
+    }
+
+    func text(row: Int, column: Int) -> String {
+        rows.indices.contains(row) && rows[row].indices.contains(column) ? rows[row][column] : ""
+    }
+
+    mutating func set(_ text: String, row: Int, column: Int) {
+        rows[row][column] = text
+    }
+
+    var appColumns: [Int] {
+        (SummaryLayout.firstWorkColumn..<rows[0].count).filter { column in
+            let marker = rows[0][column]
+            return marker == SummaryLayout.labTotalMarker || UUID(uuidString: marker) != nil
         }
     }
 
-    var insertedID: String? {
-        if case .insert(let id, _) = self { id } else { nil }
+    var appRows: [Int] {
+        (SummaryLayout.firstStudentRow..<max(rows.count, SummaryLayout.firstStudentRow)).filter { UUID(uuidString: rows[$0][0]) != nil }
+    }
+
+    var columnIDs: [String] { appColumns.map { rows[0][$0] } }
+    var rowIDs: [String] { appRows.map { rows[$0][0] } }
+
+    /// Only valid once the column steps are done; Lab Total is always among the target columns.
+    var labTotalColumn: Int { appColumns.first { rows[0][$0] == SummaryLayout.labTotalMarker }! }
+
+    /// The formula over the Lab columns as they stand now, from the first to the last.
+    func labTotalFormula(row: Int, labIDs: Set<String>) -> String {
+        let labColumns = appColumns.filter { labIDs.contains(rows[0][$0]) }
+        let range = labColumns.first.map { $0...labColumns.last! }
+        return SummaryLayout.labTotalFormula(row: row, labColumns: range)
+    }
+
+    /// Turns a step over the app's IDs into the same step over sheet indices: an insert goes before the app
+    /// column or row now at that position, or right after the last one.
+    func sheetStep(_ step: LayoutStep, _ dimension: Dimension) -> LayoutStep {
+        let indices = dimension == .columns ? appColumns : appRows
+        let start = dimension == .columns ? SummaryLayout.firstWorkColumn : SummaryLayout.firstStudentRow
+        switch step {
+        case .delete(let position):
+            return .delete(at: indices[position])
+        case .insert(let id, let position):
+            return .insert(id: id, at: position < indices.count ? indices[position] : (indices.last.map { $0 + 1 } ?? start))
+        case .move(let from, let to):
+            return .move(from: indices[from], to: indices[to])
+        }
+    }
+
+    mutating func apply(_ sheetStep: LayoutStep, _ dimension: Dimension) {
+        switch dimension {
+        case .columns:
+            for index in rows.indices { sheetStep.apply(to: &rows[index]) { _ in "" } }
+        case .rows:
+            let blankRow = Array(repeating: "", count: rows[0].count)
+            sheetStep.apply(to: &rows) { _ in blankRow }
+        }
+    }
+}
+
+private extension CellContent {
+    /// List text as a text cell; "" as an empty cell.
+    init(text: String) {
+        self = text.isEmpty ? .empty : .text(text)
     }
 }
