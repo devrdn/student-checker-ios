@@ -1,6 +1,6 @@
 import Foundation
 
-struct SpreadsheetID: Hashable, Codable, Sendable {
+nonisolated struct SpreadsheetID: Hashable, Codable, Sendable {
     var rawValue: String
 }
 

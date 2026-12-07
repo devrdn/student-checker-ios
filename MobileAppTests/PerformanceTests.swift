@@ -1,0 +1,75 @@
+import Foundation
+import Testing
+@testable import MobileApp
+
+/// The spec's Device footprint budgets on the reference data set, as a regression guard on the simulator (the budgets
+/// themselves are confirmed on a real device). Each time is the median of five runs.
+@MainActor
+@Suite(.serialized)
+struct PerformanceTests {
+    @MainActor private struct Setup {
+        let world: TestWorld
+        let data: ReferenceDataSet
+        /// Where the file store keeps the working copy.
+        let file: URL
+        var session: TeacherSession { world.session }
+    }
+
+    private func setUp() async throws -> Setup {
+        let file = try TestWorld.makeTemporaryDirectory().appendingPathComponent("working-copy.json")
+        let world = try TestWorld(store: FileWorkingCopyStore(url: file))
+        let data = try await world.buildReferenceDataSet()
+        return Setup(world: world, data: data, file: file)
+    }
+
+    private func medianOfFiveRuns(_ body: () async throws -> Void) async rethrows -> Duration {
+        let clock = ContinuousClock()
+        var durations: [Duration] = []
+        for _ in 0..<5 {
+            let start = clock.now
+            try await body()
+            durations.append(clock.now - start)
+        }
+        return durations.sorted()[2]
+    }
+
+    @Test func searchPerKeystrokeUnder50ms() async throws {
+        let s = try await setUp()
+        for query in ["s", "sh", "she", "shev"] {
+            var found: [Student] = []
+            let time = await medianOfFiveRuns {
+                found = s.session.searchStudents(subjectID: s.data.subject.id, query: query, group: "21-1", subgroup: nil)
+            }
+            #expect(found.contains { $0.fullName == "Shevchenko Taras" })
+            #expect(time < .milliseconds(50), "searching \"\(query)\" took \(time)")
+        }
+    }
+
+    @Test func recordingADefenseUnder100ms() async throws {
+        let s = try await setUp()
+        let pair = try #require(s.session.pair)
+        let question = try #require(s.session.preparedQuestions(subjectID: s.data.subject.id, workID: pair.workID).first)
+        let student = s.data.students[0]
+        let time = try await medianOfFiveRuns {
+            _ = try await s.session.recordDefense(
+                studentID: student.id, questions: [AskedQuestionInput(source: .prepared(question.id), result: .half)], grade: 6, note: ""
+            )
+        }
+        #expect(time < .milliseconds(100), "recording a Defense took \(time)")
+    }
+
+    @Test func loadingTheWorkingCopyUnder1s() async throws {
+        let s = try await setUp()
+        try await s.world.store.flush()
+        let time = try await medianOfFiveRuns { try await s.world.restart() }
+        #expect(s.session.subjects.map(\.id) == [s.data.subject.id])
+        #expect(time < .seconds(1), "loading the working copy took \(time)")
+    }
+
+    @Test func workingCopyUnder2MB() async throws {
+        let s = try await setUp()
+        try await s.world.store.flush()
+        let size = try #require(try FileManager.default.attributesOfItem(atPath: s.file.path)[.size] as? Int)
+        #expect(size < 2_000_000, "the working copy takes \(size) bytes")
+    }
+}

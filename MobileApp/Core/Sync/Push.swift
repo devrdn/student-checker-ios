@@ -12,8 +12,8 @@ extension TeacherSession {
 
     /// Applies `change` to the Subject, queues `operations` and saves, then tries to push. A failed push
     /// is ignored: the changes stay pending until the next push.
-    func commitAndPush(subjectID: UUID, _ operations: [OutboxOperation], _ change: (inout SubjectState) -> Void) async throws {
-        try commit {
+    func commitAndPush(subjectID: UUID, _ operations: [OutboxOperation], _ change: (inout SubjectState) -> Void) async {
+        commit {
             let index = $0.indexOfSubject(subjectID)
             change(&$0.subjects[index])
             $0.subjects[index].outbox += operations
@@ -42,7 +42,7 @@ extension TeacherSession {
                 laidOutFor = try await layOutSummary(subjectID)
             }
             try await perform(operation, subjectID: subjectID, connection: connection)
-            try commit { copy in
+            commit { copy in
                 guard let index = copy.subjects.firstIndex(where: { $0.subject.id == subjectID }),
                       copy.subjects[index].outbox.first == operation else { return }
                 copy.subjects[index].outbox.removeFirst()

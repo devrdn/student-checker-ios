@@ -113,7 +113,7 @@ struct ConnectingSubjectTests {
         let subject = try world.session.createSubject(name: "Web development")
         try await world.session.connectToNewSpreadsheet(subjectID: subject.id)
 
-        try world.restart()
+        try await world.restart()
 
         #expect(world.session.subjects.map(\.name) == ["Web development"])
         #expect(world.session.subjects[0].connection != nil)

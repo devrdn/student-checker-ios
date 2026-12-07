@@ -1,6 +1,6 @@
 import Foundation
 
-struct SpreadsheetConnection: Codable, Equatable {
+nonisolated struct SpreadsheetConnection: Codable, Equatable, Sendable {
     var spreadsheetID: SpreadsheetID
     /// Set when the Subject shares a spreadsheet with others: sheet titles read "<prefix> - <Sheet>".
     var sheetPrefix: String?
@@ -11,49 +11,49 @@ struct SpreadsheetConnection: Codable, Equatable {
     }
 }
 
-struct Subject: Identifiable, Codable, Equatable {
+nonisolated struct Subject: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     var name: String
     var connection: SpreadsheetConnection?
 }
 
-struct Student: Identifiable, Codable, Equatable {
+nonisolated struct Student: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     var fullName: String
     var group: String
     var subgroup: String?
 }
 
-enum WorkKind: String, Codable, Equatable {
+nonisolated enum WorkKind: String, Codable, Equatable, Sendable {
     case lab = "Lab"
     case individual = "Individual"
 }
 
-struct Work: Identifiable, Codable, Equatable {
+nonisolated struct Work: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     var name: String
     var kind: WorkKind
 }
 
-struct PreparedQuestion: Identifiable, Codable, Equatable {
+nonisolated struct PreparedQuestion: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     var workID: UUID
     var text: String
 }
 
-enum AnswerResult: Codable, Equatable {
+nonisolated enum AnswerResult: Codable, Equatable, Sendable {
     case answered
     case half
     case notAnswered
     case score(Int)
 }
 
-struct AskedQuestion: Codable, Equatable {
+nonisolated struct AskedQuestion: Codable, Equatable, Sendable {
     var text: String
     var result: AnswerResult
 }
 
-struct Defense: Identifiable, Codable, Equatable {
+nonisolated struct Defense: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     var studentID: UUID
     var workID: UUID
@@ -64,7 +64,7 @@ struct Defense: Identifiable, Codable, Equatable {
 }
 
 /// The Group (or Subgroup) and Work the teacher is currently taking Defenses for.
-struct Pair: Codable, Equatable {
+nonisolated struct Pair: Codable, Equatable, Sendable {
     var subjectID: UUID
     var group: String
     var subgroup: String?

@@ -8,7 +8,7 @@ extension TeacherSession {
         let name = normalizedName(fullName)
         guard !name.isEmpty else { throw TeacherSessionError.emptyName }
         let student = Student(id: UUID(), fullName: name, group: normalizedName(group), subgroup: normalizedSubgroup(subgroup))
-        try await commitAndPush(subjectID: subjectID, [.upsertStudent(student.id)]) { $0.students.append(student) }
+        await commitAndPush(subjectID: subjectID, [.upsertStudent(student.id)]) { $0.students.append(student) }
         return student
     }
 
@@ -27,7 +27,7 @@ extension TeacherSession {
             added.append(Student(id: UUID(), fullName: name, group: group, subgroup: subgroup))
         }
         guard !added.isEmpty else { return [] }
-        try await commitAndPush(subjectID: subjectID, added.map { .upsertStudent($0.id) }) { $0.students += added }
+        await commitAndPush(subjectID: subjectID, added.map { .upsertStudent($0.id) }) { $0.students += added }
         return added
     }
 
@@ -40,7 +40,7 @@ extension TeacherSession {
             throw TeacherSessionError.secondIndividualWork
         }
         let work = Work(id: UUID(), name: name, kind: kind)
-        try await commitAndPush(subjectID: subjectID, [.upsertWork(work.id)]) { $0.works.append(work) }
+        await commitAndPush(subjectID: subjectID, [.upsertWork(work.id)]) { $0.works.append(work) }
         return work
     }
 
@@ -50,14 +50,14 @@ extension TeacherSession {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw TeacherSessionError.emptyQuestion }
         let question = PreparedQuestion(id: UUID(), workID: workID, text: text)
-        try await commitAndPush(subjectID: subjectID, [.upsertQuestion(question.id)]) { $0.questions.append(question) }
+        await commitAndPush(subjectID: subjectID, [.upsertQuestion(question.id)]) { $0.questions.append(question) }
         return question
     }
 
     func removePreparedQuestion(subjectID: UUID, questionID: UUID) async throws {
         let state = try connectedState(subjectID)
         guard state.questions.contains(where: { $0.id == questionID }) else { throw TeacherSessionError.unknownQuestion }
-        try await commitAndPush(subjectID: subjectID, [.deleteQuestion(questionID)]) {
+        await commitAndPush(subjectID: subjectID, [.deleteQuestion(questionID)]) {
             $0.questions.removeAll { $0.id == questionID }
         }
     }

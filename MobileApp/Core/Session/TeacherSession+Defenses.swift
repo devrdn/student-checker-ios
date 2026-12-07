@@ -32,11 +32,11 @@ extension TeacherSession {
         let state = try subjectState(subjectID)
         guard state.works.contains(where: { $0.id == workID }) else { throw TeacherSessionError.unknownWork }
         let pair = Pair(subjectID: subjectID, group: group, subgroup: subgroup, workID: workID, startedAt: now())
-        try commit { $0.pair = pair }
+        commit { $0.pair = pair }
     }
 
     func endPair() {
-        try? commit { $0.pair = nil }
+        commit { $0.pair = nil }
     }
 
     /// The pair's Work's Defenses recorded since the pair started, newest first.
@@ -64,7 +64,7 @@ extension TeacherSession {
         let defense = Defense(id: UUID(), studentID: studentID, workID: pair.workID, recordedAt: now(), askedQuestions: asked, grade: grade, note: note)
         let operations = added.map { OutboxOperation.upsertQuestion($0.id) }
             + [.upsertJournal(defense.id), .refreshSummaryCell(studentID: studentID, workID: pair.workID)]
-        try await commitAndPush(subjectID: pair.subjectID, operations) {
+        await commitAndPush(subjectID: pair.subjectID, operations) {
             $0.questions += added
             $0.defenses.append(defense)
         }
@@ -86,7 +86,7 @@ extension TeacherSession {
         defense.note = note
         let operations = added.map { OutboxOperation.upsertQuestion($0.id) }
             + [.upsertJournal(id), .refreshSummaryCell(studentID: defense.studentID, workID: defense.workID)]
-        try await commitAndPush(subjectID: subjectID, operations) { state in
+        await commitAndPush(subjectID: subjectID, operations) { state in
             state.questions += added
             if let index = state.defenses.firstIndex(where: { $0.id == id }) { state.defenses[index] = defense }
         }
@@ -103,7 +103,7 @@ extension TeacherSession {
         let operations = [OutboxOperation.deleteJournal(id)]
             + DefenseRules.orderedByRecording(remaining).map { .upsertJournal($0.id) }
             + [.refreshSummaryCell(studentID: defense.studentID, workID: defense.workID)]
-        try await commitAndPush(subjectID: subjectID, operations) { $0.defenses.removeAll { $0.id == id } }
+        await commitAndPush(subjectID: subjectID, operations) { $0.defenses.removeAll { $0.id == id } }
     }
 
     // MARK: Journal

@@ -7,6 +7,8 @@ enum TeacherSessionError: Error, Equatable {
          noPair, invalidGrade, invalidScore, emptyQuestion
     /// The Summary's header rows were moved or removed by hand; the app writes nothing into it until they are back.
     case summaryLayoutDamaged
+    /// Removing the Subject would lose changes that have not reached its spreadsheet yet.
+    case hasPendingChanges
 }
 
 /// The one entry point the UI (and the tests) use: the teacher's Subjects, their lists and Defenses.
@@ -19,6 +21,8 @@ final class TeacherSession {
     private(set) var copy: WorkingCopy
     /// Lets one push or pull run at a time.
     let syncGate = SyncGate()
+    /// Each Subject's Students as last sorted by surname, so search does not sort them again on every keystroke.
+    @ObservationIgnored private var studentsBySurname: [UUID: (unsorted: [Student], sorted: [Student])] = [:]
 
     init(gateway: any SubjectSpreadsheetGateway, store: any WorkingCopyStore, now: @escaping () -> Date = Date.init, timeZone: TimeZone = .current) throws {
         self.gateway = gateway
@@ -39,7 +43,7 @@ final class TeacherSession {
             throw TeacherSessionError.duplicateSubjectName
         }
         let subject = Subject(id: UUID(), name: name, connection: nil)
-        try commit { $0.subjects.append(SubjectState(subject: subject)) }
+        commit { $0.subjects.append(SubjectState(subject: subject)) }
         return subject
     }
 
@@ -59,7 +63,19 @@ final class TeacherSession {
     /// Keeps the spreadsheet and its sheets; only the phone forgets the connection.
     func disconnect(subjectID: UUID) throws {
         _ = try subjectState(subjectID)
-        try commit { $0.subjects[$0.indexOfSubject(subjectID)].subject.connection = nil }
+        commit { $0.subjects[$0.indexOfSubject(subjectID)].subject.connection = nil }
+    }
+
+    /// Deletes the Subject's lists, Defenses and pending changes from the phone (and the pair, if it is the Subject's);
+    /// its spreadsheet stays as it is. Refuses while changes are pending unless the teacher agreed to lose them.
+    func removeSubject(subjectID: UUID, discardingPendingChanges: Bool = false) throws {
+        let state = try subjectState(subjectID)
+        guard state.outbox.isEmpty || discardingPendingChanges else { throw TeacherSessionError.hasPendingChanges }
+        commit { copy in
+            copy.subjects.removeAll { $0.subject.id == subjectID }
+            if copy.pair?.subjectID == subjectID { copy.pair = nil }
+        }
+        studentsBySurname[subjectID] = nil
     }
 
     func spreadsheetURL(subjectID: UUID) -> URL? {
@@ -97,7 +113,7 @@ final class TeacherSession {
         try await ensureSheets(of: connection)
         // Another call may have connected the Subject while the gateway was busy.
         _ = try disconnectedSubject(subject.id)
-        try commit { $0.subjects[$0.indexOfSubject(subject.id)].subject.connection = connection }
+        commit { $0.subjects[$0.indexOfSubject(subject.id)].subject.connection = connection }
         // Changes made before a disconnect are still pending: they go to this spreadsheet before the pull.
         try await syncSubject(subject.id)
     }
@@ -110,6 +126,15 @@ final class TeacherSession {
             try await gateway.addSheet(title: title, rows: kind.headerRows, hiddenRows: kind.hiddenRows, hiddenColumns: kind.hiddenColumns, in: connection.spreadsheetID)
             existing.insert(title)
         }
+    }
+
+    /// The Subject's Students by surname; sorted again only when they changed.
+    func students(subjectID: UUID) -> [Student] {
+        guard let students = (try? subjectState(subjectID))?.students else { return [] }
+        if let cached = studentsBySurname[subjectID], cached.unsorted == students { return cached.sorted }
+        let sorted = students.sortedBySurname()
+        studentsBySurname[subjectID] = (students, sorted)
+        return sorted
     }
 
     /// Students whose name contains every word of the query; the selected Subgroup (or Group) comes first.
@@ -130,12 +155,12 @@ final class TeacherSession {
         return subject
     }
 
-    /// Applies `change` to a copy and saves it; the live working copy changes only if saving succeeds.
-    func commit(_ change: (inout WorkingCopy) -> Void) throws {
+    /// Applies `change` to the working copy and hands the result to the store, which saves it in the background.
+    func commit(_ change: (inout WorkingCopy) -> Void) {
         var updated = copy
         change(&updated)
-        try store.save(updated)
         copy = updated
+        store.save(updated)
     }
 }
 

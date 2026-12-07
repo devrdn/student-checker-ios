@@ -2,10 +2,6 @@ import Foundation
 
 /// Reading the teacher's lists from the Subject Spreadsheet, which is the master copy for them.
 extension TeacherSession {
-    func students(subjectID: UUID) -> [Student] {
-        (try? subjectState(subjectID))?.students.sortedBySurname() ?? []
-    }
-
     func groups(subjectID: UUID) -> [String] {
         Array(Set(students(subjectID: subjectID).map(\.group))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
@@ -37,7 +33,7 @@ extension TeacherSession {
         // The working copy may have changed during the awaits above: only replace the lists, and not at all if
         // a list was changed on the phone meanwhile (the change would be lost; the next sync pushes it, then pulls).
         guard (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
-        try commit {
+        commit {
             let index = $0.indexOfSubject(subjectID)
             $0.subjects[index].students = students
             $0.subjects[index].works = works

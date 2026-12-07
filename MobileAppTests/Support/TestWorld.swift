@@ -30,8 +30,17 @@ final class TestWorld {
         now = Self.noonUTC(of: day)
     }
 
-    func restart() throws {
+    /// Like quitting and reopening the app: waits for the last save to reach the store, then loads a new session from it.
+    func restart() async throws {
+        try await store.flush()
         session = try Self.makeSession(gateway: sheets, store: store, clock: clock)
+    }
+
+    /// A new empty directory inside the system's temporary directory.
+    static func makeTemporaryDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
     }
 
     /// The unprefixed title of a sheet in a spreadsheet the app created.
@@ -57,5 +66,65 @@ final class TestWorld {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.date(from: "\(day)T12:00:00Z")!
+    }
+}
+
+/// The reference data set of the spec's Device footprint budgets: one Subject with 500 Students, 30 Works and
+/// 3000 Defenses.
+struct ReferenceDataSet {
+    let subject: Subject
+    /// Sorted by surname.
+    let students: [Student]
+    let works: [Work]
+}
+
+extension TestWorld {
+    /// Builds the reference data set through the session. The teacher's lists (500 Students in 20 Groups, 29 Labs
+    /// and a Coursework, three Prepared Questions each) are pulled from the spreadsheet; then, for every Work, a pair
+    /// records 100 Defenses of 90 Students (10 of them twice) with the spreadsheet offline, so pushes fail fast and
+    /// the Defenses stay pending. Leaves the spreadsheet offline and the pair on the last Work.
+    func buildReferenceDataSet() async throws -> ReferenceDataSet {
+        let surnames = [
+            "Shevchenko", "Shevchuk", "Shevtsova", "Sheremet", "Shapoval", "Shulha", "Savchenko", "Sydorenko", "Stepanenko", "Semenko",
+            "Kovalenko", "Bondarenko", "Tkachenko", "Kravchenko", "Oliinyk", "Melnyk", "Boiko", "Kovalchuk", "Polishchuk", "Lysenko",
+            "Marchenko", "Rudenko", "Moroz", "Pavlenko", "Kozak", "Karpenko", "Klymenko", "Ponomarenko", "Levchenko", "Vasylenko",
+            "Petrenko", "Ivanenko", "Antonenko", "Hrytsenko", "Fedorenko", "Yakovenko", "Zinchenko", "Mazur", "Kushnir", "Tkachuk",
+            "Honcharenko", "Romanenko", "Bilyk", "Holub", "Dmytrenko", "Nazarenko", "Ostapenko", "Prykhodko", "Mykhailenko", "Zakharchenko",
+        ]
+        let firstNames = ["Taras", "Olena", "Ivan", "Mariia", "Andrii", "Oksana", "Dmytro", "Iryna", "Petro", "Sofiia"]
+        let students = (0..<500).map { i in
+            let group = "2\(1 + i / 100)-\(1 + i / 25 % 4)"
+            return ["", "\(surnames[i % 50]) \(firstNames[i / 50])", group, "\(group)/\(1 + i % 2)"]
+        }
+        let workNames = (1...29).map { "Lab \($0)" } + ["Coursework"]
+        let works = workNames.map { ["", $0, $0 == "Coursework" ? "Individual" : "Lab"] }
+        let questions = workNames.flatMap { name in
+            ["What does \(name) build, step by step?", "Which edge cases does \(name) handle?", "How would you test \(name)?"]
+                .map { ["", name, $0] }
+        }
+        let (subject, _) = try await connectedSubject(students: students, works: works, questions: questions)
+        let pulledStudents = session.students(subjectID: subject.id)
+        let pulledWorks = session.works(subjectID: subject.id)
+
+        sheets.isOffline = true
+        let semesterStart = Self.noonUTC(of: "2026-09-01")
+        let results: [AnswerResult] = [.answered, .half, .notAnswered, .score(7), .answered, .score(9)]
+        for (w, work) in pulledWorks.enumerated() {
+            now = semesterStart.addingTimeInterval(Double(w) * 3 * 86_400)
+            try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: work.id)
+            let prepared = session.preparedQuestions(subjectID: subject.id, workID: work.id)
+            for k in 0..<100 {
+                now = now.addingTimeInterval(60)
+                let student = pulledStudents[(w * 37 + k % 90 * 5) % 500]
+                let asked = prepared.prefix(2 + k % 2).enumerated().map { index, question in
+                    AskedQuestionInput(source: .prepared(question.id), result: results[(k + index) % results.count])
+                }
+                _ = try await session.recordDefense(
+                    studentID: student.id, questions: asked, grade: k % 3 == 0 ? k % 10 + 1 : nil,
+                    note: k % 4 == 0 ? "Needs more practice with error handling" : ""
+                )
+            }
+        }
+        return ReferenceDataSet(subject: subject, students: pulledStudents, works: pulledWorks)
     }
 }

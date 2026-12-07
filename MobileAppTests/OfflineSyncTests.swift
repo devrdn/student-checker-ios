@@ -74,7 +74,7 @@ struct OfflineSyncTests {
         let s = try await setUp(store: temporaryStore())
         s.sheets.isOffline = true
         let defense = try await s.record(s.shevchenko, answers(.answered))
-        try s.world.restart()
+        try await s.world.restart()
 
         let session = s.world.session
         #expect(session.pair?.workID == s.lab1.id)
