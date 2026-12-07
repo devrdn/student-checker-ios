@@ -23,11 +23,6 @@ extension TeacherSession {
         ((try? subjectState(subjectID))?.questions ?? []).filter { $0.workID == workID }
     }
 
-    /// Pulls one Subject's lists once no other sync is running.
-    func pull(subjectID: UUID) async throws {
-        try await syncGate.run { try await pullLists(subjectID: subjectID) }
-    }
-
     /// Replaces the Subject's Students, Works and Prepared Questions with what the spreadsheet holds,
     /// writing IDs for hand-added rows back into it. Call only while holding `syncGate`.
     func pullLists(subjectID: UUID) async throws {

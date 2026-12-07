@@ -118,4 +118,54 @@ struct ListEditingTests {
         #expect(rows.filter { $0.first == student.id.uuidString }.count == 1)
         #expect(!world.session.hasPendingChanges(subjectID: subject.id))
     }
+
+    @Test func reconnectPushesPendingChangesThenPulls() async throws {
+        let world = try TestWorld()
+        let (subject, _) = try await world.connectedSubject()
+        world.sheets.isOffline = true
+        let student = try await world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
+        try world.session.disconnect(subjectID: subject.id)
+        world.sheets.isOffline = false
+
+        let other = world.sheets.makeSpreadsheet(title: "Group 21")
+        let studentsSheet = "Web development - Students"
+        world.sheets.addTeacherSheet(studentsSheet, rows: [["ID", "Full Name", "Group", "Subgroup"], ["", "Melnyk Petro", "21-1"]], in: other)
+        try await world.session.connectToExistingSpreadsheet(subjectID: subject.id, spreadsheetID: other)
+
+        #expect(world.session.students(subjectID: subject.id).map(\.fullName) == ["Bondar Oksana", "Melnyk Petro"])
+        let rows = world.sheets.rows(studentsSheet, in: other)
+        #expect(rows.filter { $0.first == student.id.uuidString } == [[student.id.uuidString, "Bondar Oksana", "21-1"]])
+        #expect(rows.count == 3)
+        #expect(!world.session.hasPendingChanges(subjectID: subject.id))
+    }
+
+    @Test func editDuringSyncIsKept() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject(students: [["", "Melnyk Petro", "21-1"]])
+
+        let sync = Task { try await world.session.syncNow() }
+        await Task.yield()
+        let student = try await world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
+        try await sync.value
+
+        #expect(world.session.students(subjectID: subject.id).map(\.fullName) == ["Bondar Oksana", "Melnyk Petro"])
+        #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).filter { $0.first == student.id.uuidString }.count == 1)
+        #expect(!world.session.hasPendingChanges(subjectID: subject.id))
+    }
+
+    @Test func concurrentEditsAreEachWrittenOnce() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject()
+
+        async let first = world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
+        async let second = world.session.addStudent(subjectID: subject.id, fullName: "Melnyk Petro", group: "21-1", subgroup: nil)
+        let students = try await [first, second]
+
+        let rows = world.sheets.rows(world.sheet(.students), in: spreadsheet)
+        for student in students {
+            #expect(rows.filter { $0.first == student.id.uuidString }.count == 1)
+        }
+        #expect(rows.count == 3)
+        #expect(!world.session.hasPendingChanges(subjectID: subject.id))
+    }
 }

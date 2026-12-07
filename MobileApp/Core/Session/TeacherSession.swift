@@ -65,23 +65,28 @@ final class TeacherSession {
         return gateway.url(of: connection.spreadsheetID)
     }
 
-    /// For every connected Subject: push its pending changes, then pull its lists if nothing is left pending.
-    /// Goes on with the other Subjects when one fails, then rethrows the first failure.
+    /// Syncs every connected Subject. Goes on with the other Subjects when one fails, then rethrows the first failure.
     func syncNow() async throws {
         var firstError: (any Error)?
         for subjectID in copy.subjects.map(\.subject.id) {
             do {
-                try await syncGate.run {
-                    guard (try? subjectState(subjectID))?.subject.connection != nil else { return }
-                    try await pushOutbox(subjectID: subjectID)
-                    guard (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
-                    try await pullLists(subjectID: subjectID)
-                }
+                try await syncSubject(subjectID)
             } catch {
                 firstError = firstError ?? error
             }
         }
         if let firstError { throw firstError }
+    }
+
+    /// Once no other sync is running: pushes the Subject's pending changes, then pulls its lists if nothing is
+    /// left pending. Does nothing for a Subject that is not connected.
+    func syncSubject(_ subjectID: UUID) async throws {
+        try await syncGate.run {
+            guard (try? subjectState(subjectID))?.subject.connection != nil else { return }
+            try await pushOutbox(subjectID: subjectID)
+            guard (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
+            try await pullLists(subjectID: subjectID)
+        }
     }
 
     // MARK: Connecting
@@ -91,7 +96,8 @@ final class TeacherSession {
         // Another call may have connected the Subject while the gateway was busy.
         _ = try disconnectedSubject(subject.id)
         try commit { $0.subjects[$0.indexOfSubject(subject.id)].subject.connection = connection }
-        try await pull(subjectID: subject.id)
+        // Changes made before a disconnect are still pending: they go to this spreadsheet before the pull.
+        try await syncSubject(subject.id)
     }
 
     private func ensureSheets(of connection: SpreadsheetConnection) async throws {
