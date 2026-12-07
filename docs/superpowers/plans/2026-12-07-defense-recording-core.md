@@ -460,3 +460,51 @@ The spec leaves these open; the plan fixes them so tasks agree.
 - [ ] **Step 3: Fix** any failing behaviour in the owning file, keeping rulings 9–10.
 - [ ] **Step 4: Run** all `MobileAppTests`. Expected: pass.
 - [ ] **Step 5: Commit** — `"Cover offline recording, restarts and retried pushes end to end"`
+
+---
+
+### Task 9: Removing a Subject, automatic cleanup, off-main saves and performance guards
+
+Implements the spec's "Speed, battery and storage" stories 57–61 and *Device footprint* as far as the core goes. Backoff retries, the ephemeral URL session and batched Sheets writes belong to Plans 2–3.
+
+**Files:**
+- Modify: `MobileApp/Core/WorkingCopy/WorkingCopyStore.swift` (background, coalesced save; `flush`)
+- Modify: `MobileApp/Core/WorkingCopy/WorkingCopy.swift` (`lastHousekeeping: Date?`)
+- Modify: `MobileApp/Core/Session/TeacherSession.swift` (`removeSubject`; new error case)
+- Create: `MobileApp/Core/Session/Housekeeping.swift` (`extension TeacherSession`)
+- Modify: `MobileAppTests/Support/TestWorld.swift` (`restart()` flushes first; reference data set builder)
+- Test: `MobileAppTests/DeviceFootprintTests.swift`, `MobileAppTests/PerformanceTests.swift`
+
+**Interfaces:**
+- Consumes: everything above.
+- Produces:
+  ```swift
+  protocol WorkingCopyStore: AnyObject {
+      func load() throws -> WorkingCopy?
+      func save(_ copy: WorkingCopy)          // returns at once; never blocks the main thread on encoding or disk
+      func flush() async throws               // waits for the latest save; rethrows the last save error
+  }
+  extension TeacherSessionError { case hasPendingChanges }   // add the case to the enum
+  extension TeacherSession {
+      func removeSubject(subjectID: UUID, discardingPendingChanges: Bool = false) throws
+      func performHousekeepingIfDue(temporaryDirectory: URL, cachesDirectory: URL) async
+  }
+  ```
+  `FileWorkingCopyStore.save` hands the value to a serial background executor that encodes and writes atomically; while a write is running, newer saves replace the queued one (latest wins, at most one in flight). `InMemoryWorkingCopyStore` stays synchronous. `removeSubject` throws `.hasPendingChanges` when the Subject's outbox is non-empty unless `discardingPendingChanges`; it removes the Subject's whole `SubjectState`, clears `pair` if it belonged to it, and never calls the gateway. `performHousekeepingIfDue` runs when `lastHousekeeping` is nil or ≥ 24 h before `now()`: deletes every item inside the two directories (not the directories), clears a `pair` whose Subject no longer exists, sets `lastHousekeeping = now()`; it never removes Defenses of an existing Subject.
+
+- [ ] **Step 1: Write the failing tests** (`@MainActor struct DeviceFootprintTests`), Subject as in Task 7:
+  - `removeSubjectLeavesSpreadsheet`: record a Defense, sync, `removeSubject` → `subjects` empty, `pair == nil`; the fake's spreadsheet still has its Journal row; `writeCount` unchanged by the removal.
+  - `removeWithPendingChangesNeedsConfirmation`: offline record → `removeSubject` throws `.hasPendingChanges` and the Subject stays; `removeSubject(…, discardingPendingChanges: true)` removes it.
+  - `removedSubjectStaysRemovedAfterRestart`: file store; remove; `restart()` → `subjects` empty.
+  - `housekeepingCleansTemporaryFilesOncePerDay`: temp dirs each holding a file and a subfolder → after `performHousekeepingIfDue` both are empty; put a file back, call again the same day → file still there; `setToday` +1 day, call again → gone.
+  - `housekeepingKeepsDefenses`: record 2 Defenses, run housekeeping, `restart()` → `previousDefenses` still has both.
+  - `saveDoesNotLoseLatestState`: file store; record 20 Defenses in a row without awaiting anything but the calls themselves; `restart()` (which flushes) → all 20 present.
+- [ ] **Step 2: Write the performance tests** (`@MainActor struct PerformanceTests`) on the reference data set — 1 Subject, 500 Students, 30 Works, 3000 Defenses — built through `TestWorld` with the fake offline while recording (so pushes fail fast); measure with `ContinuousClock`, median of 5 runs:
+  - `searchPerKeystrokeUnder50ms`: `searchStudents` for `"s"`, `"sh"`, `"she"`, `"shev"` each < 50 ms.
+  - `recordingADefenseUnder100ms`: one more `recordDefense` (offline) < 100 ms.
+  - `loadingTheWorkingCopyUnder1s`: `restart()` with a file store (after flush) < 1 s.
+  - `workingCopyUnder2MB`: after flush, the store's file is < 2 MB.
+- [ ] **Step 3: Run** `…/DeviceFootprintTests` and `…/PerformanceTests`. Expected: footprint tests fail (API missing); performance tests may pass or fail — record each result.
+- [ ] **Step 4: Implement** the store change, `removeSubject` and housekeeping; if a performance test fails, fix the cause in the owning code (e.g. avoid re-sorting all Students per keystroke, avoid recomputing attempt numbers over all Defenses) and record what you changed.
+- [ ] **Step 5: Run** all `MobileAppTests`. Expected: pass.
+- [ ] **Step 6: Commit** — `"Remove Subjects, clean up temporary data, save off the main thread, guard performance"`
