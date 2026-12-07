@@ -24,3 +24,27 @@ extension Array where Element == Student {
         }
     }
 }
+
+extension Student {
+    /// True when every whitespace-separated token of the query is found, ignoring case and diacritics, inside some word of the full name. An empty query matches everyone.
+    func matches(query: String) -> Bool {
+        let tokens = query.split(whereSeparator: \.isWhitespace)
+        let words = fullName.split(whereSeparator: \.isWhitespace)
+        return tokens.allSatisfy { token in
+            words.contains { $0.range(of: token, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        }
+    }
+}
+
+extension Array where Element == Student {
+    /// The matching Students: the selected Subgroup (or the Group when there is no Subgroup) first, then the rest, each part by surname.
+    func searched(query: String, group: String?, subgroup: String?) -> [Student] {
+        let matching = filter { $0.matches(query: query) }
+        let isFirst: (Student) -> Bool = { student in
+            guard let group else { return false }
+            guard let subgroup else { return student.group == group }
+            return student.group == group && student.subgroup == subgroup
+        }
+        return matching.filter(isFirst).sortedBySurname() + matching.filter { !isFirst($0) }.sortedBySurname()
+    }
+}

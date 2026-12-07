@@ -83,6 +83,11 @@ final class TeacherSession {
         }
     }
 
+    /// Students whose name contains every word of the query; the selected Subgroup (or Group) comes first.
+    func searchStudents(subjectID: UUID, query: String, group: String?, subgroup: String?) -> [Student] {
+        students(subjectID: subjectID).searched(query: query, group: group, subgroup: subgroup)
+    }
+
     // MARK: Lookup and persistence
 
     func subjectState(_ id: UUID) throws -> SubjectState {
