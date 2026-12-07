@@ -89,7 +89,7 @@ struct OfflineSyncTests {
     @Test func retriedDefensePushDoesNotDuplicate() async throws {
         let s = try await setUp()
         s.sheets.failNextWriteAfterApplying = true
-        let defense = try await s.record(s.shevchenko, answers(.answered, .half))
+        let defense = try await s.record(s.shevchenko, [], grade: 5)
         try await s.session.syncNow()
 
         let rows = s.journal.dropFirst()
