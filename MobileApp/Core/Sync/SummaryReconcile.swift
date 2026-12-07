@@ -26,8 +26,10 @@ extension TeacherSession {
             summary = SummaryModel(rows: headerRows)
         } else {
             summary = SummaryModel(rows: read)
-            // Rows or columns added or removed above the block would make the app write over the teacher's cells.
-            guard summary.text(row: 0, column: 0) == "ID", summary.text(row: 1, column: 1) == "Full Name" else {
+            // Rows added or removed above the block, or columns before it, would make the app write over the
+            // teacher's cells.
+            guard summary.text(row: 0, column: 0) == "ID", summary.text(row: 1, column: 1) == "Full Name",
+                  summary.text(row: 1, column: 2) == "Group" else {
                 throw TeacherSessionError.summaryLayoutDamaged
             }
         }
@@ -193,8 +195,9 @@ private struct SummaryModel {
         return SummaryLayout.labTotalFormula(row: row, labColumns: range)
     }
 
-    /// Turns a step over the app's IDs into the same step over sheet indices: an insert goes before the app
-    /// column or row now at that position, or right after the last one.
+    /// Turns a step over the app's IDs into the same step over sheet indices. An insert goes right after the
+    /// preceding app column or row (or at the block's start), so the teacher's columns and rows after it stay
+    /// after it: a new Lab never pulls a teacher's column into the Lab Total range.
     func sheetStep(_ step: LayoutStep, _ dimension: Dimension) -> LayoutStep {
         let indices = dimension == .columns ? appColumns : appRows
         let start = dimension == .columns ? SummaryLayout.firstWorkColumn : SummaryLayout.firstStudentRow
@@ -202,7 +205,7 @@ private struct SummaryModel {
         case .delete(let position):
             return .delete(at: indices[position])
         case .insert(let id, let position):
-            return .insert(id: id, at: position < indices.count ? indices[position] : (indices.last.map { $0 + 1 } ?? start))
+            return .insert(id: id, at: position > 0 ? indices[position - 1] + 1 : start)
         case .move(let from, let to):
             return .move(from: indices[from], to: indices[to])
         }

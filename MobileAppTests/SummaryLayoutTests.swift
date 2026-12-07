@@ -176,18 +176,29 @@ struct SummaryLayoutTests {
     }
 
     @Test func deletedHiddenRowStopsLayout() async throws {
-        try await expectDamagedSummaryLeftAlone(deletingRow: 0)
+        try await expectDamagedSummaryLeftAlone(redCellAfterDamage: "D2") { s in
+            s.sheets.teacherDeleteRow(at: 0, sheet: s.summary, in: s.spreadsheet)
+        }
     }
 
     @Test func deletedHeaderRowStopsLayout() async throws {
-        try await expectDamagedSummaryLeftAlone(deletingRow: 1)
+        try await expectDamagedSummaryLeftAlone(redCellAfterDamage: "D2") { s in
+            s.sheets.teacherDeleteRow(at: 1, sheet: s.summary, in: s.spreadsheet)
+        }
     }
 
-    /// The teacher deletes a header row and adds a Student: sync fails and the Summary keeps every cell.
-    private func expectDamagedSummaryLeftAlone(deletingRow deletedRow: Int) async throws {
+    @Test func deletedGroupColumnStopsLayout() async throws {
+        try await expectDamagedSummaryLeftAlone(redCellAfterDamage: "C3") { s in
+            s.sheets.teacherDeleteColumn(at: 2, sheet: s.summary, in: s.spreadsheet)
+        }
+    }
+
+    /// The teacher damages the Summary's headers and adds a Student: sync fails and the Summary keeps every cell.
+    /// The Lab 1 cell of the first Student (D3 before the damage) is red.
+    private func expectDamagedSummaryLeftAlone(redCellAfterDamage redCell: String, damage: (Setup) -> Void) async throws {
         let s = try await setUp()
         s.sheets.teacherSetBackground(.custom("red"), "D3", sheet: s.summary, in: s.spreadsheet)
-        s.sheets.teacherDeleteRow(at: deletedRow, sheet: s.summary, in: s.spreadsheet)
+        damage(s)
         s.sheets.teacherAppendRow(["", "Kovalenko Olha", "21-1"], sheet: s.world.sheet(.students), in: s.spreadsheet)
         let before = s.summaryRows()
 
@@ -196,7 +207,7 @@ struct SummaryLayoutTests {
         }
 
         #expect(s.summaryRows() == before)
-        #expect(s.cell("D2").background == .custom("red"))
+        #expect(s.cell(redCell).background == .custom("red"))
     }
 
     @Test func emptiedSummaryIsRebuilt() async throws {
@@ -228,11 +239,12 @@ struct SummaryLayoutTests {
         let lab3 = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
         try await s.session.syncNow()
 
+        // Lab 3 goes right after Lab 2, so "Final" stays outside the Lab Total range.
         let rows = s.summaryRows()
-        #expect(rows[0] == ["ID", "", "", try s.workID("Lab 1"), try s.workID("Lab 2"), "", lab3.id.uuidString, "LAB_TOTAL", try s.workID("Coursework")])
-        #expect(rows[1] == ["", "Full Name", "Group", "Lab 1", "Lab 2", "Final", "Lab 3", "Lab Total", "Coursework"])
-        #expect(s.cell("F3").content == .number(8))
-        #expect(s.cell("H3").content == labTotal("D3:G3"))
+        #expect(rows[0] == ["ID", "", "", try s.workID("Lab 1"), try s.workID("Lab 2"), lab3.id.uuidString, "", "LAB_TOTAL", try s.workID("Coursework")])
+        #expect(rows[1] == ["", "Full Name", "Group", "Lab 1", "Lab 2", "Lab 3", "Final", "Lab Total", "Coursework"])
+        #expect(s.cell("G3").content == .number(8))
+        #expect(s.cell("H3").content == labTotal("D3:F3"))
     }
 
     @Test func teacherRowInsideBlockStays() async throws {
@@ -243,13 +255,14 @@ struct SummaryLayoutTests {
         let kovalenko = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
         try await s.session.syncNow()
 
+        // Kovalenko goes right after Antonenko; the teacher's row stays, now before Shevchenko.
         #expect(Array(s.summaryRows().dropFirst(2)) == [
             [try s.studentID("Antonenko Ivan"), "Antonenko Ivan", "21-2"],
-            [],
             [kovalenko.id.uuidString, "Kovalenko Olha", "21-1"],
+            [],
             [try s.studentID("Shevchenko Taras"), "Shevchenko Taras", "21-1"],
         ])
-        #expect(s.cell("F5").content == labTotal("D5:E5"))
+        #expect(s.cell("F4").content == labTotal("D4:E4"))
         #expect(s.cell("F6").content == labTotal("D6:E6"))
     }
 }

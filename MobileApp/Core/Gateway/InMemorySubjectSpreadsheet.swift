@@ -277,6 +277,10 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         try! mutateSheet(sheet, in: spreadsheet) { try $0.insert(.columns, at: column) }
     }
 
+    func teacherDeleteColumn(at column: Int, sheet: String, in spreadsheet: SpreadsheetID) {
+        try! mutateSheet(sheet, in: spreadsheet) { try $0.delete(.columns, at: column) }
+    }
+
     func teacherDeleteRow(at row: Int, sheet: String, in spreadsheet: SpreadsheetID) {
         try! mutateSheet(sheet, in: spreadsheet) { try $0.delete(.rows, at: row) }
     }
