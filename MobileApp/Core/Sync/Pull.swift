@@ -95,8 +95,12 @@ extension TeacherSession {
             let existing = UUID(sheetCell: cells.cell(0)).flatMap { seen.contains($0) ? nil : $0 }
             let id = existing ?? UUID()
             seen.insert(id)
-            if existing == nil || UUID(sheetCell: workCell) != work.id {
-                try await gateway.updateRow([.id(id), .id(work.id)], at: row, sheet: title, in: spreadsheet)
+            // Retyped IDs stay as typed: column A is written only for a new ID, column B only when it does not hold the Work's ID.
+            if existing == nil {
+                try await gateway.writeCell(.id(id), note: .keep, whiteBackground: false, row: row, column: 0, sheet: title, in: spreadsheet)
+            }
+            if UUID(sheetCell: workCell) != work.id {
+                try await gateway.writeCell(.id(work.id), note: .keep, whiteBackground: false, row: row, column: 1, sheet: title, in: spreadsheet)
             }
             questions.append(PreparedQuestion(id: id, workID: work.id, text: text))
         }

@@ -64,4 +64,35 @@ struct IDMatchingTests {
         #expect(world.sheets.cell(summary, "F3", in: spreadsheet).content == .formula("=IFERROR(AVERAGE(D3:E3),\"\")"))
         #expect(world.sheets.cell(summary, "D1", in: spreadsheet).content == retyped(lab1.id))
     }
+
+    @Test func retypedWorkIDInQuestionStaysAsTyped() async throws {
+        let (world, subject, spreadsheet, _, lab1) = try await setUp()
+        let questions = world.sheet(.questions)
+        world.sheets.teacherAppendRow(["", "", "What is a closure?"], sheet: questions, in: spreadsheet)
+        world.sheets.teacherSetCell(retyped(lab1.id), "B2", sheet: questions, in: spreadsheet)
+
+        try await world.session.syncNow()
+
+        #expect(world.sheets.cell(questions, "B2", in: spreadsheet).content == retyped(lab1.id))
+        let prepared = world.session.preparedQuestions(subjectID: subject.id, workID: lab1.id)
+        #expect(prepared.count == 1)
+        guard case .text(let written) = world.sheets.cell(questions, "A2", in: spreadsheet).content else {
+            Issue.record("column A should hold a new ID")
+            return
+        }
+        #expect(UUID(uuidString: written) == prepared.first?.id)
+    }
+
+    @Test func retypedQuestionIDStaysAsTypedWhenWorkIsNamed() async throws {
+        let (world, _, spreadsheet, _, lab1) = try await setUp()
+        let questions = world.sheet(.questions)
+        let id = UUID()
+        world.sheets.teacherAppendRow(["", "Lab 1", "What is a closure?"], sheet: questions, in: spreadsheet)
+        world.sheets.teacherSetCell(retyped(id), "A2", sheet: questions, in: spreadsheet)
+
+        try await world.session.syncNow()
+
+        #expect(world.sheets.cell(questions, "A2", in: spreadsheet).content == retyped(id))
+        #expect(world.sheets.cell(questions, "B2", in: spreadsheet).content == .id(lab1.id))
+    }
 }
