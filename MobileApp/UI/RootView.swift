@@ -41,23 +41,32 @@ struct RootView: View {
             if let session = model.session {
                 SubjectView(model: model, session: session, subjectID: id)
             }
-        default:
+        case .students(let id):
+            if let session = model.session {
+                StudentsView(session: session, subjectID: id)
+            }
+        case .works(let id):
+            if let session = model.session {
+                WorksView(session: session, subjectID: id)
+            }
+        case .questions(let subjectID, let workID):
+            if let session = model.session {
+                PreparedQuestionsView(model: model, session: session, subjectID: subjectID, workID: workID)
+            }
+        case .pair:
             RoutePlaceholder(route: route)
         }
     }
 }
 
-/// Stands in for the screens Tasks 5 and 6 add.
+/// Stands in for the pair screen Task 6 adds.
 private struct RoutePlaceholder: View {
     let route: Route
 
     var body: some View {
         switch route {
-        case .subject: EmptyView()
         case .pair: Text("Pair").navigationTitle("Pair")
-        case .students: Text("Students").navigationTitle("Students")
-        case .works: Text("Works").navigationTitle("Works")
-        case .questions: Text("Prepared Questions").navigationTitle("Prepared Questions")
+        default: EmptyView()
         }
     }
 }
