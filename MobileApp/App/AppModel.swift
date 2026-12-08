@@ -11,6 +11,9 @@ final class AppModel {
     let startupError: String?
     @ObservationIgnored private var network: NetworkWatcher?
     @ObservationIgnored private var hasRestored = false
+    /// True at launch and after the scene went to the background; false while the app stays in the foreground,
+    /// including while it is only inactive (Control Center, Google's sign-in sheet, Face ID).
+    @ObservationIgnored private var isComingToForeground = true
 
     init() {
         let clientID = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String
@@ -33,16 +36,26 @@ final class AppModel {
         network?.start()
     }
 
-    func sceneBecameActive() async {
+    /// Syncs at launch and on coming back from the background, not after the app was only inactive. Call it from the
+    /// scene-phase handler itself, so that a move to the background after it is never undone by it.
+    func sceneBecameActive() {
+        if isComingToForeground {
+            isComingToForeground = false
+            session?.appBecameActive()
+        }
         if !hasRestored {
             hasRestored = true
-            await account.restore()
+            // The sync does not wait for the restore: its first access token joins the restore in flight.
+            let account = account
+            Task { await account.restore() }
         }
-        session?.appBecameActive()
     }
 
-    func sceneWentToBackground() async {
+    /// Call it from the scene-phase handler itself, so that it runs in the order the phases came in.
+    func sceneWentToBackground() {
+        isComingToForeground = true
         session?.appWentToBackground()
-        try? await store.flush()
+        let store = store
+        Task { try? await store.flush() }
     }
 }

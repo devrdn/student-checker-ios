@@ -13,12 +13,10 @@ struct MobileAppApp: App {
                 SheetCheckView(model: model)
                     .onOpenURL { _ = model.account.handle($0) }
                     .onChange(of: scenePhase, initial: true) { _, phase in
-                        Task {
-                            switch phase {
-                            case .active: await model.sceneBecameActive()
-                            case .background: await model.sceneWentToBackground()
-                            default: break
-                            }
+                        switch phase {
+                        case .active: model.sceneBecameActive()
+                        case .background: model.sceneWentToBackground()
+                        default: break
                         }
                     }
             } else {
