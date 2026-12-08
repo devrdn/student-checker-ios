@@ -79,8 +79,14 @@ extension TeacherSession {
         // Taken after the reads, so the rows and cells hold what is on the phone now.
         let state = try subjectState(subjectID)
         var built = 0
+        // A refresh writes the cell from this one snapshot, so the first of each (Student, Work) is enough.
+        var refreshed = Set<[UUID]>()
         for operation in candidates {
             do {
+                if case .refreshSummaryCell(let studentID, let workID) = operation, !refreshed.insert([studentID, workID]).inserted {
+                    built += 1
+                    continue
+                }
                 changes += try self.changes(for: operation, in: state, plans: &plans, summary: &summary)
             } catch {
                 if built == 0 { throw error }
@@ -116,8 +122,9 @@ extension TeacherSession {
             }
             return row(.upsert(id: id, cells: cells))
         case .refreshSummaryCell(let studentID, let workID):
-            // The run laid the Summary out first, since this operation needs it.
-            return summary?.cellChanges(studentID: studentID, workID: workID, in: state) ?? []
+            // The run laid the Summary out first, since this operation needs it; with no model it cannot be planned.
+            guard summary != nil else { throw TeacherSessionError.notConnected }
+            return try summary!.cellChanges(studentID: studentID, workID: workID, in: state)
         }
     }
 }

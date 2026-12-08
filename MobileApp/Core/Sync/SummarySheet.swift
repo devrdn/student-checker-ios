@@ -172,10 +172,11 @@ struct SummarySheet {
     /// The change that writes a Student's Work cell from `state`'s Defenses: value, the note of every Defense and a
     /// white background; with no Defense left, `.empty`, `.clear` and the background left as it is. Updates the
     /// model. [] when the Student's row or the Work's column is not in the Summary. Call only after
-    /// `layOutChanges()` in the same push, since it needs the model.
-    mutating func cellChanges(studentID: UUID, workID: UUID, in state: SubjectState) -> [SheetChange] {
-        guard var model,
-              let row = model.appRows.first(where: { model.rowID($0) == studentID }),
+    /// `layOutChanges()` in the same push, since it needs the model; throws `notConnected` when there is none (the
+    /// Subject was disconnected meanwhile), so the refresh stays pending instead of being dropped.
+    mutating func cellChanges(studentID: UUID, workID: UUID, in state: SubjectState) throws -> [SheetChange] {
+        guard var model else { throw TeacherSessionError.notConnected }
+        guard let row = model.appRows.first(where: { model.rowID($0) == studentID }),
               let column = model.appColumns.first(where: { model.columnKey($0) == .work(workID) }) else { return [] }
         let sheet = connection.title(of: .summary)
         let change: SheetChange = if let cell = workCell(studentID: studentID, workID: workID, in: state) {

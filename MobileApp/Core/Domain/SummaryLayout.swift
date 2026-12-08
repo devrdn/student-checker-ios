@@ -66,11 +66,6 @@ enum SummaryLayout {
         return letters
     }
 
-    /// The average of `labCount` Lab columns starting at D in `row` (0-based), blank when there is nothing to average.
-    static func labTotalFormula(row: Int, labCount: Int) -> String {
-        labTotalFormula(row: row, labColumns: labCount > 0 ? firstWorkColumn...(firstWorkColumn + labCount - 1) : nil)
-    }
-
     /// The average of the columns from the first to the last Lab column in `row` (0-based); a teacher's column in
     /// between does no harm, since AVERAGE skips text and blanks. `nil` when there are no Labs.
     static func labTotalFormula(row: Int, labColumns: ClosedRange<Int>?) -> String {

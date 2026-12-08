@@ -114,6 +114,37 @@ struct SummaryCellTests {
             """)
     }
 
+    @Test func manyDefensesOfOneCellSyncedTogetherWriteItOnce() async throws {
+        let s = try await setUp()
+        try await s.record(s.shevchenko, grade: 5)
+        s.sheets.isOffline = true
+        for grade in 1...30 { try await s.record(s.shevchenko, grade: grade % 10 + 1) }
+        s.sheets.isOffline = false
+        let batches = s.sheets.writeBatchCount
+
+        try await s.session.push(subjectID: s.subject.id)
+
+        #expect(s.sheets.writeBatchCount == batches + 1)
+        #expect(s.cell("D4").content == .number(1))
+        #expect(s.cell("D4").note?.components(separatedBy: "----------").count == 31)
+        #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
+    }
+
+    @Test func refreshStaysPendingWhenSubjectIsDisconnectedDuringPush() async throws {
+        let s = try await setUp()
+        s.sheets.isOffline = true
+        try await s.record(s.shevchenko, grade: 6)
+        s.sheets.isOffline = false
+
+        let push = Task { try? await s.session.push(subjectID: s.subject.id) }
+        await Task.yield()
+        try s.session.disconnect(subjectID: s.subject.id)
+        await push.value
+
+        #expect(s.session.pendingChangeCount(subjectID: s.subject.id) == 1)
+        #expect(s.cell("D4").content == .empty)
+    }
+
     // MARK: The teacher's cells
 
     @Test func newDefenseTurnsCellWhiteAndKeepsOtherFormatting() async throws {

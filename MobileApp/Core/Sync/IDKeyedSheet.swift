@@ -72,13 +72,19 @@ enum RowWrite: Equatable {
 /// instead of being overwritten.
 struct IDColumnPlan {
     private let sheet: IDKeyedSheet
-    /// Row i of the sheet by the ID rule; nil for a blank or non-ID cell.
-    private var column: [UUID?]
+    /// What row i of the sheet holds in column A.
+    private enum Slot: Equatable {
+        case id(UUID), text, blank
+    }
+
+    private var column: [Slot]
 
     /// `idColumn` is column A as `readColumn` returns it.
     init(_ sheet: IDKeyedSheet, idColumn: [String]) {
         self.sheet = sheet
-        column = idColumn.map(UUID.init(sheetCell:))
+        column = idColumn.map { text in
+            UUID(sheetCell: text).map(Slot.id) ?? (text.isEmpty ? .blank : .text)
+        }
     }
 
     /// The changes that make `write`; later calls see the rows earlier ones inserted or deleted.
@@ -89,17 +95,19 @@ struct IDColumnPlan {
                 return [.writeRow(cells, row: row, sheet: sheet.title)]
             }
             let row = max(column.count, sheet.firstDataRow)
-            column += Array(repeating: nil, count: row - column.count)
-            column.insert(id, at: row)
+            column += Array(repeating: .blank, count: row - column.count)
+            column.insert(.id(id), at: row)
             return [.insert(.rows, at: row, sheet: sheet.title), .writeRow(cells, row: row, sheet: sheet.title)]
         case .delete(let id):
             guard let row = row(of: id) else { return [] }
             column.remove(at: row)
+            // `readColumn` drops trailing empty cells, so a later new row must not land below them.
+            while column.last == .blank { column.removeLast() }
             return [.delete(.rows, at: row, sheet: sheet.title)]
         }
     }
 
     private func row(of id: UUID) -> Int? {
-        column.indices.dropFirst(sheet.firstDataRow).first { column[$0] == id }
+        column.indices.dropFirst(sheet.firstDataRow).first { column[$0] == .id(id) }
     }
 }

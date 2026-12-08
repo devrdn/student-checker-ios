@@ -50,6 +50,25 @@ struct RecordingDefenseTests {
         #expect(f.journal.last == ["", "", "", "Checked on paper"])
     }
 
+    @Test func newRowAfterDeleteInSameRunStaysAboveTeachersBlankIDRow() async throws {
+        let f = try await fixture()
+        let first = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+        let second = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 6, note: "")
+        // The teacher's row sits between the app's two rows and has no ID.
+        f.world.sheets.teacherInsertRow(at: 2, sheet: f.world.sheet(.journal), in: f.spreadsheet)
+        f.world.sheets.teacherSetRow(["", "", "", "Checked on paper"], at: 2, sheet: f.world.sheet(.journal), in: f.spreadsheet)
+
+        f.world.sheets.isOffline = true
+        try await f.session.deleteDefense(id: second.id)
+        let third = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 7, note: "")
+        f.world.sheets.isOffline = false
+        try await f.session.push(subjectID: f.subject.id)
+
+        #expect(f.journal.dropFirst().map(\.first) == [first.id.uuidString, third.id.uuidString, ""])
+        #expect(f.journal.last == ["", "", "", "Checked on paper"])
+        #expect(!f.session.hasPendingChanges(subjectID: f.subject.id))
+    }
+
     @Test func journalRowHasEveryColumn() async throws {
         let f = try await fixture()
         let defense = try await f.session.recordDefense(
