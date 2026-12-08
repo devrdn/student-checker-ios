@@ -45,7 +45,7 @@ enum GatewayError: Error, Equatable {
 enum SheetChange: Equatable, Sendable {
     case insert(Dimension, at: Int, sheet: String)
     case delete(Dimension, at: Int, sheet: String)
-    /// Array semantics, like the old `move`.
+    /// Array semantics: remove at `from`, insert at `to` (final position). Cells move with all their formatting.
     case move(Dimension, from: Int, to: Int, sheet: String)
     /// Overwrites cells 0..<values.count of `row`; notes, backgrounds and other cells untouched.
     case writeRow([CellContent], row: Int, sheet: String)
@@ -75,11 +75,5 @@ protocol SubjectSpreadsheetGateway: AnyObject {
     func readColumn(_ column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws -> [String]
     /// Applies `changes` in order as one request, all or none. An empty list makes no request.
     func batchUpdate(_ changes: [SheetChange], in spreadsheet: SpreadsheetID) async throws
-    /// Overwrites cells 0..<values.count of `row`; notes, backgrounds and other cells untouched.
-    func updateRow(_ values: [CellContent], at row: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws
-    func insert(_ dimension: Dimension, at index: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws
-    func delete(_ dimension: Dimension, at index: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws
-    /// Array semantics: remove at `from`, insert at `to` (final position). Cells move with all their formatting.
-    func move(_ dimension: Dimension, from: Int, to: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws
     func writeCell(_ content: CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws
 }

@@ -1,14 +1,14 @@
 import Foundation
 
 /// One structural change to a list of IDs (Summary columns or rows), with array semantics.
-enum LayoutStep: Equatable {
+enum LayoutStep<ID: Hashable>: Equatable {
     case delete(at: Int)
-    case insert(id: String, at: Int)
+    case insert(id: ID, at: Int)
     /// Remove at `from`, insert at `to` (final position).
     case move(from: Int, to: Int)
 
     /// Applies the step to `items`, making an inserted element from its ID with `make`.
-    func apply<Element>(to items: inout [Element], inserting make: (String) -> Element) {
+    func apply<Element>(to items: inout [Element], inserting make: (ID) -> Element) {
         switch self {
         case .delete(let index): items.remove(at: index)
         case .insert(let id, let index): items.insert(make(id), at: index)
@@ -31,10 +31,10 @@ enum SummaryLayout {
     /// The steps that turn `current` into `target`; indices are relative to the block and to the list as it
     /// stands when the step runs. Deletes come first (highest index down), then each target position is filled
     /// by moving the ID up from further down, or by inserting it.
-    static func steps(current: [String], target: [String]) -> [LayoutStep] {
+    static func steps<ID: Hashable>(current: [ID], target: [ID]) -> [LayoutStep<ID>] {
         var current = current
-        var steps: [LayoutStep] = []
-        func run(_ step: LayoutStep) {
+        var steps: [LayoutStep<ID>] = []
+        func run(_ step: LayoutStep<ID>) {
             steps.append(step)
             step.apply(to: &current) { $0 }
         }

@@ -35,14 +35,16 @@ extension TeacherSession {
     ///
     /// When Students, Works or Summary cells are to be pushed, the Summary is first laid out for the lists;
     /// if the lists change while this push runs, it is laid out again before a run with their operations.
+    /// One `SummarySheet` serves the whole push; a failed layout batch ends the push, and the module with it.
     func pushOutbox(subjectID: UUID) async throws {
-        var laidOutFor: SummaryLists?
-        if (try? subjectState(subjectID))?.outbox.contains(where: \.needsSummaryLayout) == true {
-            laidOutFor = try await layOutSummary(subjectID)
+        var summary: SummarySheet?
+        if let state = try? subjectState(subjectID), let connection = state.subject.connection,
+           state.outbox.contains(where: \.needsSummaryLayout) {
+            try await layOutSummary(&summary, subjectID: subjectID, connection: connection)
         }
         while let (connection, candidates) = nextRun(subjectID) {
-            if candidates.contains(where: \.needsSummaryLayout), summaryLists(subjectID) != laidOutFor {
-                laidOutFor = try await layOutSummary(subjectID)
+            if candidates.contains(where: \.needsSummaryLayout) {
+                try await layOutSummary(&summary, subjectID: subjectID, connection: connection)
             }
             let run: [OutboxOperation]
             if case .refreshSummaryCell(let studentID, let workID) = candidates[0] {
@@ -59,16 +61,17 @@ extension TeacherSession {
         }
     }
 
-    /// Lays out the Summary and returns the lists it was laid out for (taken first, so a change made during
-    /// the layout counts as a change).
-    private func layOutSummary(_ subjectID: UUID) async throws -> SummaryLists? {
-        let lists = summaryLists(subjectID)
-        try await reconcileSummary(subjectID: subjectID)
-        return lists
-    }
-
-    private func summaryLists(_ subjectID: UUID) -> SummaryLists? {
-        (try? subjectState(subjectID)).map { SummaryLists(students: $0.students, works: $0.works) }
+    /// Sends the Summary's layout changes, if any, as one batch. Makes `summary` the first time, and again when the
+    /// Subject is now connected elsewhere; it reads the sheet only once and plans nothing while the lists are those
+    /// it last laid out.
+    private func layOutSummary(_ summary: inout SummarySheet?, subjectID: UUID, connection: SpreadsheetConnection) async throws {
+        if summary?.connection != connection {
+            summary = summarySheet(subjectID: subjectID, connection: connection)
+        }
+        let changes = try await summary!.layOutChanges()
+        if !changes.isEmpty {
+            try await gateway.batchUpdate(changes, in: connection.spreadsheetID)
+        }
     }
 
     /// The first `maxRunLength` operations of the outbox, stopping before the first Summary cell; when the outbox
@@ -142,7 +145,7 @@ extension TeacherSession {
         let sheet = connection.title(of: .summary)
         let rows = try await gateway.readRows(sheet: sheet, in: connection.spreadsheetID)
         guard let (row, column) = SummaryLayout.cell(studentID: studentID, workID: workID, in: rows) else { return }
-        if let cell = summaryCell(studentID: studentID, workID: workID, in: try subjectState(subjectID)) {
+        if let cell = SummarySheet.workCell(studentID: studentID, workID: workID, in: try subjectState(subjectID), timeZone: timeZone) {
             try await gateway.writeCell(cell.value, note: .set(cell.note), whiteBackground: true, row: row, column: column, sheet: sheet, in: connection.spreadsheetID)
         } else {
             try await gateway.writeCell(.empty, note: .clear, whiteBackground: false, row: row, column: column, sheet: sheet, in: connection.spreadsheetID)
@@ -161,10 +164,12 @@ extension OutboxOperation {
         case .refreshSummaryCell: .summary
         }
     }
-}
 
-/// The lists the Summary's layout follows.
-private struct SummaryLists: Equatable {
-    var students: [Student]
-    var works: [Work]
+    /// Operations that need the Summary laid out for the current lists before they are pushed.
+    var needsSummaryLayout: Bool {
+        switch self {
+        case .upsertStudent, .upsertWork, .refreshSummaryCell: true
+        case .upsertQuestion, .deleteQuestion, .upsertJournal, .deleteJournal: false
+        }
+    }
 }

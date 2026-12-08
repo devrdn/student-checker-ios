@@ -21,7 +21,8 @@ extension TeacherSession {
 
     /// Replaces the Subject's Students, Works and Prepared Questions with what the spreadsheet holds,
     /// writing IDs for hand-added rows back into it, then lays out the Summary for them. Ends the pair if its
-    /// Work is gone.
+    /// Work is gone. Throws `summaryLayoutDamaged`, writing nothing into the Summary, when its header rows are not
+    /// where the app put them.
     /// Call only while holding `syncGate`.
     func pullLists(subjectID: UUID) async throws {
         guard let connection = try subjectState(subjectID).subject.connection else { throw TeacherSessionError.notConnected }
@@ -60,6 +61,12 @@ extension TeacherSession {
                 $0.pair = nil
             }
         }
-        try await reconcileSummary(subjectID: subjectID)
+
+        // The Summary's layout goes in one request of its own.
+        var summary = summarySheet(subjectID: subjectID, connection: connection)
+        let layout = try await summary.layOutChanges()
+        if !layout.isEmpty {
+            try await gateway.batchUpdate(layout, in: spreadsheet)
+        }
     }
 }

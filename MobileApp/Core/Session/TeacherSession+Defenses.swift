@@ -130,17 +130,6 @@ extension TeacherSession {
         ]
     }
 
-    // MARK: Summary
-
-    /// A Student's Work cell in the Summary as it is now: the latest Defense's value and a note listing every
-    /// Defense; nil when the Student has no Defense of the Work.
-    func summaryCell(studentID: UUID, workID: UUID, in state: SubjectState) -> (value: CellContent, note: String)? {
-        let defenses = state.defenses.filter { $0.studentID == studentID && $0.workID == workID }
-        let attempts = DefenseRules.attemptNumbers(of: defenses)
-        guard let note = DefenseRules.summaryNote(defenses, attempts: attempts, timeZone: timeZone) else { return nil }
-        return (DefenseRules.summaryValue(latest: DefenseRules.orderedByRecording(defenses).last), note)
-    }
-
     // MARK: Helpers
 
     /// The Subject holding the Defense, and the Defense.

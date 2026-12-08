@@ -78,12 +78,10 @@ struct ReferenceDataSet {
     let works: [Work]
 }
 
-extension TestWorld {
-    /// Builds the reference data set through the session. The teacher's lists (500 Students in 20 Groups, 29 Labs
-    /// and a Coursework, three Prepared Questions each) are pulled from the spreadsheet; then, for every Work, a pair
-    /// records 100 Defenses of 90 Students (10 of them twice) with the spreadsheet offline, so pushes fail fast and
-    /// the Defenses stay pending. Leaves the spreadsheet offline and the pair on the last Work.
-    func buildReferenceDataSet() async throws -> ReferenceDataSet {
+extension ReferenceDataSet {
+    /// The teacher's lists as rows of the Students, Works and Questions sheets, without IDs: 500 Students in
+    /// 20 Groups, 29 Labs and a Coursework, three Prepared Questions each.
+    static func teacherRows() -> (students: [[String]], works: [[String]], questions: [[String]]) {
         let surnames = [
             "Shevchenko", "Shevchuk", "Shevtsova", "Sheremet", "Shapoval", "Shulha", "Savchenko", "Sydorenko", "Stepanenko", "Semenko",
             "Kovalenko", "Bondarenko", "Tkachenko", "Kravchenko", "Oliinyk", "Melnyk", "Boiko", "Kovalchuk", "Polishchuk", "Lysenko",
@@ -102,7 +100,18 @@ extension TestWorld {
             ["What does \(name) build, step by step?", "Which edge cases does \(name) handle?", "How would you test \(name)?"]
                 .map { ["", name, $0] }
         }
-        let (subject, _) = try await connectedSubject(students: students, works: works, questions: questions)
+        return (students, works, questions)
+    }
+}
+
+extension TestWorld {
+    /// Builds the reference data set through the session. The teacher's lists (`ReferenceDataSet.teacherRows()`)
+    /// are pulled from the spreadsheet; then, for every Work, a pair records 100 Defenses of 90 Students (10 of them
+    /// twice) with the spreadsheet offline, so pushes fail fast and the Defenses stay pending. Leaves the spreadsheet
+    /// offline and the pair on the last Work.
+    func buildReferenceDataSet() async throws -> ReferenceDataSet {
+        let lists = ReferenceDataSet.teacherRows()
+        let (subject, _) = try await connectedSubject(students: lists.students, works: lists.works, questions: lists.questions)
         let pulledStudents = session.students(subjectID: subject.id)
         let pulledWorks = session.works(subjectID: subject.id)
 

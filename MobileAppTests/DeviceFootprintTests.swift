@@ -154,6 +154,27 @@ struct DeviceFootprintTests {
         #expect(small <= 3)
     }
 
+    @Test func firstPullOfReferenceListsSendsTwoBatches() async throws {
+        let world = try TestWorld()
+        let (_, spreadsheet) = try await world.connectedSubject()
+        let lists = ReferenceDataSet.teacherRows()
+        for row in lists.students { world.sheets.teacherAppendRow(row, sheet: world.sheet(.students), in: spreadsheet) }
+        for row in lists.works { world.sheets.teacherAppendRow(row, sheet: world.sheet(.works), in: spreadsheet) }
+        for row in lists.questions { world.sheets.teacherAppendRow(row, sheet: world.sheet(.questions), in: spreadsheet) }
+        let reads = world.sheets.readCount, batches = world.sheets.writeBatchCount
+
+        try await world.session.syncNow()
+
+        #expect(world.sheets.writeBatchCount - batches <= 2)
+        #expect(world.sheets.readCount - reads <= 4)
+        let summary = world.sheets.rows(world.sheet(.summary), in: spreadsheet)
+        #expect(summary.count == 502)
+        #expect(summary[1] == ["", "Full Name", "Group"] + (1...29).map { "Lab \($0)" } + ["Lab Total", "Coursework"])
+        let settled = world.sheets.writeBatchCount
+        try await world.session.syncNow()
+        #expect(world.sheets.writeBatchCount == settled)
+    }
+
     @Test func deletingDefenseRewritesJournalInOneBatch() async throws {
         let s = try await setUp()
         let first = try await s.record(grade: 4)

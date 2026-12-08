@@ -175,6 +175,32 @@ struct SummaryLayoutTests {
         #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
     }
 
+    @Test func failedLayoutBatchLeavesSummaryAsItWas() async throws {
+        let s = try await setUp()
+        let before = s.summaryRows()
+        s.sheets.failNextBatchBeforeApplying = true
+
+        let lab3 = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+
+        #expect(s.summaryRows() == before)
+        #expect(s.session.hasPendingChanges(subjectID: s.subject.id))
+        try await s.session.syncNow()
+        #expect(s.summaryRows()[0].filter { $0 == lab3.id.uuidString }.count == 1)
+        #expect(s.summaryRows()[1] == ["", "Full Name", "Group", "Lab 1", "Lab 2", "Lab 3", "Lab Total", "Coursework"])
+    }
+
+    @Test func copiedSummaryRowIsLeftAlone() async throws {
+        let s = try await setUp()
+        s.sheets.teacherAppendRow([try s.studentID("Antonenko Ivan"), "Antonenko Ivan", "21-2"], sheet: s.summary, in: s.spreadsheet)
+        let before = s.summaryRows()
+        let batches = s.sheets.writeBatchCount
+
+        try await s.session.syncNow()
+
+        #expect(s.summaryRows() == before)
+        #expect(s.sheets.writeBatchCount == batches)
+    }
+
     @Test func deletedHiddenRowStopsLayout() async throws {
         try await expectDamagedSummaryLeftAlone(redCellAfterDamage: "D2") { s in
             s.sheets.teacherDeleteRow(at: 0, sheet: s.summary, in: s.spreadsheet)

@@ -235,34 +235,6 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         }
     }
 
-    func updateRow(_ values: [CellContent], at row: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await write {
-            try mutateSheet(sheet, in: spreadsheet) { try $0.writeRow(values, at: row) }
-            return [sheet]
-        }
-    }
-
-    func insert(_ dimension: Dimension, at index: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await write {
-            try mutateSheet(sheet, in: spreadsheet) { try $0.insert(dimension, at: index) }
-            return [sheet]
-        }
-    }
-
-    func delete(_ dimension: Dimension, at index: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await write {
-            try mutateSheet(sheet, in: spreadsheet) { try $0.delete(dimension, at: index) }
-            return [sheet]
-        }
-    }
-
-    func move(_ dimension: Dimension, from: Int, to: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await write {
-            try mutateSheet(sheet, in: spreadsheet) { try $0.move(dimension, from: from, to: to) }
-            return [sheet]
-        }
-    }
-
     func writeCell(_ content: CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
         try await write {
             try mutateSheet(sheet, in: spreadsheet) {
