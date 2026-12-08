@@ -1,12 +1,14 @@
-/// The parts of the Sheets API v4 JSON that the adapter reads. Every field the field masks may leave out is optional.
+/// The parts of the Sheets API v4 JSON that the adapter reads and sends. Every field the field masks may leave out is
+/// optional, and an optional left nil is not sent.
 nonisolated enum SheetsJSON {
-    /// A `Spreadsheet` resource from `spreadsheets.get`.
+    /// A `Spreadsheet` resource from `spreadsheets.get` or `spreadsheets.create`.
     struct Spreadsheet: Decodable {
+        var spreadsheetId: String?
         var properties: SpreadsheetProperties?
         var sheets: [Sheet]?
     }
 
-    struct SpreadsheetProperties: Decodable {
+    struct SpreadsheetProperties: Codable {
         var title: String?
     }
 
@@ -22,7 +24,7 @@ nonisolated enum SheetsJSON {
         var gridProperties: GridProperties?
     }
 
-    struct GridProperties: Decodable {
+    struct GridProperties: Codable {
         var rowCount: Int?
         var columnCount: Int?
     }
@@ -32,21 +34,34 @@ nonisolated enum SheetsJSON {
         var rowData: [RowData]?
     }
 
-    struct RowData: Decodable {
+    struct RowData: Codable {
         var values: [CellData]?
     }
 
-    struct CellData: Decodable {
+    struct CellData: Codable {
         var formattedValue: String?
         var userEnteredValue: ExtendedValue?
+        var note: String?
+        var userEnteredFormat: CellFormat?
     }
 
     /// What the teacher typed into a cell: exactly one of these is set, or none for an empty cell.
-    struct ExtendedValue: Decodable {
+    struct ExtendedValue: Codable {
         var stringValue: String?
         var numberValue: Double?
         var boolValue: Bool?
         var formulaValue: String?
+    }
+
+    struct CellFormat: Codable {
+        var backgroundColor: Color?
+    }
+
+    /// Each channel from 0 to 1.
+    struct Color: Codable {
+        var red: Double
+        var green: Double
+        var blue: Double
     }
 
     /// The body of every error response.
@@ -59,5 +74,125 @@ nonisolated enum SheetsJSON {
         }
 
         var error: Status
+    }
+
+    // MARK: Requests
+
+    /// The body of `spreadsheets.create`.
+    struct NewSpreadsheet: Encodable {
+        var properties: SpreadsheetProperties
+        var sheets: [SheetWithGrid]
+    }
+
+    /// A sheet to create, with its cells and which of its rows and columns are hidden.
+    struct SheetWithGrid: Encodable {
+        var properties: NewSheetProperties
+        var data: [StartingGrid]
+    }
+
+    /// A new sheet's properties; Google picks the `sheetId` when it is nil.
+    struct NewSheetProperties: Encodable {
+        var sheetId: Int?
+        var title: String
+        var gridProperties: GridProperties
+    }
+
+    /// Cells from the top-left corner, and one metadata entry per row and per column of the grid.
+    struct StartingGrid: Encodable {
+        var startRow = 0
+        var startColumn = 0
+        var rowData: [RowData]
+        var rowMetadata: [DimensionProperties]
+        var columnMetadata: [DimensionProperties]
+    }
+
+    struct DimensionProperties: Encodable {
+        var hiddenByUser: Bool
+    }
+
+    /// The body of `spreadsheets.batchUpdate`.
+    struct BatchUpdate: Encodable {
+        var requests: [Request]
+    }
+
+    /// One request of a batch: exactly one of these is set.
+    struct Request: Encodable {
+        var addSheet: AddSheet?
+        var insertDimension: InsertDimension?
+        var appendDimension: AppendDimension?
+        var deleteDimension: DeleteDimension?
+        var moveDimension: MoveDimension?
+        var updateDimensionProperties: UpdateDimensionProperties?
+        var repeatCell: RepeatCell?
+        var updateCells: UpdateCells?
+    }
+
+    struct AddSheet: Encodable {
+        var properties: NewSheetProperties
+    }
+
+    /// Rows or columns `startIndex..<endIndex` of a sheet.
+    struct DimensionRange: Encodable {
+        var sheetId: Int
+        /// "ROWS" or "COLUMNS"
+        var dimension: String
+        var startIndex: Int
+        var endIndex: Int
+    }
+
+    struct InsertDimension: Encodable {
+        var range: DimensionRange
+        var inheritFromBefore: Bool
+    }
+
+    struct AppendDimension: Encodable {
+        var sheetId: Int
+        var dimension: String
+        var length: Int
+    }
+
+    struct DeleteDimension: Encodable {
+        var range: DimensionRange
+    }
+
+    struct MoveDimension: Encodable {
+        var source: DimensionRange
+        /// Where the moved rows or columns start, counted before they are taken out of `source`.
+        var destinationIndex: Int
+    }
+
+    struct UpdateDimensionProperties: Encodable {
+        var range: DimensionRange
+        var properties: DimensionProperties
+        var fields: String
+    }
+
+    /// A rectangle of a sheet; a bound left out is unbounded.
+    struct GridRange: Encodable {
+        var sheetId: Int
+        var startRowIndex: Int?
+        var endRowIndex: Int?
+        var startColumnIndex: Int?
+        var endColumnIndex: Int?
+    }
+
+    struct RepeatCell: Encodable {
+        var range: GridRange
+        var cell: CellData
+        var fields: String
+    }
+
+    struct GridCoordinate: Encodable {
+        var sheetId: Int
+        var rowIndex: Int
+        var columnIndex: Int
+    }
+
+    /// Writes `rows` from `start`. Only the parts of a cell that `fields` names change; a named part the cell leaves
+    /// out is cleared.
+    struct UpdateCells: Encodable {
+        var start: GridCoordinate
+        var rows: [RowData]
+        var fields: String
     }
 }

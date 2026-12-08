@@ -38,6 +38,61 @@ import Testing
         #"{"error":{"code":\#(code),"message":"\#(message)","status":"\#(status)"}}"#
     }
 
+    /// The answer to `info(of:)` listing exactly these sheets, with their IDs and grid sizes.
+    private static func gridsJSON(_ grids: [(title: String, id: Int, rows: Int, columns: Int)]) -> String {
+        let sheets = grids.map { #"{"properties":\#(properties($0.title, id: $0.id, rows: $0.rows, columns: $0.columns))}"# }
+        return #"{"properties":{"title":"Web development"},"sheets":[\#(sheets.joined(separator: ","))]}"#
+    }
+
+    /// Fills the sheet map of `gateway` through one `info(of:)`.
+    private func warm(_ gateway: any SubjectSpreadsheetGateway, _ grids: [(title: String, id: Int, rows: Int, columns: Int)]) async throws {
+        transport.enqueue(json: Self.gridsJSON(grids))
+        _ = try await gateway.info(of: spreadsheet)
+    }
+
+    /// A POST's JSON body.
+    private func body(of request: URLRequest) throws -> NSDictionary {
+        let data = try #require(request.httpBody)
+        return try #require(try JSONSerialization.jsonObject(with: data) as? NSDictionary)
+    }
+
+    /// The requests of a `batchUpdate` POST to `spreadsheet`, each as its one kind and that kind's parameters.
+    private func batch(_ request: URLRequest, in spreadsheet: SpreadsheetID? = nil) throws -> [(kind: String, value: NSDictionary)] {
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path() == "/v4/spreadsheets/\((spreadsheet ?? self.spreadsheet).rawValue):batchUpdate")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        let requests = try #require(try body(of: request)["requests"] as? [NSDictionary])
+        return try requests.map { request in
+            try #require(request.count == 1)
+            let kind = try #require(request.allKeys.first as? String)
+            return (kind, try #require(request[kind] as? NSDictionary))
+        }
+    }
+
+    /// The sheet IDs a batch's `updateCells` requests start at, in order.
+    private func updatedSheetIDs(_ request: URLRequest) throws -> [Int?] {
+        try batch(request).map { ($0.value["start"] as? NSDictionary)?["sheetId"] as? Int }
+    }
+
+    /// One row or column as a `DimensionRange`.
+    private static func range(_ sheetId: Int, _ dimension: String, _ index: Int) -> NSDictionary {
+        ["sheetId": sheetId, "dimension": dimension, "startIndex": index, "endIndex": index + 1]
+    }
+
+    /// The `updateDimensionProperties` that shows or hides one row or column.
+    private static func hidden(_ hidden: Bool, _ range: NSDictionary) -> NSDictionary {
+        ["range": range, "properties": ["hiddenByUser": hidden], "fields": "hiddenByUser"]
+    }
+
+    /// The `repeatCell` that resets the format of one row or column.
+    private static func formatReset(_ gridRange: NSDictionary) -> NSDictionary {
+        ["range": gridRange, "cell": NSDictionary(), "fields": "userEnteredFormat"]
+    }
+
+    private static func start(_ sheetId: Int, row: Int, column: Int) -> NSDictionary {
+        ["sheetId": sheetId, "rowIndex": row, "columnIndex": column]
+    }
+
     // MARK: Reads
 
     @Test func readRowsAsksForAllSheetsInOneRequestAndTrims() async throws {
@@ -225,6 +280,463 @@ import Testing
         await #expect(throws: GatewayError.temporarilyUnavailable) {
             try await makeGateway().info(of: spreadsheet)
         }
+    }
+
+    // MARK: Creating sheets
+
+    @Test func createSpreadsheetSendsTheFiveSheetsWithExactGridsAndHiddenIDs() async throws {
+        let gateway = makeGateway()
+        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil) }
+        let created = sheets.enumerated().map { index, sheet in
+            let columns = sheet.rows.map(\.count).max() ?? 1
+            return #"{"properties":\#(Self.properties(sheet.title, id: 100 + index, rows: sheet.rows.count, columns: columns))}"#
+        }
+        transport.enqueue(json: #"{"spreadsheetId":"new-id","sheets":[\#(created.joined(separator: ","))]}"#)
+        transport.enqueue(json: "{}")
+
+        let id = try await gateway.createSpreadsheet(title: "Web development", sheets: sheets)
+        try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "Journal")], in: id)
+
+        #expect(id == SpreadsheetID(rawValue: "new-id"))
+        let requests = transport.requests
+        try #require(requests.count == 2)
+        let create = requests[0]
+        #expect(create.httpMethod == "POST")
+        #expect(create.url?.path() == "/v4/spreadsheets")
+        #expect(query("fields", of: create) == ["spreadsheetId,sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))"])
+        #expect(create.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(create.value(forHTTPHeaderField: "Authorization") == "Bearer token")
+        let body = try body(of: create)
+        #expect(body["properties"] as? NSDictionary == ["title": "Web development"])
+        let sent = try #require(body["sheets"] as? [NSDictionary])
+        try #require(sent.count == 5)
+        #expect(sent.map { ($0["properties"] as? NSDictionary)?["title"] as? String }
+                == ["Students", "Works", "Questions", "Journal", "Summary"])
+
+        #expect(sent[4]["properties"] as? NSDictionary == ["title": "Summary", "gridProperties": ["rowCount": 2, "columnCount": 4]])
+        let summary = try #require((sent[4]["data"] as? [NSDictionary])?.first)
+        #expect((sent[4]["data"] as? [NSDictionary])?.count == 1)
+        #expect(summary["startRow"] as? Int == 0)
+        #expect(summary["startColumn"] as? Int == 0)
+        #expect((summary["rowMetadata"] as? [NSDictionary])?.map { $0["hiddenByUser"] as? Bool } == [true, false])
+        #expect((summary["columnMetadata"] as? [NSDictionary])?.map { $0["hiddenByUser"] as? Bool } == [true, false, false, false])
+        let summaryRows = try #require(summary["rowData"] as? [NSDictionary])
+        try #require(summaryRows.count == 2)
+        let id0: NSDictionary = ["userEnteredValue": ["stringValue": "ID"]]
+        let marker: NSDictionary = ["userEnteredValue": ["stringValue": SummaryLayout.labTotalMarker]]
+        #expect(summaryRows[0]["values"] as? [NSDictionary] == [id0, NSDictionary(), NSDictionary(), marker])
+
+        #expect(sent[3]["properties"] as? NSDictionary == ["title": "Journal", "gridProperties": ["rowCount": 1, "columnCount": 12]])
+        let journal = try #require((sent[3]["data"] as? [NSDictionary])?.first)
+        #expect((journal["rowMetadata"] as? [NSDictionary])?.map { $0["hiddenByUser"] as? Bool } == [false])
+        #expect((journal["columnMetadata"] as? [NSDictionary])?.map { $0["hiddenByUser"] as? Bool }
+                == [true, false, true, false, false, false, false, false, false, false, false, false])
+
+        // The response seeded the sheet map: the batch on "Journal" goes out at once, with Journal's sheet ID.
+        let write = try batch(requests[1], in: id)
+        #expect((write.first?.value["start"] as? NSDictionary)?["sheetId"] as? Int == 103)
+    }
+
+    @Test func createdGridIsTheRowsByTheWidestRowAndAtLeastOneCell() async throws {
+        transport.enqueue(json: #"{"spreadsheetId":"new-id","sheets":[]}"#)
+
+        _ = try await makeGateway().createSpreadsheet(title: "Grids", sheets: [
+            NewSheet(title: "Empty", rows: [], hiddenRows: [], hiddenColumns: []),
+            NewSheet(title: "Ragged", rows: [["a"], ["b", "", "d"]], hiddenRows: [], hiddenColumns: []),
+        ])
+
+        let create = try #require(transport.requests.first)
+        let sent = try #require(try body(of: create)["sheets"] as? [NSDictionary])
+        try #require(sent.count == 2)
+        #expect((sent[0]["properties"] as? NSDictionary)?["gridProperties"] as? NSDictionary == ["rowCount": 1, "columnCount": 1])
+        let empty = try #require((sent[0]["data"] as? [NSDictionary])?.first)
+        #expect((empty["rowData"] as? [NSDictionary])?.isEmpty == true)
+        #expect((empty["rowMetadata"] as? [NSDictionary])?.count == 1)
+        #expect((empty["columnMetadata"] as? [NSDictionary])?.count == 1)
+
+        #expect((sent[1]["properties"] as? NSDictionary)?["gridProperties"] as? NSDictionary == ["rowCount": 2, "columnCount": 3])
+        let ragged = try #require((sent[1]["data"] as? [NSDictionary])?.first)
+        let rows = try #require(ragged["rowData"] as? [NSDictionary])
+        let b: NSDictionary = ["userEnteredValue": ["stringValue": "b"]]
+        let d: NSDictionary = ["userEnteredValue": ["stringValue": "d"]]
+        #expect(rows.map { ($0["values"] as? [NSDictionary])?.count } == [1, 3])
+        #expect(rows.last?["values"] as? [NSDictionary] == [b, NSDictionary(), d])
+        #expect((ragged["columnMetadata"] as? [NSDictionary])?.count == 3)
+    }
+
+    @Test func addSheetsIsOneBatchWithChosenSheetIDs() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4), ("Works", 2, 2, 3)])
+        transport.enqueue(json: "{}")
+        transport.enqueue(json: "{}")
+
+        try await gateway.addSheets([SheetKind.journal.newSheet(prefix: nil), SheetKind.summary.newSheet(prefix: nil)], in: spreadsheet)
+        try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "Journal")], in: spreadsheet)
+
+        let requests = transport.requests
+        // No metadata request before the last batch: the added sheets are in the map.
+        try #require(requests.count == 3)
+        let sent = try batch(requests[1])
+        #expect(sent.map(\.kind) == ["addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties",
+                                     "addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties"])
+        try #require(sent.count == 8)
+        let journalProperties = try #require(sent[0].value["properties"] as? NSDictionary)
+        let journalID = try #require(journalProperties["sheetId"] as? Int)
+        let summaryProperties = try #require(sent[4].value["properties"] as? NSDictionary)
+        let summaryID = try #require(summaryProperties["sheetId"] as? Int)
+        for chosen in [journalID, summaryID] {
+            #expect((1...Int(Int32.max)).contains(chosen))
+            #expect(![1, 2].contains(chosen))
+        }
+        #expect(journalID != summaryID)
+        #expect(journalProperties == ["sheetId": journalID, "title": "Journal", "gridProperties": ["rowCount": 1, "columnCount": 12]])
+        #expect(summaryProperties == ["sheetId": summaryID, "title": "Summary", "gridProperties": ["rowCount": 2, "columnCount": 4]])
+
+        #expect(sent[1].value["start"] as? NSDictionary == Self.start(journalID, row: 0, column: 0))
+        #expect(sent[1].value["fields"] as? String == "userEnteredValue")
+        let journalRows = try #require(sent[1].value["rows"] as? [NSDictionary])
+        #expect(journalRows.map { ($0["values"] as? [NSDictionary])?.count } == [12])
+        #expect(sent[2].value == Self.hidden(true, Self.range(journalID, "COLUMNS", 0)))
+        #expect(sent[3].value == Self.hidden(true, Self.range(journalID, "COLUMNS", 2)))
+
+        #expect(sent[5].value["start"] as? NSDictionary == Self.start(summaryID, row: 0, column: 0))
+        let summaryRows = try #require(sent[5].value["rows"] as? [NSDictionary])
+        #expect((summaryRows.first?["values"] as? [NSDictionary])?[1] == NSDictionary())
+        #expect(sent[6].value == Self.hidden(true, Self.range(summaryID, "ROWS", 0)))
+        #expect(sent[7].value == Self.hidden(true, Self.range(summaryID, "COLUMNS", 0)))
+
+        #expect(try updatedSheetIDs(requests[2]) == [journalID])
+    }
+
+    @Test func emptyWritesSendNothing() async throws {
+        let gateway = makeGateway()
+
+        try await gateway.addSheets([], in: spreadsheet)
+        try await gateway.batchUpdate([], in: spreadsheet)
+
+        #expect(transport.requests.isEmpty)
+    }
+
+    // MARK: Batch writes
+
+    @Test func insertInsideTheGridInheritsFromBeforeAndResetsFormat() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.insert(.rows, at: 2, sheet: "Students")], in: spreadsheet)
+
+        let requests = transport.requests
+        try #require(requests.count == 2)
+        let sent = try batch(requests[1])
+        #expect(sent.map(\.kind) == ["insertDimension", "updateDimensionProperties", "repeatCell"])
+        try #require(sent.count == 3)
+        #expect(sent[0].value == ["range": Self.range(1, "ROWS", 2), "inheritFromBefore": true])
+        #expect(sent[1].value == Self.hidden(false, Self.range(1, "ROWS", 2)))
+        #expect(sent[2].value == Self.formatReset(["sheetId": 1, "startRowIndex": 2, "endRowIndex": 3]))
+    }
+
+    @Test func insertAtRowZeroDoesNotInheritFromBefore() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.insert(.rows, at: 0, sheet: "Students"), .insert(.columns, at: 0, sheet: "Students")],
+                                      in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        #expect(sent.map(\.kind) == ["insertDimension", "updateDimensionProperties", "repeatCell",
+                                     "insertDimension", "updateDimensionProperties", "repeatCell"])
+        try #require(sent.count == 6)
+        #expect(sent[0].value == ["range": Self.range(1, "ROWS", 0), "inheritFromBefore": false])
+        #expect(sent[2].value == Self.formatReset(["sheetId": 1, "startRowIndex": 0, "endRowIndex": 1]))
+        #expect(sent[3].value == ["range": Self.range(1, "COLUMNS", 0), "inheritFromBefore": false])
+        #expect(sent[4].value == Self.hidden(false, Self.range(1, "COLUMNS", 0)))
+        #expect(sent[5].value == Self.formatReset(["sheetId": 1, "startColumnIndex": 0, "endColumnIndex": 1]))
+    }
+
+    @Test func insertAtTheGridEdgeAppends() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([
+            .insert(.rows, at: 3, sheet: "Students"),
+            .insert(.rows, at: 4, sheet: "Students"),
+            .insert(.columns, at: 4, sheet: "Students"),
+        ], in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        #expect(sent.map(\.kind) == ["appendDimension", "updateDimensionProperties", "repeatCell",
+                                     "appendDimension", "updateDimensionProperties", "repeatCell",
+                                     "appendDimension", "updateDimensionProperties", "repeatCell"])
+        try #require(sent.count == 9)
+        #expect(sent[0].value == ["sheetId": 1, "dimension": "ROWS", "length": 1])
+        #expect(sent[1].value == Self.hidden(false, Self.range(1, "ROWS", 3)))
+        #expect(sent[2].value == Self.formatReset(["sheetId": 1, "startRowIndex": 3, "endRowIndex": 4]))
+        #expect(sent[3].value == ["sheetId": 1, "dimension": "ROWS", "length": 1])
+        #expect(sent[4].value == Self.hidden(false, Self.range(1, "ROWS", 4)))
+        #expect(sent[6].value == ["sheetId": 1, "dimension": "COLUMNS", "length": 1])
+        #expect(sent[7].value == Self.hidden(false, Self.range(1, "COLUMNS", 4)))
+        #expect(sent[8].value == Self.formatReset(["sheetId": 1, "startColumnIndex": 4, "endColumnIndex": 5]))
+    }
+
+    @Test func gridCountsFollowDeletesAndCarryToTheNextBatch() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        transport.enqueue(json: "{}")
+        transport.enqueue(json: "{}")
+
+        // 3 rows → 4 → 5 → 4, then an insert inside the grid → 5.
+        try await gateway.batchUpdate([
+            .insert(.rows, at: 3, sheet: "Students"),
+            .insert(.rows, at: 4, sheet: "Students"),
+            .delete(.rows, at: 0, sheet: "Students"),
+            .insert(.rows, at: 3, sheet: "Students"),
+        ], in: spreadsheet)
+        try await gateway.batchUpdate([.insert(.rows, at: 5, sheet: "Students")], in: spreadsheet)
+
+        let requests = transport.requests
+        try #require(requests.count == 3)
+        let first = try batch(requests[1])
+        #expect(first.map(\.kind) == ["appendDimension", "updateDimensionProperties", "repeatCell",
+                                      "appendDimension", "updateDimensionProperties", "repeatCell",
+                                      "deleteDimension",
+                                      "insertDimension", "updateDimensionProperties", "repeatCell"])
+        try #require(first.count == 10)
+        #expect(first[6].value == ["range": Self.range(1, "ROWS", 0)])
+        #expect(first[7].value == ["range": Self.range(1, "ROWS", 3), "inheritFromBefore": true])
+        // The next batch starts from the 5 rows this one left.
+        #expect(try batch(requests[2]).first?.kind == "appendDimension")
+    }
+
+    @Test func moveDownConvertsToSheetsDestinationIndex() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 10, 6)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([
+            .move(.rows, from: 2, to: 5, sheet: "Students"),
+            .move(.rows, from: 5, to: 2, sheet: "Students"),
+            .move(.columns, from: 1, to: 3, sheet: "Students"),
+        ], in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        #expect(sent.map(\.kind) == ["moveDimension", "moveDimension", "moveDimension"])
+        try #require(sent.count == 3)
+        #expect(sent[0].value == ["source": Self.range(1, "ROWS", 2), "destinationIndex": 6])
+        #expect(sent[1].value == ["source": Self.range(1, "ROWS", 5), "destinationIndex": 2])
+        #expect(sent[2].value == ["source": Self.range(1, "COLUMNS", 1), "destinationIndex": 4])
+    }
+
+    @Test func textThatLooksLikeADateIsWrittenAsAString() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Journal", 3, 10, 12)])
+        transport.enqueue(json: "{}")
+        let uuid = UUID()
+
+        try await gateway.batchUpdate([.writeRow([.text("21-1"), .text("1/3"), .id(uuid), .number(7), .formula("=A1"), .empty],
+                                                 row: 4, sheet: "Journal")], in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        #expect(sent.map(\.kind) == ["updateCells"])
+        let update = try #require(sent.first?.value)
+        #expect(update["start"] as? NSDictionary == Self.start(3, row: 4, column: 0))
+        #expect(update["fields"] as? String == "userEnteredValue")
+        let rows = try #require(update["rows"] as? [NSDictionary])
+        try #require(rows.count == 1)
+        let values = try #require(rows[0]["values"] as? [NSDictionary])
+        let expected: [NSDictionary?] = [["stringValue": "21-1"], ["stringValue": "1/3"], ["stringValue": uuid.uuidString],
+                                         ["numberValue": 7], ["formulaValue": "=A1"], nil]
+        #expect(values.map { $0["userEnteredValue"] as? NSDictionary } == expected)
+        #expect(values.last == NSDictionary())
+    }
+
+    @Test func writeCellFieldsFollowNoteAndBackground() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Journal", 3, 10, 12)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([
+            .writeCell(.text("A"), note: .keep, whiteBackground: false, row: 2, column: 3, sheet: "Journal"),
+            .writeCell(.number(5), note: .set("n"), whiteBackground: true, row: 2, column: 4, sheet: "Journal"),
+            .writeCell(.empty, note: .clear, whiteBackground: false, row: 2, column: 5, sheet: "Journal"),
+        ], in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        #expect(sent.map(\.kind) == ["updateCells", "updateCells", "updateCells"])
+        try #require(sent.count == 3)
+        let text: NSDictionary = ["userEnteredValue": ["stringValue": "A"]]
+        let white: NSDictionary = ["backgroundColor": ["red": 1, "green": 1, "blue": 1]]
+        let noted: NSDictionary = ["userEnteredValue": ["numberValue": 5], "note": "n", "userEnteredFormat": white]
+        #expect(sent[0].value == ["start": Self.start(3, row: 2, column: 3), "rows": [["values": [text]]], "fields": "userEnteredValue"])
+        #expect(sent[1].value == ["start": Self.start(3, row: 2, column: 4), "rows": [["values": [noted]]],
+                                  "fields": "userEnteredValue,note,userEnteredFormat.backgroundColor"])
+        #expect(sent[2].value == ["start": Self.start(3, row: 2, column: 5), "rows": [["values": [NSDictionary()]]],
+                                  "fields": "userEnteredValue,note"])
+    }
+
+    // MARK: Sheet map
+
+    @Test func coldMapCostsOneMetadataRequestThenNone() async throws {
+        let gateway = makeGateway()
+        transport.enqueue(json: Self.gridsJSON([("Students", 1, 3, 4), ("Journal", 3, 10, 12)]))
+        transport.enqueue(json: "{}")
+        transport.enqueue(json: "{}")
+        let change = SheetChange.writeRow([.text("x")], row: 1, sheet: "Journal")
+
+        try await gateway.batchUpdate([change], in: spreadsheet)
+        try await gateway.batchUpdate([change], in: spreadsheet)
+
+        let requests = transport.requests
+        try #require(requests.count == 3)
+        #expect(requests[0].httpMethod == "GET")
+        #expect(query("fields", of: requests[0]) == [Self.infoFields])
+        #expect(try updatedSheetIDs(requests[1]) == [3])
+        #expect(try updatedSheetIDs(requests[2]) == [3])
+        #expect(transport.ranOnMainThread == [false, false, false])
+    }
+
+    @Test func eachGatewayCallIsOneRequestWhenTheMapIsWarm() async throws {
+        let gateway = makeGateway()
+        let journal = #"{"properties":\#(Self.properties("Journal", id: 3, rows: 10, columns: 12)),"data":[{}]}"#
+        let summary = #"{"properties":\#(Self.properties("Summary", id: 5, rows: 4, columns: 6)),"data":[{}]}"#
+        let students = #"{"properties":\#(Self.properties("Students", id: 1, rows: 3, columns: 4)),"data":[{}]}"#
+        let works = #"{"properties":\#(Self.properties("Works", id: 2, rows: 3, columns: 3)),"data":[{}]}"#
+        transport.enqueue(json: #"{"sheets":[\#(journal),\#(summary)]}"#)
+        _ = try await gateway.readColumn(0, sheets: ["Journal", "Summary"], in: spreadsheet)
+        transport.enqueue(json: #"{"sheets":[\#(summary)]}"#)
+        transport.enqueue(json: #"{"sheets":[\#(students),\#(works),\#(journal)]}"#)
+        transport.enqueue(json: #"{"sheets":[\#(journal),\#(summary)]}"#)
+        transport.enqueue(json: "{}")
+
+        _ = try await gateway.readContents(sheet: "Summary", in: spreadsheet)
+        _ = try await gateway.readRows(sheets: ["Students", "Works", "Journal"], in: spreadsheet)
+        _ = try await gateway.readColumn(0, sheets: ["Journal", "Summary"], in: spreadsheet)
+        try await gateway.batchUpdate([
+            .writeRow([.text("x")], row: 1, sheet: "Journal"),
+            .writeCell(.number(5), note: .keep, whiteBackground: false, row: 2, column: 3, sheet: "Summary"),
+        ], in: spreadsheet)
+
+        let requests = transport.requests
+        #expect(requests.count == 1 + 4)
+        #expect(try updatedSheetIDs(try #require(requests.last)) == [3, 5])
+    }
+
+    @Test func infoReplacesTheSheetMap() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4), ("Journal", 3, 10, 12)])
+        // The teacher deleted Journal; the next info lists only Students, so the map forgets Journal.
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        transport.enqueue(json: Self.gridsJSON([("Students", 1, 3, 4), ("Journal", 4, 1, 12)]))
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "Journal")], in: spreadsheet)
+
+        let requests = transport.requests
+        try #require(requests.count == 4)
+        #expect(requests[2].httpMethod == "GET")
+        #expect(query("fields", of: requests[2]) == [Self.infoFields])
+        #expect(try updatedSheetIDs(requests[3]) == [4])
+    }
+
+    @Test func rangeReadMergesIntoTheSheetMap() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4), ("Journal", 3, 10, 12)])
+        // The teacher deleted Journal and made a new one; a read of it alone keeps Students in the map.
+        transport.enqueue(json: #"{"sheets":[{"properties":\#(Self.properties("Journal", id: 9, rows: 1, columns: 12)),"data":[{}]}]}"#)
+        transport.enqueue(json: "{}")
+
+        _ = try await gateway.readRows(sheets: ["Journal"], in: spreadsheet)
+        try await gateway.batchUpdate([
+            .writeRow([.text("a")], row: 1, sheet: "Students"),
+            .writeRow([.text("x")], row: 1, sheet: "Journal"),
+        ], in: spreadsheet)
+
+        let requests = transport.requests
+        try #require(requests.count == 3)
+        #expect(try updatedSheetIDs(requests[2]) == [1, 9])
+    }
+
+    @Test func rangeReadEvictsAnOlderTitleOfTheSameSheet() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4), ("Journal", 3, 10, 12)])
+        // The teacher renamed Journal to "Old Journal" and made a new "Journal".
+        transport.enqueue(json: #"{"sheets":[{"properties":\#(Self.properties("Old Journal", id: 3, rows: 10, columns: 12)),"data":[{}]}]}"#)
+        transport.enqueue(json: Self.gridsJSON([("Students", 1, 3, 4), ("Old Journal", 3, 10, 12), ("Journal", 9, 1, 12)]))
+        transport.enqueue(json: "{}")
+
+        _ = try await gateway.readRows(sheets: ["Old Journal"], in: spreadsheet)
+        try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "Journal")], in: spreadsheet)
+
+        let requests = transport.requests
+        try #require(requests.count == 4)
+        // "Journal" no longer names sheet 3, so the batch first asks where Journal is now.
+        #expect(query("fields", of: requests[2]) == [Self.infoFields])
+        #expect(try updatedSheetIDs(requests[3]) == [9])
+    }
+
+    @Test func batchRejectedOnceIsResentWithFreshSheetIDs() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Journal", 7, 10, 12)])
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "No grid with id: 7"))
+        transport.enqueue(json: Self.gridsJSON([("Journal", 9, 10, 12)]))
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([
+            .writeRow([.text("x")], row: 1, sheet: "Journal"),
+            .insert(.rows, at: 10, sheet: "Journal"),
+        ], in: spreadsheet)
+
+        let requests = Array(transport.requests.dropFirst())
+        try #require(requests.count == 3)
+        #expect(try updatedSheetIDs(requests[0]) == [7, nil, nil, nil])
+        #expect(query("fields", of: requests[1]) == [Self.infoFields])
+        let resent = try batch(requests[2])
+        #expect(resent.map(\.kind) == ["updateCells", "appendDimension", "updateDimensionProperties", "repeatCell"])
+        #expect(try updatedSheetIDs(requests[2]) == [9, nil, nil, nil])
+        #expect(resent.dropFirst().first?.value == ["sheetId": 9, "dimension": "ROWS", "length": 1])
+    }
+
+    @Test func batchRejectedTwiceThrowsGooglesMessage() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Journal", 7, 10, 12)])
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "No grid with id: 7"))
+        transport.enqueue(json: Self.gridsJSON([("Journal", 7, 10, 12)]))
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "Invalid requests[0].updateCells"))
+
+        await #expect(throws: GatewayError.rejected("Invalid requests[0].updateCells")) {
+            try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "Journal")], in: spreadsheet)
+        }
+        #expect(transport.requests.count == 1 + 3)
+    }
+
+    @Test func batchRejectedForASheetThatIsGoneThrowsSheetNotFound() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4), ("Journal", 7, 10, 12)])
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "No grid with id: 7"))
+        transport.enqueue(json: Self.gridsJSON([("Students", 1, 3, 4)]))
+
+        await #expect(throws: GatewayError.sheetNotFound("Journal")) {
+            try await gateway.batchUpdate([
+                .writeRow([.text("a")], row: 1, sheet: "Students"),
+                .writeRow([.text("x")], row: 1, sheet: "Journal"),
+            ], in: spreadsheet)
+        }
+        #expect(transport.requests.count == 1 + 2)
+    }
+
+    @Test func batchNamingAMissingSheetSendsNothing() async throws {
+        transport.enqueue(json: Self.gridsJSON([("Students", 1, 3, 4), ("Journal", 3, 10, 12)]))
+
+        await #expect(throws: GatewayError.sheetNotFound("Summary")) {
+            try await makeGateway().batchUpdate([
+                .writeRow([.text("x")], row: 1, sheet: "Journal"),
+                .writeRow([.text("y")], row: 2, sheet: "Summary"),
+            ], in: spreadsheet)
+        }
+        try #require(transport.requests.count == 1)
+        #expect(transport.requests[0].httpMethod == "GET")
     }
 
     // MARK: Threads and caching
