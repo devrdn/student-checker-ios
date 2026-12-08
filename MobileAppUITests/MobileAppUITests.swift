@@ -6,10 +6,11 @@ final class MobileAppUITests: XCTestCase {
     }
 
     @MainActor
-    func testGreetingIsShown() throws {
+    func testCheckScreenIsShown() throws {
         let app = XCUIApplication()
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["greeting"].waitForExistence(timeout: 5))
+        let title = app.navigationBars.staticTexts["Google Sheets Check"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5) || app.staticTexts["sheetCheckTitle"].waitForExistence(timeout: 1))
     }
 }
