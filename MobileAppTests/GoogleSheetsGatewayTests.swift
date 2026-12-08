@@ -14,7 +14,13 @@ import Testing
 
     /// The gateway as the app holds it: through the protocol.
     private func makeGateway(accessToken: @escaping @Sendable () async throws -> String = { "token" }) -> any SubjectSpreadsheetGateway {
-        GoogleSheetsGateway(transport: transport, accessToken: accessToken)
+        GoogleSheetsGateway(transport: transport, accessToken: { _ in try await accessToken() }, tokenRejected: {})
+    }
+
+    /// The gateway with `signIn` handing out its access tokens and hearing about a token Google refused.
+    private func makeGateway(signIn: RecordingSignIn) -> any SubjectSpreadsheetGateway {
+        GoogleSheetsGateway(transport: transport, accessToken: { signIn.token(forceRefresh: $0) },
+                            tokenRejected: { signIn.tokenWasRejected() })
     }
 
     /// The percent-decoded values of query parameter `name`, in order.
@@ -240,11 +246,41 @@ import Testing
 
     @Test func unauthorizedMapsToNotSignedIn() async throws {
         transport.enqueue(status: 401, json: Self.errorJSON(401, "UNAUTHENTICATED", "Request had invalid authentication credentials."))
+        transport.enqueue(status: 401, json: Self.errorJSON(401, "UNAUTHENTICATED", "Request had invalid authentication credentials."))
 
         await #expect(throws: GatewayError.notSignedIn) {
             try await makeGateway().info(of: spreadsheet)
         }
-        #expect(transport.requests.count == 1)
+        #expect(transport.requests.count == 2)
+    }
+
+    @Test func unauthorizedRetriesOnceWithARefreshedToken() async throws {
+        let signIn = RecordingSignIn(["t1", "t2"])
+        transport.enqueue(status: 401, json: Self.errorJSON(401, "UNAUTHENTICATED", "Request had invalid authentication credentials."))
+        transport.enqueue(json: Self.infoJSON(sheets: ["Students"]))
+
+        let info = try await makeGateway(signIn: signIn).info(of: spreadsheet)
+
+        #expect(info.sheetTitles == ["Students"])
+        let requests = transport.requests
+        try #require(requests.count == 2)
+        #expect(requests.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer t1", "Bearer t2"])
+        #expect(requests[1].url == requests[0].url)
+        #expect(signIn.forceRefreshes == [false, true])
+        #expect(signIn.rejections == 0)
+    }
+
+    @Test func secondUnauthorizedReportsTheRejectedToken() async throws {
+        let signIn = RecordingSignIn(["t1", "t2"])
+        transport.enqueue(status: 401, json: Self.errorJSON(401, "UNAUTHENTICATED", "Request had invalid authentication credentials."))
+        transport.enqueue(status: 401, json: Self.errorJSON(401, "UNAUTHENTICATED", "Request had invalid authentication credentials."))
+
+        await #expect(throws: GatewayError.notSignedIn) {
+            try await makeGateway(signIn: signIn).info(of: spreadsheet)
+        }
+        #expect(transport.requests.count == 2)
+        #expect(signIn.forceRefreshes == [false, true])
+        #expect(signIn.rejections == 1)
     }
 
     @Test(arguments: [(429, GatewayError.rateLimited), (403, .permissionDenied), (404, .spreadsheetNotFound), (503, .temporarilyUnavailable)])
@@ -788,5 +824,36 @@ private final class TokenSource: Sendable {
 
     func next() -> String {
         tokens.withLock { $0.removeFirst() }
+    }
+}
+
+/// A sign-in as the gateway sees it: hands out the given access tokens one per call, and records whether each call
+/// asked for a refresh and how often the gateway reported a token Google refused.
+private final class RecordingSignIn: Sendable {
+    private struct State {
+        var tokens: [String]
+        var forceRefreshes: [Bool] = []
+        var rejections = 0
+    }
+
+    private let state: Mutex<State>
+
+    init(_ tokens: [String]) {
+        state = Mutex(State(tokens: tokens))
+    }
+
+    /// For each token handed out, whether it was asked for with `forceRefresh`.
+    var forceRefreshes: [Bool] { state.withLock { $0.forceRefreshes } }
+    var rejections: Int { state.withLock { $0.rejections } }
+
+    func token(forceRefresh: Bool) -> String {
+        state.withLock { state in
+            state.forceRefreshes.append(forceRefresh)
+            return state.tokens.removeFirst()
+        }
+    }
+
+    func tokenWasRejected() {
+        state.withLock { $0.rejections += 1 }
     }
 }
