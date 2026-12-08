@@ -159,11 +159,13 @@ struct DeviceFootprintTests {
     @Test func syncingThirtyOfflineDefensesSendsAtMostThreeBatches() async throws {
         let s = try await setUp()
         try await s.record(grade: 5)                 // online: adds the Prepared Question "Question 1"
+        await s.session.waitForPushes()
         s.sheets.isOffline = true
         for k in 0..<30 {
             s.world.now = s.world.now.addingTimeInterval(60)
             try await s.record(grade: k % 10 + 1)
         }
+        await s.session.waitForPushes()
         s.sheets.isOffline = false
         let reads = s.sheets.readCount, batches = s.sheets.writeBatchCount
 
@@ -203,9 +205,11 @@ struct DeviceFootprintTests {
         let first = try await s.record(grade: 4)
         s.world.setToday("2026-09-22"); try await s.record(grade: 5)
         s.world.setToday("2026-09-29"); try await s.record(grade: 6)
+        await s.session.waitForPushes()
         let before = s.sheets.writeBatchCount
 
         try await s.session.deleteDefense(id: first.id)
+        await s.session.waitForPushes()
 
         #expect(s.sheets.writeBatches.dropFirst(before).filter { $0.contains("Journal") }.count == 1)
         #expect(s.journal.dropFirst().map { $0[7] } == ["1", "2"])
@@ -217,6 +221,7 @@ struct DeviceFootprintTests {
         let before = s.sheets.writeBatchCount
 
         try await s.record(grade: 7)
+        await s.session.waitForPushes()
 
         let touched = s.sheets.writeBatches.dropFirst(before).filter { $0.contains("Questions") || $0.contains("Journal") }
         #expect(touched.count == 1)
@@ -234,6 +239,7 @@ struct DeviceFootprintTests {
         let readsBefore = world.sheets.readCount, batchesBefore = world.sheets.writeBatchCount
 
         _ = try await world.session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+        await world.session.waitForPushes()
 
         #expect(!world.session.hasPendingChanges(subjectID: subject.id))
         return (world.sheets.readCount - readsBefore, world.sheets.writeBatchCount - batchesBefore)

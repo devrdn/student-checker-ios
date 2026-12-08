@@ -61,30 +61,35 @@ struct SummaryCellTests {
     @Test func gradeWins() async throws {
         let s = try await setUp()
         try await s.record(s.shevchenko, [s.closure(.notAnswered)], grade: 7)
+        await s.session.waitForPushes()
         #expect(s.cell("D4").content == .number(7))
     }
 
     @Test func statusesShowAnsweredOverAsked() async throws {
         let s = try await setUp()
         try await s.record(s.shevchenko, [s.closure(.answered), s.typed("Explain ARC", .answered), s.typed("Explain GCD", .half)])
+        await s.session.waitForPushes()
         #expect(s.cell("D4").content == .text("2.5/3"))
     }
 
     @Test func scoresShowRoundedAverage() async throws {
         let s = try await setUp()
         try await s.record(s.shevchenko, [s.closure(.answered), s.typed("Explain ARC", .half), s.typed("Explain GCD", .score(8))])
+        await s.session.waitForPushes()
         #expect(s.cell("D4").content == .number(8))
     }
 
     @Test func noQuestionsShowsZeroOverZero() async throws {
         let s = try await setUp()
         try await s.record(s.shevchenko)
+        await s.session.waitForPushes()
         #expect(s.cell("D4").content == .text("0/0"))
     }
 
     @Test func noDefenseCellEmpty() async throws {
         let s = try await setUp()
         try await s.record(s.shevchenko, grade: 7)
+        await s.session.waitForPushes()
         #expect(s.cell("D3").content == .empty)
         #expect(s.cell("D3").note == nil)
     }
@@ -94,6 +99,7 @@ struct SummaryCellTests {
         try await s.record(s.shevchenko, [s.closure(.notAnswered)], note: "Revise closures")
         s.world.setToday("2026-09-22")
         try await s.record(s.shevchenko, [s.closure(.answered), s.typed("Explain ARC", .half)], grade: 7)
+        await s.session.waitForPushes()
 
         #expect(s.cell("D4").content == .number(7))
         #expect(s.cell("D4").note == """
@@ -117,8 +123,10 @@ struct SummaryCellTests {
     @Test func manyDefensesOfOneCellSyncedTogetherWriteItOnce() async throws {
         let s = try await setUp()
         try await s.record(s.shevchenko, grade: 5)
+        await s.session.waitForPushes()
         s.sheets.isOffline = true
         for grade in 1...30 { try await s.record(s.shevchenko, grade: grade % 10 + 1) }
+        await s.session.waitForPushes()
         s.sheets.isOffline = false
         let batches = s.sheets.writeBatchCount
 
@@ -134,6 +142,7 @@ struct SummaryCellTests {
         let s = try await setUp()
         s.sheets.isOffline = true
         try await s.record(s.shevchenko, grade: 6)
+        await s.session.waitForPushes()
         s.sheets.isOffline = false
 
         let push = Task { try? await s.session.push(subjectID: s.subject.id) }
@@ -153,6 +162,7 @@ struct SummaryCellTests {
         s.sheets.teacherSetOtherFormatting("bold", "D4", sheet: s.summary, in: s.spreadsheet)
 
         try await s.record(s.shevchenko, grade: 6)
+        await s.session.waitForPushes()
 
         #expect(s.cell("D4").background == .white)
         #expect(s.cell("D4").otherFormatting == "bold")
@@ -164,6 +174,7 @@ struct SummaryCellTests {
         s.setCell("D4", .number(9), background: .custom("green"))
 
         try await s.record(s.antonenko, grade: 6)
+        await s.session.waitForPushes()
 
         #expect(s.cell("D4").content == .number(9))
         #expect(s.cell("D4").background == .custom("green"))
@@ -174,9 +185,11 @@ struct SummaryCellTests {
     @Test func editRewritesCellAndJournalRow() async throws {
         let s = try await setUp()
         let defense = try await s.record(s.shevchenko, grade: 5)
+        await s.session.waitForPushes()
         s.setCell("D4", background: .custom("green"))
 
         let edited = try await s.session.updateDefense(id: defense.id, questions: [], grade: 8, note: "")
+        await s.session.waitForPushes()
 
         #expect(edited.grade == 8)
         #expect(s.cell("D4").content == .number(8))
@@ -189,9 +202,11 @@ struct SummaryCellTests {
     @Test func deleteOnlyDefenseClearsCellKeepsColour() async throws {
         let s = try await setUp()
         let defense = try await s.record(s.shevchenko, grade: 5)
+        await s.session.waitForPushes()
         s.setCell("D4", background: .custom("green"))
 
         try await s.session.deleteDefense(id: defense.id)
+        await s.session.waitForPushes()
 
         #expect(s.cell("D4").content == .empty)
         #expect(s.cell("D4").note == nil)
@@ -208,6 +223,7 @@ struct SummaryCellTests {
         try await s.record(s.shevchenko, grade: 6)
 
         try await s.session.deleteDefense(id: first.id)
+        await s.session.waitForPushes()
 
         #expect(s.session.previousDefenses(studentID: s.shevchenko.id, workID: s.lab1.id).map(\.attempt) == [1, 2])
         #expect(s.journal.dropFirst().map { $0[7] } == ["1", "2"])
@@ -239,6 +255,7 @@ struct SummaryCellTests {
 
         session.endPair()
         _ = try await session.updateDefense(id: id, questions: [s.typed("Explain ARC", .answered)], grade: nil, note: "")
+        await session.waitForPushes()
         #expect(session.preparedQuestions(subjectID: s.subject.id, workID: s.lab1.id).map(\.text) == ["What is a closure?", "Explain ARC"])
         #expect(s.cell("D4").content == .text("1/1"))
     }
@@ -273,6 +290,7 @@ struct SummaryCellTests {
     @Test func restoredWorkColumnIsRefilled() async throws {
         let s = try await setUp()
         try await s.record(s.shevchenko, grade: 7)
+        await s.session.waitForPushes()
         let works = s.world.sheet(.works)
         // Works sheet: header, Lab 1, Coursework, Lab 2.
         s.sheets.teacherDeleteRow(at: 1, sheet: works, in: s.spreadsheet)
@@ -295,6 +313,7 @@ struct SummaryCellTests {
     /// Shevchenko defends Lab 1 with grade 7, then the teacher deletes his Students row and syncs.
     private func removeShevchenkoAfterDefense(_ s: Setup) async throws {
         try await s.record(s.shevchenko, grade: 7)
+        await s.session.waitForPushes()
         // Students sheet: header, Shevchenko, Antonenko.
         s.sheets.teacherDeleteRow(at: 1, sheet: s.world.sheet(.students), in: s.spreadsheet)
         try await s.session.syncNow()

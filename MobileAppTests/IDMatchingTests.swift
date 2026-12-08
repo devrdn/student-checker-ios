@@ -44,6 +44,7 @@ struct IDMatchingTests {
         world.sheets.teacherSetCell(.number(9), "E4", sheet: summary, in: spreadsheet)
 
         _ = try await world.session.recordDefense(studentID: shevchenko.id, questions: [], grade: 7, note: "")
+        await world.session.waitForPushes()
 
         #expect(world.sheets.cell(summary, "D4", in: spreadsheet).content == .number(7))
         #expect(world.sheets.cell(summary, "E4", in: spreadsheet).content == .number(9))

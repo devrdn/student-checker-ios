@@ -54,6 +54,7 @@ struct OfflineSyncTests {
         s.sheets.isOffline = true
         let writesBefore = s.sheets.writeBatchCount
         try await s.record(s.shevchenko, answers(.answered, .answered, .half))
+        await s.session.waitForPushes()
 
         #expect(s.journal.count == 1)
         #expect(s.sheets.writeBatchCount == writesBefore)
@@ -74,6 +75,7 @@ struct OfflineSyncTests {
         let s = try await setUp(store: temporaryStore())
         s.sheets.isOffline = true
         let defense = try await s.record(s.shevchenko, answers(.answered))
+        await s.session.waitForPushes()
         try await s.world.restart()
 
         let session = s.world.session
@@ -90,6 +92,7 @@ struct OfflineSyncTests {
         let s = try await setUp()
         s.sheets.failNextBatchAfterApplying = true
         let defense = try await s.record(s.shevchenko, [], grade: 5)
+        await s.session.waitForPushes()
         try await s.session.syncNow()
 
         let rows = s.journal.dropFirst()
@@ -105,6 +108,7 @@ struct OfflineSyncTests {
         s.sheets.isOffline = true
         try await s.record(s.shevchenko, grade: 7)
         try await s.record(s.antonenko, grade: 8)
+        await s.session.waitForPushes()
         s.sheets.isOffline = false
         let before = s.sheets.reads.count
         try await s.session.syncNow()
@@ -120,6 +124,7 @@ struct OfflineSyncTests {
         s.sheets.isOffline = true
         let kovalenko = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
         try await s.record(kovalenko, grade: 9)
+        await s.session.waitForPushes()
         s.sheets.isOffline = false
         try await s.session.syncNow()
         // Summary rows: Antonenko 3, Kovalenko 4, Shevchenko 5.
@@ -133,6 +138,7 @@ struct OfflineSyncTests {
         let s = try await setUp()
         s.sheets.isOffline = true
         try await s.record(s.shevchenko, answers(.answered))
+        await s.session.waitForPushes()
         let pendingBefore = s.session.pendingChangeCount(subjectID: s.subject.id)
 
         await #expect(throws: GatewayError.offline) { try await s.session.syncNow() }
@@ -149,6 +155,7 @@ struct OfflineSyncTests {
             AskedQuestionInput(source: .typed($0.text), result: $0.result)
         }, grade: 6, note: "")
         try await s.session.deleteDefense(id: b.id)
+        await s.session.waitForPushes()
 
         s.sheets.isOffline = false
         try await s.session.syncNow()
@@ -165,10 +172,12 @@ struct OfflineSyncTests {
     @Test func editFindsJournalRowWhoseIDTheTeacherRetyped() async throws {
         let s = try await setUp()
         let defense = try await s.record(s.shevchenko, grade: 5)
+        await s.session.waitForPushes()
         let journal = s.world.sheet(.journal)
         s.sheets.teacherSetCell(.text(" \(defense.id.uuidString.lowercased()) "), "A2", sheet: journal, in: s.spreadsheet)
 
         _ = try await s.session.updateDefense(id: defense.id, questions: [], grade: 8, note: "")
+        await s.session.waitForPushes()
 
         #expect(s.journal.dropFirst().map { [$0[0], $0[8]] } == [[defense.id.uuidString, "8"]])
         #expect(!s.pending)
@@ -179,6 +188,7 @@ struct OfflineSyncTests {
         async let a = s.record(s.shevchenko, answers(.answered))
         async let b = s.record(s.antonenko, answers(.half))
         _ = try await (a, b)
+        await s.session.waitForPushes()
 
         #expect(s.session.pairDefenses().count == 2)
         #expect(s.journal.count == 3)

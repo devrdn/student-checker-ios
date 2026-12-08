@@ -204,6 +204,7 @@ extension TestWorld {
                 )
             }
         }
+        await session.waitForPushes()
         return ReferenceDataSet(subject: subject, students: pulledStudents, works: pulledWorks)
     }
 }

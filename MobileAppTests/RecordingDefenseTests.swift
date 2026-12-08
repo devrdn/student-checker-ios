@@ -45,6 +45,7 @@ struct RecordingDefenseTests {
         f.world.sheets.teacherAppendRow(["", "", "", "Checked on paper"], sheet: f.world.sheet(.journal), in: f.spreadsheet)
 
         let defense = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+        await f.session.waitForPushes()
 
         #expect(f.journal.dropFirst().map(\.first) == [defense.id.uuidString, ""])
         #expect(f.journal.last == ["", "", "", "Checked on paper"])
@@ -54,6 +55,7 @@ struct RecordingDefenseTests {
         let f = try await fixture()
         let first = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
         let second = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 6, note: "")
+        await f.session.waitForPushes()
         // The teacher's row sits between the app's two rows and has no ID.
         f.world.sheets.teacherInsertRow(at: 2, sheet: f.world.sheet(.journal), in: f.spreadsheet)
         f.world.sheets.teacherSetRow(["", "", "", "Checked on paper"], at: 2, sheet: f.world.sheet(.journal), in: f.spreadsheet)
@@ -61,6 +63,7 @@ struct RecordingDefenseTests {
         f.world.sheets.isOffline = true
         try await f.session.deleteDefense(id: second.id)
         let third = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 7, note: "")
+        await f.session.waitForPushes()
         f.world.sheets.isOffline = false
         try await f.session.push(subjectID: f.subject.id)
 
@@ -80,6 +83,7 @@ struct RecordingDefenseTests {
             grade: nil,
             note: "Good start\n\n  Needs practice "
         )
+        await f.session.waitForPushes()
 
         #expect(f.journal.dropFirst().count == 1)
         #expect(f.journal[1] == [
@@ -101,6 +105,7 @@ struct RecordingDefenseTests {
             grade: 7,
             note: ""
         )
+        await f.session.waitForPushes()
         #expect(f.journal[1][8] == "7")
         #expect(f.journal[1][9] == "8")
     }
@@ -116,12 +121,14 @@ struct RecordingDefenseTests {
             grade: nil,
             note: ""
         )
+        await f.session.waitForPushes()
         #expect(f.journal[1][9] == "4")
     }
 
     @Test func noQuestionsNoGradeSaves() async throws {
         let f = try await fixture()
         _ = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: nil, note: "")
+        await f.session.waitForPushes()
         #expect(f.journal[1][9] == "0/0")
         // The spreadsheet trims trailing empty cells, so Questions and Comments are not in the row at all.
         #expect(f.journal[1].count == 10)
@@ -131,6 +138,7 @@ struct RecordingDefenseTests {
         let f = try await fixture()
         _ = try await f.session.recordDefense(
             studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("Explain ARC"), result: .answered)], grade: nil, note: "")
+        await f.session.waitForPushes()
         #expect(f.session.preparedQuestions(subjectID: f.subject.id, workID: f.lab1.id).map(\.text) == ["What is a closure?", "Explain ARC"])
         #expect(f.world.sheets.rows(f.world.sheet(.questions), in: f.spreadsheet).contains { $0.last == "Explain ARC" })
 
@@ -152,6 +160,7 @@ struct RecordingDefenseTests {
 
         try f.session.startPair(subjectID: f.subject.id, group: "21-1", subgroup: nil, workID: f.lab2.id)
         let other = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 9, note: "")
+        await f.session.waitForPushes()
         #expect(other.attempt == 1)
         #expect(f.journal.dropFirst().map { $0[7] } == ["1", "2", "1"])
     }
@@ -197,6 +206,7 @@ struct RecordingDefenseTests {
         let f = try await fixture()
         let session = f.session
         let defense = try await session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+        await session.waitForPushes()
         // Works sheet: header, Lab 1, Lab 2.
         f.world.sheets.teacherDeleteRow(at: 1, sheet: f.world.sheet(.works), in: f.spreadsheet)
 
@@ -221,6 +231,7 @@ struct RecordingDefenseTests {
         let f = try await fixture()
         f.world.sheets.isOffline = true
         let defense = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+        await f.session.waitForPushes()
         // Works sheet: header, Lab 1, Lab 2.
         f.world.sheets.teacherDeleteRow(at: 1, sheet: f.world.sheet(.works), in: f.spreadsheet)
 

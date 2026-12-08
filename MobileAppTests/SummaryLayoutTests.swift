@@ -58,6 +58,7 @@ struct SummaryLayoutTests {
         s.sheets.teacherSetOtherFormatting("bold", "E3", sheet: s.summary, in: s.spreadsheet)
 
         _ = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+        await s.session.waitForPushes()
 
         #expect(s.summaryRows()[1] == ["", "Full Name", "Group", "Lab 1", "Lab 2", "Lab 3", "Lab Total", "Coursework"])
         #expect(s.cell("E3").background == .custom("green"))
@@ -70,6 +71,7 @@ struct SummaryLayoutTests {
         #expect(s.cell("F3").content == labTotal("D3:E3"))
 
         _ = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+        await s.session.waitForPushes()
 
         // Sheets leaves D3:E3 as it was when the column goes in right after the range, so the app must write it again.
         #expect(s.summaryRows()[1] == ["", "Full Name", "Group", "Lab 1", "Lab 2", "Lab 3", "Lab Total"])
@@ -107,6 +109,7 @@ struct SummaryLayoutTests {
         s.sheets.teacherSetCell(.number(9), "F3", sheet: s.summary, in: s.spreadsheet)
 
         _ = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+        await s.session.waitForPushes()
 
         #expect(s.cell("G3").content == .number(9))
         #expect(s.cell("G4").content == labTotal("D4:F4"))
@@ -116,6 +119,7 @@ struct SummaryLayoutTests {
         let s = try await setUp()
 
         let kovalenko = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
+        await s.session.waitForPushes()
 
         let studentRows = Array(s.summaryRows().dropFirst(2))
         #expect(studentRows.map { $0[1] } == ["Antonenko Ivan", "Kovalenko Olha", "Shevchenko Taras"])
@@ -162,6 +166,7 @@ struct SummaryLayoutTests {
 
         _ = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
         _ = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
+        await s.session.waitForPushes()
 
         #expect(s.cell("I2").content == .text("Notes"))
         #expect(s.cell("I3").content == .text("x"))
@@ -184,9 +189,11 @@ struct SummaryLayoutTests {
 
         s.sheets.failNextBatchAfterApplying = true
         let lab3 = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+        await s.session.waitForPushes()
         try await s.session.syncNow()
         s.sheets.failNextBatchAfterApplying = true
         let kovalenko = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
+        await s.session.waitForPushes()
         try await s.session.syncNow()
 
         let rows = s.summaryRows()
@@ -206,6 +213,7 @@ struct SummaryLayoutTests {
         s.sheets.failNextBatchBeforeApplying = true
 
         let lab3 = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+        await s.session.waitForPushes()
 
         #expect(s.summaryRows() == before)
         #expect(s.session.hasPendingChanges(subjectID: s.subject.id))

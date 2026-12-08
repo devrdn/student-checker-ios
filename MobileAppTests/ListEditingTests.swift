@@ -9,6 +9,7 @@ struct ListEditingTests {
         let (subject, spreadsheet) = try await world.connectedSubject()
 
         let student = try await world.session.addStudent(subjectID: subject.id, fullName: " Bondar  Oksana", group: "21-1", subgroup: "21-1/2")
+        await world.session.waitForPushes()
 
         #expect(student.fullName == "Bondar Oksana")
         #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).last == [student.id.uuidString, "Bondar Oksana", "21-1", "21-1/2"])
@@ -35,6 +36,7 @@ struct ListEditingTests {
             group: "21-2",
             subgroup: nil
         )
+        await world.session.waitForPushes()
 
         #expect(added.map(\.fullName) == ["Melnyk Petro", "Shevchenko Taras"])
         #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).dropFirst().count == 3)
@@ -46,6 +48,7 @@ struct ListEditingTests {
         let before = world.sheets.writeBatchCount
 
         let added = try await world.session.importStudents(subjectID: subject.id, fullNames: "Bondar Oksana\nMelnyk Petro\nShevchenko Taras", group: "21-1", subgroup: nil)
+        await world.session.waitForPushes()
 
         #expect(world.sheets.writeBatches.dropFirst(before).filter { $0.contains("Students") }.count == 1)
         #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).dropFirst().map { $0[0] } == added.map(\.id.uuidString))
@@ -57,6 +60,7 @@ struct ListEditingTests {
         world.sheets.isOffline = true
         let names = (1...250).map { "Student\($0) Taras" }.joined(separator: "\n")
         let added = try await world.session.importStudents(subjectID: subject.id, fullNames: names, group: "21-1", subgroup: nil)
+        await world.session.waitForPushes()
         world.sheets.isOffline = false
         let before = world.sheets.writeBatchCount
 
@@ -72,6 +76,7 @@ struct ListEditingTests {
         let (subject, spreadsheet) = try await world.connectedSubject()
 
         let lab2 = try await world.session.addWork(subjectID: subject.id, name: "Lab 2", kind: .lab)
+        await world.session.waitForPushes()
         #expect(world.sheets.rows(world.sheet(.works), in: spreadsheet).last == [lab2.id.uuidString, "Lab 2", "Lab"])
 
         _ = try await world.session.addWork(subjectID: subject.id, name: "Coursework", kind: .individual)
@@ -89,9 +94,11 @@ struct ListEditingTests {
         let lab1 = try #require(world.session.works(subjectID: subject.id).first)
 
         let question = try await world.session.addPreparedQuestion(subjectID: subject.id, workID: lab1.id, text: "What is a closure?")
+        await world.session.waitForPushes()
         #expect(world.sheets.rows(world.sheet(.questions), in: spreadsheet).last == [question.id.uuidString, lab1.id.uuidString, "What is a closure?"])
 
         try await world.session.removePreparedQuestion(subjectID: subject.id, questionID: question.id)
+        await world.session.waitForPushes()
         #expect(!world.sheets.rows(world.sheet(.questions), in: spreadsheet).contains { $0.first == question.id.uuidString })
         #expect(world.session.preparedQuestions(subjectID: subject.id, workID: lab1.id).isEmpty)
 
@@ -107,6 +114,7 @@ struct ListEditingTests {
         world.sheets.isOffline = true
         let question = try await world.session.addPreparedQuestion(subjectID: subject.id, workID: lab1.id, text: "What is a closure?")
         try await world.session.removePreparedQuestion(subjectID: subject.id, questionID: question.id)
+        await world.session.waitForPushes()
         world.sheets.isOffline = false
         let before = world.sheets.writeBatchCount
 
@@ -124,6 +132,7 @@ struct ListEditingTests {
         let writesBefore = world.sheets.writeBatchCount
 
         let student = try await world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
+        await world.session.waitForPushes()
 
         #expect(world.sheets.writeBatchCount == writesBefore)
         #expect(world.session.hasPendingChanges(subjectID: subject.id))
@@ -140,6 +149,7 @@ struct ListEditingTests {
         let (subject, spreadsheet) = try await world.connectedSubject()
         world.sheets.isOffline = true
         _ = try await world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
+        await world.session.waitForPushes()
         world.sheets.teacherAppendRow(["", "Melnyk Petro", "21-1"], sheet: world.sheet(.students), in: spreadsheet)
 
         world.sheets.isOffline = false
@@ -154,6 +164,7 @@ struct ListEditingTests {
         world.sheets.failNextBatchAfterApplying = true
 
         let student = try await world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
+        await world.session.waitForPushes()
         #expect(world.session.hasPendingChanges(subjectID: subject.id))
 
         try await world.session.syncNow()
@@ -168,6 +179,7 @@ struct ListEditingTests {
         let (subject, _) = try await world.connectedSubject()
         world.sheets.isOffline = true
         let student = try await world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
+        await world.session.waitForPushes()
         try world.session.disconnect(subjectID: subject.id)
         world.sheets.isOffline = false
 
@@ -191,6 +203,7 @@ struct ListEditingTests {
         await Task.yield()
         let student = try await world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
         try await sync.value
+        await world.session.waitForPushes()
 
         #expect(world.session.students(subjectID: subject.id).map(\.fullName) == ["Bondar Oksana", "Melnyk Petro"])
         #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).filter { $0.first == student.id.uuidString }.count == 1)
@@ -204,6 +217,7 @@ struct ListEditingTests {
         async let first = world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
         async let second = world.session.addStudent(subjectID: subject.id, fullName: "Melnyk Petro", group: "21-1", subgroup: nil)
         let students = try await [first, second]
+        await world.session.waitForPushes()
 
         let rows = world.sheets.rows(world.sheet(.students), in: spreadsheet)
         for student in students {
