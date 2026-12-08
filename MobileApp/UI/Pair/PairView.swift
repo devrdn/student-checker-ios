@@ -87,7 +87,7 @@ struct PairView: View {
             .padding(.bottom, 8)
         }
         .sheet(item: $editor) { request in
-            DefenseEditor(mode: request.mode)
+            DefenseEditor(model: model, session: session, mode: request.mode)
         }
         .confirmationDialog("Delete this Defense?", isPresented: isConfirmingDelete, titleVisibility: .visible, presenting: deleting) { defense in
             Button("Delete", role: .destructive) { delete(defense) }
