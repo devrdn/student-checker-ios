@@ -30,8 +30,40 @@ These are the items of `plan-3-carry-over.md` that Plan 3 (the screens) did not 
 - **Toolchain warning in test output.** `appintentsmetadataprocessor` prints a warning during `xcodebuild test`; it comes from the toolchain, not the project. Recheck after Xcode updates.
 
 ## Minor findings left open by the Plan 3 reviews
-- **Sign-in and account menu.** `AccountMenu` swallows a real sign-in failure when no Subject has an error to show a banner on; its busy label reads "Signing in" during a restore or a sign-out. A late `tokenWasRejected` can sign out a newer sign-in. The forced refresh bypasses `GIDSignIn`'s refresh queue, and AppAuth/GTMAppAuth are imported only transitively; no adapter test makes the token closure throw on the forced call; the 401 resend test checks the URL only, not method and body.
-- **Sync errors.** Removing a Subject while its push runs leaves `lastSyncError = unknownSubject`; connecting does not update the Subject's sync error; `stopSyncing()` in the middle of a sync is untested; the `BackgroundPushes` test machinery is module-internal.
-- **Screens.** Inline errors in `AddSubjectSheet` and `ConnectExistingSheet` are not cleared on edit; `AddWorkSheet` shows an "empty name" error when Return is pressed on an empty field; the Add Student and Import result and error footers are not announced to VoiceOver; `PreparedQuestionsView` clears the typed question after the await; `PairSetupSheet`'s `ErrorBanner` has a no-op action; the initials circle in `DefenseRow` is a fixed 40 x 40 (use `@ScaledMetric`); the row time uses the device time zone while date and attempt use the session's; a full swipe-delete snaps back while the confirmation opens.
-- **Editor.** The bank sheet's sign-in clears the editor's error, not the sheet's; Delete has no in-flight guard (a double confirm); in edit mode all questions are `.typed`, so the bank does not tick questions already asked and a duplicate by text is possible; `GradePicker` hardcodes `Color.white`; `subjectID` is recomputed on every body evaluation.
-- **Tests.** `launchPath(pair:subjects:)`, `spreadsheetID(from:)` and `StudentsView.sections` have no unit tests; `UserMessageTests` does not assert the excluded cases; `DefenseRecord.value` truncates with `Int(number)` (correct only because a number there is a Grade) and needs a comment; a rare out-of-order outcome can be applied in the `waitForPushes()` tests.
+
+### Sign-in and account
+- **`isBusy` covers restores, and flickers while signed out.** `GoogleAccount.isBusy` counts restores as well as sign-ins, so the account menu shows its "Signing in" progress during the launch restore. While the teacher is signed out, every Sheets request tries a restore (`accessToken()` calls `restoreSignIn()` in `GoogleAccount.swift`), so `isBusy` turns on and off with each request: the account menu briefly becomes a `ProgressView` and can eat a tap. (Signing out is synchronous and never shows it.) Count only interactive sign-ins, or only restores the teacher waits on.
+- **A late `tokenWasRejected` can sign out a newer sign-in.** A 401 answered after the teacher signed in again signs out the new sign-in.
+- **The forced refresh bypasses Google Sign-In's refresh queue.** `GoogleAccount.refreshedToken(of:)` goes to the AppAuth state directly, beside `GIDSignIn`'s own refresh.
+- **Decide on AppAuth and GTMAppAuth as direct dependencies.** `GoogleAccount.swift` imports them though they come only with Google Sign-In (documented at `refreshedToken(of:)`). Decide whether to add them as direct dependencies or keep the documented check on every Google Sign-In update.
+- **The 401 resend test checks only the URL.** In `MobileAppTests/GoogleSheetsGatewayTests.swift` it does not check the resent request's method and body.
+
+### Sync errors
+- **Removing a Subject while its push runs leaves `lastSyncError = unknownSubject`.**
+- **Stopping the loop mid-sync leaves a misleading "busy" banner.** `stopSyncing()` cancels the running sync's task; its requests fail at once with `URLError.cancelled`, which `GoogleSheetsGateway.gatewayError(_:)` maps to `.temporarilyUnavailable`, and `refreshSubject(_:)` keeps that as the Subject's error ("Google Sheets is busy…"). The doc comment of `stopSyncing()` (`TeacherSession+AutoSync.swift`), "A sync already running goes on to its end", is inaccurate for the same reason. Skip `setSyncError` when the sync was cancelled, or map `.cancelled` to `CancellationError`, and fix the comment.
+- **`stopSyncing()` in the middle of a sync is untested.**
+- **The `BackgroundPushes` test machinery is module-internal.**
+
+### Screens
+- **Inline errors in `AddSubjectSheet` and `ConnectExistingSheet` are not cleared on edit.**
+- **`AddWorkSheet` shows an "empty name" error** when Return is pressed on an empty field.
+- **The Add Student and Import result and error footers are not announced to VoiceOver.**
+- **`PairSetupSheet`'s `ErrorBanner` has a no-op action.**
+- **The initials circle in `DefenseRow` is a fixed 40 x 40;** use `@ScaledMetric`.
+- **The row time uses the device time zone** while date and attempt use the session's.
+- **A full swipe-delete snaps back while the confirmation opens.**
+- **`AddStudentSheet` has no in-flight guard,** and `addStudent` (`TeacherSession+Lists.swift`) does not skip a Student already in the Group, so a double tap can add the same Student twice.
+- **The pair list hides Defenses whose Student a pull removed.** `pairDefenses()` (`TeacherSession+Defenses.swift`) drops them in its `compactMap`; such a Defense stays pending and blocked, and the teacher can neither open nor delete it.
+
+### Editor
+- **Delete has no in-flight guard** (a double confirm).
+- **In edit mode all questions are `.typed`.** The bank does not tick questions already asked, a duplicate by text is possible, and saving an edited Defense adds back to the Work a question the teacher removed from the bank (the core adds a typed question it does not know). Since the final fix wave a Prepared Question a pull removed while the editor was open is also saved as typed, with the same effect.
+- **An unsaved draft disappears when a pull ends the pair.** A pull that finds the pair's Work gone ends the pair (`Pull.swift`); `PairView` then pops its route, which tears down the editor sheet with the draft.
+- **`GradePicker` hardcodes `Color.white`.**
+- **`subjectID` is recomputed on every body evaluation** in `DefenseEditor`.
+
+### Tests
+- **No unit tests for `launchPath(pair:subjects:)`, `spreadsheetID(from:)` and `StudentsView.sections`.**
+- **`UserMessageTests` does not assert the excluded cases.**
+- **`DefenseRecord.value` needs a comment on `Int(number)`.** `summaryText(of:)` in `TeacherSession+Defenses.swift` turns the Summary number into text with `Int(number)`. That is exact because the number is always whole: a Grade, or `answeredSummary`'s rounded score average. Say so in a comment.
+- **A rare out-of-order outcome can be applied in the `waitForPushes()` tests.**
