@@ -146,12 +146,35 @@ struct DeviceFootprintTests {
 
     // MARK: Requests
 
-    @Test func savingDefenseReadsAsOftenForAnyNumberOfStudents() async throws {
-        let small = try await readsForOneDefense(studentCount: 10)
-        let large = try await readsForOneDefense(studentCount: 100)
+    @Test func savingDefenseCostsAsManyRequestsForAnyNumberOfStudents() async throws {
+        // One Summary read and one Journal ID-column read make one batch.
+        let small = try await requestsForOneDefense(studentCount: 10)
+        let large = try await requestsForOneDefense(studentCount: 100)
+        #expect(large.reads == small.reads)
+        #expect(large.writeBatches == small.writeBatches)
+        #expect(small.reads <= 2)
+        #expect(small.writeBatches <= 1)
+    }
 
-        #expect(large == small)
-        #expect(small <= 3)
+    @Test func syncingThirtyOfflineDefensesSendsAtMostThreeBatches() async throws {
+        let s = try await setUp()
+        try await s.record(grade: 5)                 // online: adds the Prepared Question "Question 1"
+        s.sheets.isOffline = true
+        for k in 0..<30 {
+            s.world.now = s.world.now.addingTimeInterval(60)
+            try await s.record(grade: k % 10 + 1)
+        }
+        s.sheets.isOffline = false
+        let reads = s.sheets.readCount, batches = s.sheets.writeBatchCount
+
+        try await s.session.syncNow()
+
+        // Push: Summary and Journal ID column; pull: three lists and Summary.
+        #expect(s.sheets.writeBatchCount - batches <= 3)
+        #expect(s.sheets.readCount - reads <= 6)
+        #expect(s.journal.dropFirst().count == 31)
+        #expect(s.sheets.cell(s.world.sheet(.summary), "D4", in: s.spreadsheet).content == .number(10))
+        #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
     }
 
     @Test func firstPullOfReferenceListsSendsTwoBatches() async throws {
@@ -200,20 +223,20 @@ struct DeviceFootprintTests {
         #expect(touched.first?.isSuperset(of: ["Questions", "Journal"]) == true)
     }
 
-    /// Gateway reads of one online Defense save in a Subject with `studentCount` Students and one Lab.
-    private func readsForOneDefense(studentCount: Int) async throws -> Int {
+    /// Gateway reads and write batches of one online Defense save in a Subject with `studentCount` Students and one Lab.
+    private func requestsForOneDefense(studentCount: Int) async throws -> (reads: Int, writeBatches: Int) {
         let world = try TestWorld()
         let students = (0..<studentCount).map { ["", "Student\($0) Taras", "21-1"] }
         let (subject, _) = try await world.connectedSubject(students: students, works: [["", "Lab 1", "Lab"]])
         let student = try #require(world.session.students(subjectID: subject.id).first)
         let lab1 = try #require(world.session.works(subjectID: subject.id).first)
         try world.session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
-        let readsBefore = world.sheets.readCount
+        let readsBefore = world.sheets.readCount, batchesBefore = world.sheets.writeBatchCount
 
         _ = try await world.session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
 
         #expect(!world.session.hasPendingChanges(subjectID: subject.id))
-        return world.sheets.readCount - readsBefore
+        return (world.sheets.readCount - readsBefore, world.sheets.writeBatchCount - batchesBefore)
     }
 
     private func contents(of directory: URL) throws -> [String] {

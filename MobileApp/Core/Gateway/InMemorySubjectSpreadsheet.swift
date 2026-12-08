@@ -235,15 +235,6 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         }
     }
 
-    func writeCell(_ content: CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await write {
-            try mutateSheet(sheet, in: spreadsheet) {
-                try $0.writeCell(content, note: note, whiteBackground: whiteBackground, row: row, column: column)
-            }
-            return [sheet]
-        }
-    }
-
     // MARK: Teacher's view of the spreadsheet (never offline, never counted)
 
     /// A spreadsheet the teacher already has.

@@ -100,6 +100,35 @@ struct OfflineSyncTests {
         #expect(!s.pending)
     }
 
+    @Test func pushedSummaryCellsReadSummaryOnce() async throws {
+        let s = try await setUp()
+        s.sheets.isOffline = true
+        try await s.record(s.shevchenko, grade: 7)
+        try await s.record(s.antonenko, grade: 8)
+        s.sheets.isOffline = false
+        let before = s.sheets.reads.count
+        try await s.session.syncNow()
+        // One read for the push, one for the pull's layout.
+        #expect(s.sheets.reads.dropFirst(before).filter { $0 == s.world.sheet(.summary) }.count == 2)
+        #expect(s.cell("D4").content == .number(7))
+        #expect(s.cell("D3").content == .number(8))
+        #expect(!s.pending)
+    }
+
+    @Test func defenseOfStudentAddedOfflineFillsNewRow() async throws {
+        let s = try await setUp()
+        s.sheets.isOffline = true
+        let kovalenko = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
+        try await s.record(kovalenko, grade: 9)
+        s.sheets.isOffline = false
+        try await s.session.syncNow()
+        // Summary rows: Antonenko 3, Kovalenko 4, Shevchenko 5.
+        #expect(s.cell("A4").content == .text(kovalenko.id.uuidString))
+        #expect(s.cell("D4").content == .number(9))
+        #expect(s.cell("D4").background == .white)
+        #expect(s.cell("D5").content == .empty)
+    }
+
     @Test func syncNowOfflineThrows() async throws {
         let s = try await setUp()
         s.sheets.isOffline = true

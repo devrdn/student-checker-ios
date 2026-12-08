@@ -54,7 +54,6 @@ struct SummarySheet {
     /// no model yet. Throws `summaryLayoutDamaged` when the header rows are not where the app put them.
     mutating func layOutChanges() async throws -> [SheetChange] {
         let sheet = connection.title(of: .summary)
-        let timeZone = timeZone
         let read = self.model == nil ? try await gateway.readContents(sheet: sheet, in: connection.spreadsheetID) : nil
 
         // Taken after the read: the lists may have changed during it, and the block follows what the phone holds now.
@@ -88,12 +87,13 @@ struct SummarySheet {
         /// Writes the Student's Work cell from the Defenses still on the phone (value and note); the background
         /// stays the sheet's. Nothing when the Student has no Defense of the Work.
         func refill(row: Int, column: Int, studentID: UUID, workID: UUID) {
-            guard let cell = Self.workCell(studentID: studentID, workID: workID, in: state, timeZone: timeZone) else { return }
+            guard let cell = workCell(studentID: studentID, workID: workID, in: state) else { return }
             add(.writeCell(cell.value, note: .set(cell.note), whiteBackground: false, row: row, column: column, sheet: sheet))
         }
 
         let target = SummaryTarget(state)
-        for step in SummaryLayout.steps(current: model.columnKeys, target: target.columnKeys) {
+        let columnSteps = SummaryLayout.steps(current: model.columnKeys, target: target.columnKeys)
+        for step in columnSteps {
             let sheetStep = model.sheetStep(step, .columns)
             add(SheetChange(sheetStep, .columns, sheet: sheet))
             guard case .insert(let key, let column) = sheetStep else { continue }
@@ -116,6 +116,7 @@ struct SummarySheet {
         }
 
         // Column steps are done, so the Lab Total column is where it stays.
+        var insertedStudents: Set<UUID> = []
         for step in SummaryLayout.steps(current: model.rowIDs, target: target.students.map(\.id)) {
             let sheetStep = model.sheetStep(step, .rows)
             add(SheetChange(sheetStep, .rows, sheet: sheet))
@@ -129,6 +130,7 @@ struct SummarySheet {
             values[2] = CellContent(text: student.group)
             values[labTotalColumn] = .formula(model.labTotalFormula(row: row, labIDs: target.labIDs))
             add(.writeRow(values, row: row, sheet: sheet))
+            insertedStudents.insert(studentID)
 
             // A Student who comes back gets the Work cells of the Defenses still on the phone.
             for column in model.appColumns {
@@ -150,10 +152,14 @@ struct SummarySheet {
             update(student.fullName, row: row, column: 1)
             update(student.group, row: row, column: 2)
 
-            // Only the app's own formula is brought up to date; anything else is the teacher's.
+            // Only the app's own formula is brought up to date; anything else is the teacher's. Sheets rewrites a
+            // formula's references when columns are inserted, deleted or moved, so after any column step the text
+            // the model holds may no longer be the sheet's, even when it equals the target: every app formula is
+            // written again, except in the rows inserted above, which were written after the column steps.
             let formula = model.labTotalFormula(row: row, labIDs: target.labIDs)
+            let mayBeStale = !columnSteps.isEmpty && !insertedStudents.contains(student.id)
             if case .formula(let existing) = model.content(row: row, column: labTotalColumn),
-               SummaryLayout.isAppLabTotalFormula(existing), existing != formula {
+               SummaryLayout.isAppLabTotalFormula(existing), mayBeStale || existing != formula {
                 write(.formula(formula), row: row, column: labTotalColumn)
             }
         }
@@ -163,8 +169,27 @@ struct SummarySheet {
         return changes
     }
 
+    /// The change that writes a Student's Work cell from `state`'s Defenses: value, the note of every Defense and a
+    /// white background; with no Defense left, `.empty`, `.clear` and the background left as it is. Updates the
+    /// model. [] when the Student's row or the Work's column is not in the Summary. Call only after
+    /// `layOutChanges()` in the same push, since it needs the model.
+    mutating func cellChanges(studentID: UUID, workID: UUID, in state: SubjectState) -> [SheetChange] {
+        guard var model,
+              let row = model.appRows.first(where: { model.rowID($0) == studentID }),
+              let column = model.appColumns.first(where: { model.columnKey($0) == .work(workID) }) else { return [] }
+        let sheet = connection.title(of: .summary)
+        let change: SheetChange = if let cell = workCell(studentID: studentID, workID: workID, in: state) {
+            .writeCell(cell.value, note: .set(cell.note), whiteBackground: true, row: row, column: column, sheet: sheet)
+        } else {
+            .writeCell(.empty, note: .clear, whiteBackground: false, row: row, column: column, sheet: sheet)
+        }
+        model.apply(change)
+        self.model = model
+        return [change]
+    }
+
     /// A Student's Work cell from the Defenses on the phone: latest value and the note of every Defense; nil with none.
-    static func workCell(studentID: UUID, workID: UUID, in state: SubjectState, timeZone: TimeZone) -> (value: CellContent, note: String)? {
+    private func workCell(studentID: UUID, workID: UUID, in state: SubjectState) -> (value: CellContent, note: String)? {
         let defenses = state.defenses.filter { $0.studentID == studentID && $0.workID == workID }
         let attempts = DefenseRules.attemptNumbers(of: defenses)
         guard let note = DefenseRules.summaryNote(defenses, attempts: attempts, timeZone: timeZone) else { return nil }
