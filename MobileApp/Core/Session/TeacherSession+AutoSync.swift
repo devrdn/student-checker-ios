@@ -71,10 +71,18 @@ extension TeacherSession {
         (error as? GatewayError)?.isRetryable == true
     }
 
+    /// What `lastSyncError` shows after syncing every Subject: a failure the teacher must fix before one that may go
+    /// away by itself, or nil when every Subject synced.
+    static func shownFailure(of failures: [any Error]) -> (any Error)? {
+        failures.first { !isRetryable($0) } ?? failures.first
+    }
+
     /// Replaces the bookkeeping of any loop before it; a loop started from none starts from the first delay.
+    /// A loop that starts with a wait counts as waiting at once, before its task runs, so a request or a move to the
+    /// background in the meantime cancels the wait.
     private func startSyncLoop(waitingFirst: Bool) {
         let delay = syncLoop.task == nil ? Self.firstRetryDelay : syncLoop.delay
-        syncLoop = SyncLoop(isInForeground: syncLoop.isInForeground)
+        syncLoop = SyncLoop(isWaiting: waitingFirst, isInForeground: syncLoop.isInForeground)
         syncLoop.delay = delay
         syncLoop.task = Task {
             await runSyncLoop(waitingFirst: waitingFirst)
@@ -91,6 +99,8 @@ extension TeacherSession {
         var waits = waitingFirst
         while true {
             if waits {
+                // Cancelled before its first wait began: the bookkeeping now belongs to whoever cancelled it.
+                guard !Task.isCancelled else { return }
                 let delay = syncLoop.delay
                 syncLoop.delay = min(delay * 2, Self.longestRetryDelay)
                 syncLoop.isWaiting = true
@@ -104,8 +114,7 @@ extension TeacherSession {
             }
             syncLoop.syncsAgain = false
             let failures = await syncEverySubject()
-            // A failure the teacher must fix is shown before one that may go away by itself.
-            lastSyncError = failures.first { !Self.isRetryable($0) } ?? failures.first
+            lastSyncError = Self.shownFailure(of: failures)
             if failures.isEmpty {
                 syncLoop.delay = Self.firstRetryDelay
                 waits = false

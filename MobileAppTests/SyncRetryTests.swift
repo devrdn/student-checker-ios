@@ -245,6 +245,61 @@ import Testing
         #expect(!s.pending)
     }
 
+    @Test func syncNowThatSucceedsClearsTheLoopsError() async throws {
+        let s = try await setUp()
+        s.sheets.isOffline = true
+        s.session.requestSync()
+        await s.settle()
+        #expect(s.lastGatewayError == .offline)
+
+        s.sheets.isOffline = false
+        try await s.session.syncNow()
+
+        #expect(s.session.lastSyncError == nil)
+    }
+
+    @Test func syncNowThatFailsShowsThePermanentFailureFirst() async throws {
+        let world = try TestWorld()
+        let a = try await world.connectedSubject("Web development", students: [["", "Shevchenko Taras", "21-1"]], works: [["", "Lab 1", "Lab"]])
+        let b = try await world.connectedSubject("Databases", students: [["", "Antonenko Ivan", "21-2"]], works: [["", "Lab 1", "Lab"]])
+        world.sheets.requestErrors[a.spreadsheet] = .temporarilyUnavailable
+        world.sheets.requestErrors[b.spreadsheet] = .permissionDenied
+
+        await #expect(throws: GatewayError.temporarilyUnavailable) { try await world.session.syncNow() }
+
+        #expect(world.session.lastSyncError as? GatewayError == .permissionDenied)
+    }
+
+    @Test func backgroundRightAfterAFailedSaveStopsTheRetryBeforeItWaits() async throws {
+        let s = try await setUp()
+        s.sheets.isOffline = true
+        try await s.record()
+        // In the same turn of the main actor as the failed push: the retry loop exists but has not started yet.
+        s.session.appWentToBackground()
+        await s.settle()
+
+        #expect(s.sleeper.requested.isEmpty)
+        #expect(!s.sleeper.isWaiting)
+        #expect(!s.session.isSyncLoopRunning)
+        #expect(s.pending)
+    }
+
+    @Test func requestRightAfterAFailedSaveSyncsWithoutWaiting() async throws {
+        let s = try await setUp()
+        s.sheets.isOffline = true
+        try await s.record()
+        // In the same turn of the main actor as the failed push: the request replaces the retry's first wait.
+        s.sheets.isOffline = false
+        s.session.requestSync()
+        await s.settle()
+
+        #expect(s.sleeper.requested.isEmpty)
+        #expect(s.journalRows.count == 1)
+        #expect(!s.pending)
+        #expect(s.session.lastSyncError == nil)
+        #expect(!s.session.isSyncLoopRunning)
+    }
+
     @Test func rateLimitIsRetried() async throws {
         let s = try await setUp()
         s.sheets.failNextRequest(with: .rateLimited)

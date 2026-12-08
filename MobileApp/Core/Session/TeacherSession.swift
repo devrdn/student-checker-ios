@@ -23,8 +23,8 @@ final class TeacherSession {
     let syncGate = SyncGate()
     /// Each Subject's Students as last sorted by surname, so search does not sort them again on every keystroke.
     @ObservationIgnored private var studentsBySurname: [UUID: (unsorted: [Student], sorted: [Student])] = [:]
-    /// The failure that stopped the last sync, or nil after a sync that succeeded. Set only by the sync loop and by
-    /// the push after a change (TeacherSession+AutoSync.swift, Push.swift).
+    /// The failure that stopped the last sync, or nil after a sync that succeeded. Set only by the sync loop, by
+    /// `syncNow()` and by the push after a change (TeacherSession+AutoSync.swift, Push.swift).
     var lastSyncError: (any Error)?
     /// Waits between sync retries; throws when its task is cancelled.
     let sleep: (Duration) async throws -> Void
@@ -102,8 +102,11 @@ final class TeacherSession {
     }
 
     /// Syncs every connected Subject. Goes on with the other Subjects when one fails, then rethrows the first failure.
+    /// Updates `lastSyncError` as the sync loop does.
     func syncNow() async throws {
-        if let firstFailure = await syncEverySubject().first { throw firstFailure }
+        let failures = await syncEverySubject()
+        lastSyncError = Self.shownFailure(of: failures)
+        if let firstFailure = failures.first { throw firstFailure }
     }
 
     /// Syncs every connected Subject, going on with the other Subjects when one fails. Every failure, in Subject order.
