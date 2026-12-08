@@ -19,7 +19,7 @@ import Testing
 
     /// The gateway with `signIn` handing out its access tokens and hearing about a token Google refused.
     private func makeGateway(signIn: RecordingSignIn) -> any SubjectSpreadsheetGateway {
-        GoogleSheetsGateway(transport: transport, accessToken: { signIn.token(forceRefresh: $0) },
+        GoogleSheetsGateway(transport: transport, accessToken: { try signIn.token(forceRefresh: $0) },
                             tokenRejected: { signIn.tokenWasRejected() })
     }
 
@@ -266,6 +266,18 @@ import Testing
         try #require(requests.count == 2)
         #expect(requests.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer t1", "Bearer t2"])
         #expect(requests[1].url == requests[0].url)
+        #expect(signIn.forceRefreshes == [false, true])
+        #expect(signIn.rejections == 0)
+    }
+
+    @Test func failedRefreshAfterUnauthorizedPassesItsErrorOn() async throws {
+        let signIn = RecordingSignIn(["t1"], failingForcedRefreshWith: .offline)
+        transport.enqueue(status: 401, json: Self.errorJSON(401, "UNAUTHENTICATED", "Request had invalid authentication credentials."))
+
+        await #expect(throws: GatewayError.offline) {
+            try await makeGateway(signIn: signIn).info(of: spreadsheet)
+        }
+        #expect(transport.requests.count == 1)
         #expect(signIn.forceRefreshes == [false, true])
         #expect(signIn.rejections == 0)
     }
@@ -827,8 +839,9 @@ private final class TokenSource: Sendable {
     }
 }
 
-/// A sign-in as the gateway sees it: hands out the given access tokens one per call, and records whether each call
-/// asked for a refresh and how often the gateway reported a token Google refused.
+/// A sign-in as the gateway sees it: hands out the given access tokens one per call, or fails a forced refresh with
+/// `forcedRefreshError`, and records whether each call asked for a refresh and how often the gateway reported a token
+/// Google refused.
 private final class RecordingSignIn: Sendable {
     private struct State {
         var tokens: [String]
@@ -837,18 +850,21 @@ private final class RecordingSignIn: Sendable {
     }
 
     private let state: Mutex<State>
+    private let forcedRefreshError: GatewayError?
 
-    init(_ tokens: [String]) {
+    init(_ tokens: [String], failingForcedRefreshWith forcedRefreshError: GatewayError? = nil) {
         state = Mutex(State(tokens: tokens))
+        self.forcedRefreshError = forcedRefreshError
     }
 
     /// For each token handed out, whether it was asked for with `forceRefresh`.
     var forceRefreshes: [Bool] { state.withLock { $0.forceRefreshes } }
     var rejections: Int { state.withLock { $0.rejections } }
 
-    func token(forceRefresh: Bool) -> String {
-        state.withLock { state in
+    func token(forceRefresh: Bool) throws -> String {
+        try state.withLock { state in
             state.forceRefreshes.append(forceRefresh)
+            if forceRefresh, let forcedRefreshError { throw forcedRefreshError }
             return state.tokens.removeFirst()
         }
     }
