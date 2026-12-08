@@ -28,3 +28,11 @@ enum SheetKind: String, CaseIterable, Codable, Sendable {
         self == .journal ? [0, 2] : [0]
     }
 }
+
+extension SheetKind {
+    /// The sheet as created; `prefix` is the Subject's name when it shares its spreadsheet ("<prefix> - <Sheet>").
+    func newSheet(prefix: String?) -> NewSheet {
+        let title = SpreadsheetConnection(spreadsheetID: SpreadsheetID(rawValue: ""), sheetPrefix: prefix).title(of: self)
+        return NewSheet(title: title, rows: headerRows, hiddenRows: hiddenRows, hiddenColumns: hiddenColumns)
+    }
+}

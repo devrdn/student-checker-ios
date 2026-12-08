@@ -169,9 +169,9 @@ struct DeviceFootprintTests {
 
         try await s.session.syncNow()
 
-        // Push: Summary and Journal ID column; pull: three lists and Summary.
+        // Push: Summary and the ID columns; pull: the three lists in one read, and Summary.
         #expect(s.sheets.writeBatchCount - batches <= 3)
-        #expect(s.sheets.readCount - reads <= 6)
+        #expect(s.sheets.readCount - reads <= 4)
         #expect(s.journal.dropFirst().count == 31)
         #expect(s.sheets.cell(s.world.sheet(.summary), "D4", in: s.spreadsheet).content == .number(10))
         #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
@@ -189,7 +189,7 @@ struct DeviceFootprintTests {
         try await world.session.syncNow()
 
         #expect(world.sheets.writeBatchCount - batches <= 2)
-        #expect(world.sheets.readCount - reads <= 4)
+        #expect(world.sheets.readCount - reads <= 2)
         let summary = world.sheets.rows(world.sheet(.summary), in: spreadsheet)
         #expect(summary.count == 502)
         #expect(summary[1] == ["", "Full Name", "Group"] + (1...29).map { "Lab \($0)" } + ["Lab Total", "Coursework"])

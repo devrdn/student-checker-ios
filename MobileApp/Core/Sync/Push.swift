@@ -72,9 +72,14 @@ extension TeacherSession {
             summary = sheet
         }
         var plans: [SheetKind: IDColumnPlan] = [:]
-        for kind in SheetKind.allCases where kind != .summary && candidates.contains(where: { $0.sheet == kind }) {
-            let sheet = IDKeyedSheet(kind, in: connection)
-            plans[kind] = IDColumnPlan(sheet, idColumn: try await gateway.readColumn(0, sheet: sheet.title, in: connection.spreadsheetID))
+        let sheets = SheetKind.allCases
+            .filter { kind in kind != .summary && candidates.contains { $0.sheet == kind } }
+            .map { IDKeyedSheet($0, in: connection) }
+        if !sheets.isEmpty {
+            let columns = try await gateway.readColumn(0, sheets: sheets.map(\.title), in: connection.spreadsheetID)
+            for (sheet, idColumn) in zip(sheets, columns) {
+                plans[sheet.kind] = IDColumnPlan(sheet, idColumn: idColumn)
+            }
         }
         // Taken after the reads, so the rows and cells hold what is on the phone now.
         let state = try subjectState(subjectID)

@@ -70,7 +70,32 @@ struct InMemorySpreadsheetTests {
     @Test func readColumnReadsOneColumn() async throws {
         let (sheets, id) = spreadsheet()
         sheets.addTeacherSheet("C", rows: [["ID", "x"], ["", "y"], [" a ", "z"], ["", "w"]], in: id)
-        #expect(try await sheets.readColumn(0, sheet: "C", in: id) == ["ID", "", " a "])
+        #expect(try await sheets.readColumn(0, sheets: ["C"], in: id) == [["ID", "", " a "]])
         #expect(sheets.reads == ["C"])
+    }
+
+    @Test func batchedReadIsOneRequestAndFailsOnTheFirstMissingSheet() async throws {
+        let (sheets, id) = spreadsheet()
+        sheets.addTeacherSheet("C", rows: [["x"]], in: id)
+        #expect(try await sheets.readRows(sheets: ["S", "C"], in: id) == [[["a"], ["b"]], [["x"]]])
+        #expect(try await sheets.readColumn(0, sheets: ["C", "S"], in: id) == [["x"], ["a", "b"]])
+        #expect(sheets.reads == ["S, C", "C, S"])
+        await #expect(throws: GatewayError.sheetNotFound("Nope")) {
+            try await sheets.readRows(sheets: ["S", "Nope", "Gone"], in: id)
+        }
+    }
+
+    @Test func createAndAddSheetsAreOneWriteBatchEach() async throws {
+        let sheets = InMemorySubjectSpreadsheet()
+        let id = try await sheets.createSpreadsheet(title: "T", sheets: [
+            NewSheet(title: "A", rows: [["h"]], hiddenRows: [], hiddenColumns: [0]),
+            NewSheet(title: "B", rows: [], hiddenRows: [], hiddenColumns: []),
+        ])
+        try await sheets.addSheets([], in: id)
+        try await sheets.addSheets([NewSheet(title: "C", rows: [["c"]], hiddenRows: [], hiddenColumns: [])], in: id)
+        #expect(sheets.writeBatchCount == 2)
+        #expect(try await sheets.info(of: id) == SpreadsheetInfo(title: "T", sheetTitles: ["A", "B", "C"]))
+        #expect(sheets.isColumnHidden(0, sheet: "A", in: id))
+        #expect(sheets.reads == [""])
     }
 }

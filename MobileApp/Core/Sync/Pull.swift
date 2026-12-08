@@ -31,9 +31,10 @@ extension TeacherSession {
         let studentsSheet = IDKeyedSheet(.students, in: connection)
         let worksSheet = IDKeyedSheet(.works, in: connection)
         let questionsSheet = IDKeyedSheet(.questions, in: connection)
-        let studentRows = studentsSheet.dataRows(try await gateway.readRows(sheet: studentsSheet.title, in: spreadsheet))
-        let workRows = worksSheet.dataRows(try await gateway.readRows(sheet: worksSheet.title, in: spreadsheet))
-        let questionRows = questionsSheet.dataRows(try await gateway.readRows(sheet: questionsSheet.title, in: spreadsheet))
+        let read = try await gateway.readRows(sheets: [studentsSheet.title, worksSheet.title, questionsSheet.title], in: spreadsheet)
+        let studentRows = studentsSheet.dataRows(read[0])
+        let workRows = worksSheet.dataRows(read[1])
+        let questionRows = questionsSheet.dataRows(read[2])
 
         var studentClaims = IDClaims(sheet: studentsSheet)
         var workClaims = IDClaims(sheet: worksSheet)
@@ -50,6 +51,20 @@ extension TeacherSession {
 
         // The working copy may have changed during the awaits above: only replace the lists, and not at all if
         // a list was changed on the phone meanwhile (the change would be lost; the next sync pushes it, then pulls).
+        guard var state = try? subjectState(subjectID), state.outbox.isEmpty else { return }
+        state.students = students
+        state.works = works
+        state.questions = questions
+
+        // The Summary's layout for the new lists goes in one request of its own, before the lists are replaced, so
+        // that a failure leaves them as they were and the next pull does the whole job again.
+        let proposed = state
+        var summary = SummarySheet(gateway: gateway, connection: connection, timeZone: timeZone) { proposed }
+        let layout = try await summary.layOutChanges()
+        if !layout.isEmpty {
+            try await gateway.batchUpdate(layout, in: spreadsheet)
+        }
+
         guard (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
         commit {
             let index = $0.indexOfSubject(subjectID)
@@ -60,13 +75,6 @@ extension TeacherSession {
             if let pair = $0.pair, pair.subjectID == subjectID, !works.contains(where: { $0.id == pair.workID }) {
                 $0.pair = nil
             }
-        }
-
-        // The Summary's layout goes in one request of its own.
-        var summary = summarySheet(subjectID: subjectID, connection: connection)
-        let layout = try await summary.layOutChanges()
-        if !layout.isEmpty {
-            try await gateway.batchUpdate(layout, in: spreadsheet)
         }
     }
 }

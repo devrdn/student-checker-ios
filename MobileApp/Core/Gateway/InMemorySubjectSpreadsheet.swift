@@ -169,7 +169,7 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     var failNextBatchBeforeApplying = false
     /// The next mutating request applies, then throws `.offline` and resets (a lost response).
     var failNextBatchAfterApplying = false
-    /// The sheet title each reading request read, in order (`""` for `sheetTitles`).
+    /// One entry per reading request, in order: the titles of the sheets it read joined with ", " (`""` for `info`).
     private(set) var reads: [String] = []
     /// For each mutating request that applied, the titles of the sheets it changed.
     private(set) var writeBatches: [Set<String>] = []
@@ -181,9 +181,14 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
 
     // MARK: Gateway
 
-    func createSpreadsheet(title: String) async throws -> SpreadsheetID {
+    func createSpreadsheet(title: String, sheets: [NewSheet]) async throws -> SpreadsheetID {
         var id: SpreadsheetID?
-        try await write { id = makeSpreadsheet(title: title); return [] }
+        try await write {
+            let created = makeSpreadsheet(title: title)
+            id = created
+            try addSheetsNow(sheets, in: created)
+            return []
+        }
         return id!
     }
 
@@ -191,31 +196,33 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         URL(string: "https://docs.google.com/spreadsheets/d/\(spreadsheet.rawValue)")!
     }
 
-    func sheetTitles(in spreadsheet: SpreadsheetID) async throws -> [String] {
+    func info(of spreadsheet: SpreadsheetID) async throws -> SpreadsheetInfo {
         try await connect()
-        return try finishRead("", sheetTitles(ofExisting: spreadsheet))
+        let index = try spreadsheetIndex(spreadsheet)
+        return finishRead([], SpreadsheetInfo(title: spreadsheets[index].title, sheetTitles: spreadsheets[index].sheets.map(\.title)))
     }
 
-    func addSheet(title: String, rows: [[String]], hiddenRows: Set<Int>, hiddenColumns: Set<Int>, in spreadsheet: SpreadsheetID) async throws {
+    func addSheets(_ sheets: [NewSheet], in spreadsheet: SpreadsheetID) async throws {
+        guard !sheets.isEmpty else { return }
         try await write {
-            try addSheetNow(title: title, rows: rows, hiddenRows: hiddenRows, hiddenColumns: hiddenColumns, in: spreadsheet)
-            return [title]
+            try addSheetsNow(sheets, in: spreadsheet)
+            return Set(sheets.map(\.title))
         }
     }
 
-    func readRows(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[String]] {
+    func readRows(sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[[String]]] {
         try await connect()
-        return try finishRead(sheet, withSheet(sheet, in: spreadsheet) { $0.displayedRows })
+        return try finishRead(sheets, sheets.map { title in try withSheet(title, in: spreadsheet) { $0.displayedRows } })
     }
 
     func readContents(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[CellContent]] {
         try await connect()
-        return try finishRead(sheet, withSheet(sheet, in: spreadsheet) { $0.contentRows })
+        return try finishRead([sheet], withSheet(sheet, in: spreadsheet) { $0.contentRows })
     }
 
-    func readColumn(_ column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws -> [String] {
+    func readColumn(_ column: Int, sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[String]] {
         try await connect()
-        return try finishRead(sheet, withSheet(sheet, in: spreadsheet) { $0.displayedColumn(column) })
+        return try finishRead(sheets, sheets.map { title in try withSheet(title, in: spreadsheet) { $0.displayedColumn(column) } })
     }
 
     func batchUpdate(_ changes: [SheetChange], in spreadsheet: SpreadsheetID) async throws {
@@ -249,11 +256,11 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     var spreadsheetTitles: [String] { spreadsheets.map(\.title) }
 
     func addTeacherSheet(_ title: String, rows: [[String]], in spreadsheet: SpreadsheetID) {
-        try! addSheetNow(title: title, rows: rows, hiddenRows: [], hiddenColumns: [], in: spreadsheet)
+        try! addSheetsNow([NewSheet(title: title, rows: rows, hiddenRows: [], hiddenColumns: [])], in: spreadsheet)
     }
 
     func sheetTitles(of spreadsheet: SpreadsheetID) -> [String] {
-        try! sheetTitles(ofExisting: spreadsheet)
+        try! spreadsheets[spreadsheetIndex(spreadsheet)].sheets.map(\.title)
     }
 
     /// Same text as `readRows`, regardless of `isOffline`.
@@ -325,8 +332,8 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         if isOffline { throw GatewayError.offline }
     }
 
-    private func finishRead<T>(_ sheet: String, _ result: T) -> T {
-        reads.append(sheet)
+    private func finishRead<T>(_ sheets: [String], _ result: T) -> T {
+        reads.append(sheets.joined(separator: ", "))
         return result
     }
 
@@ -350,18 +357,19 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         return index
     }
 
-    private func sheetTitles(ofExisting id: SpreadsheetID) throws -> [String] {
-        try spreadsheets[spreadsheetIndex(id)].sheets.map(\.title)
-    }
-
-    private func addSheetNow(title: String, rows: [[String]], hiddenRows: Set<Int>, hiddenColumns: Set<Int>, in id: SpreadsheetID) throws {
+    /// All or none: a title that exists already (or repeats within `sheets`) is a caller bug.
+    private func addSheetsNow(_ sheets: [NewSheet], in id: SpreadsheetID) throws {
         let index = try spreadsheetIndex(id)
-        precondition(!spreadsheets[index].sheets.contains { $0.title == title }, "Sheet '\(title)' already exists")
-        var sheet = FakeSheet(title: title, hiddenRows: hiddenRows, hiddenColumns: hiddenColumns)
-        for (row, values) in rows.enumerated() {
-            sheet.setRow(values.map(Self.content), at: row)
+        var copy = spreadsheets[index]
+        for new in sheets {
+            precondition(!copy.sheets.contains { $0.title == new.title }, "Sheet '\(new.title)' already exists")
+            var sheet = FakeSheet(title: new.title, hiddenRows: new.hiddenRows, hiddenColumns: new.hiddenColumns)
+            for (row, values) in new.rows.enumerated() {
+                sheet.setRow(values.map(Self.content), at: row)
+            }
+            copy.sheets.append(sheet)
         }
-        spreadsheets[index].sheets.append(sheet)
+        spreadsheets[index] = copy
     }
 
     private func withSheet<T>(_ title: String, in id: SpreadsheetID, _ read: (FakeSheet) throws -> T) throws -> T {

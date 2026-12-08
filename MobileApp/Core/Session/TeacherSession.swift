@@ -50,17 +50,23 @@ final class TeacherSession {
     /// Creates a spreadsheet titled with the Subject's name, with the Subject's sheets unprefixed.
     func connectToNewSpreadsheet(subjectID: UUID) async throws {
         let subject = try disconnectedSubject(subjectID)
-        let spreadsheetID = try await gateway.createSpreadsheet(title: subject.name)
+        let spreadsheetID = try await gateway.createSpreadsheet(title: subject.name, sheets: SheetKind.allCases.map { $0.newSheet(prefix: nil) })
         try await connect(subject, to: SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: nil))
     }
 
-    /// Adds the Subject's sheets, prefixed with its name, to a spreadsheet the teacher already has. A spreadsheet
-    /// that already holds the five unprefixed sheets (one the app created for a Subject) is used as it is.
+    /// Adds the Subject's sheets, prefixed with its name, to a spreadsheet the teacher already has. The five
+    /// unprefixed sheets are used as they are only when they are this Subject's: the spreadsheet is titled with the
+    /// Subject's name (the app created it for a Subject of that name) and no other Subject on the phone uses them.
     func connectToExistingSpreadsheet(subjectID: UUID, spreadsheetID: SpreadsheetID) async throws {
         let subject = try disconnectedSubject(subjectID)
-        let titles = Set(try await gateway.sheetTitles(in: spreadsheetID))
-        let isAppCreated = SheetKind.allCases.allSatisfy { titles.contains($0.rawValue) }
-        try await connect(subject, to: SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: isAppCreated ? nil : subject.name))
+        let info = try await gateway.info(of: spreadsheetID)
+        let titles = Set(info.sheetTitles)
+        let hasUnprefixedSheets = SheetKind.allCases.allSatisfy { titles.contains($0.rawValue) }
+        let isTitledForSubject = info.title.caseInsensitiveCompare(subject.name) == .orderedSame
+        let unprefixed = SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: nil)
+        let isTakenByAnotherSubject = copy.subjects.contains { $0.subject.id != subject.id && $0.subject.connection == unprefixed }
+        let usesUnprefixed = hasUnprefixedSheets && isTitledForSubject && !isTakenByAnotherSubject
+        try await connect(subject, to: usesUnprefixed ? unprefixed : SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: subject.name))
     }
 
     /// Keeps the spreadsheet and its sheets; only the phone forgets the connection.
@@ -122,13 +128,9 @@ final class TeacherSession {
     }
 
     private func ensureSheets(of connection: SpreadsheetConnection) async throws {
-        var existing = Set(try await gateway.sheetTitles(in: connection.spreadsheetID))
-        for kind in SheetKind.allCases {
-            let title = connection.title(of: kind)
-            guard !existing.contains(title) else { continue }
-            try await gateway.addSheet(title: title, rows: kind.headerRows, hiddenRows: kind.hiddenRows, hiddenColumns: kind.hiddenColumns, in: connection.spreadsheetID)
-            existing.insert(title)
-        }
+        let existing = Set(try await gateway.info(of: connection.spreadsheetID).sheetTitles)
+        let missing = SheetKind.allCases.map { $0.newSheet(prefix: connection.sheetPrefix) }.filter { !existing.contains($0.title) }
+        try await gateway.addSheets(missing, in: connection.spreadsheetID)
     }
 
     /// The Subject's Students by surname; sorted again only when they changed.

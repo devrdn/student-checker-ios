@@ -61,18 +61,34 @@ enum SheetChange: Equatable, Sendable {
     }
 }
 
+/// A sheet to create: its title, its rows of text, and which rows and columns are hidden.
+nonisolated struct NewSheet: Equatable, Sendable {
+    var title: String
+    var rows: [[String]]
+    var hiddenRows: Set<Int>
+    var hiddenColumns: Set<Int>
+}
+
+nonisolated struct SpreadsheetInfo: Equatable, Sendable {
+    var title: String
+    var sheetTitles: [String]
+}
+
 /// The teacher's Google spreadsheet as the app sees it. All rows and columns are 0-based.
 protocol SubjectSpreadsheetGateway: AnyObject {
-    func createSpreadsheet(title: String) async throws -> SpreadsheetID
+    /// One request: the spreadsheet with exactly `sheets`, each with a grid of exactly its rows and widest row.
+    func createSpreadsheet(title: String, sheets: [NewSheet]) async throws -> SpreadsheetID
     func url(of spreadsheet: SpreadsheetID) -> URL
-    func sheetTitles(in spreadsheet: SpreadsheetID) async throws -> [String]
-    func addSheet(title: String, rows: [[String]], hiddenRows: Set<Int>, hiddenColumns: Set<Int>, in spreadsheet: SpreadsheetID) async throws
-    /// Displayed text of every row; trailing empty cells and trailing empty rows trimmed. Formula cells read as "".
-    func readRows(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[String]]
-    /// Like `readRows`, in one request, but every cell's content: a formula reads as the formula, not its result.
+    func info(of spreadsheet: SpreadsheetID) async throws -> SpreadsheetInfo
+    /// One request, all or none; grids sized as in `createSpreadsheet`. An empty list makes no request.
+    func addSheets(_ sheets: [NewSheet], in spreadsheet: SpreadsheetID) async throws
+    /// One request. Displayed text per sheet, in the order of `sheets`; trailing empty cells and rows trimmed.
+    /// A formula shows its result (the fake, which does not evaluate, shows "").
+    func readRows(sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[[String]]]
+    /// One request; every cell's content, a formula as its formula.
     func readContents(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[CellContent]]
-    /// Displayed text of one column from row 0, trailing empty cells trimmed; one request.
-    func readColumn(_ column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws -> [String]
+    /// One request. Displayed text of `column` from row 0 per sheet, in the order of `sheets`; trailing empty cells trimmed.
+    func readColumn(_ column: Int, sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[String]]
     /// Applies `changes` in order as one request, all or none. An empty list makes no request.
     func batchUpdate(_ changes: [SheetChange], in spreadsheet: SpreadsheetID) async throws
 }

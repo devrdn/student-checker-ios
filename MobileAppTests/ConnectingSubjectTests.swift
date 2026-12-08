@@ -66,6 +66,45 @@ struct ConnectingSubjectTests {
         #expect(world.sheets.rows("Notes", in: id) == [["a", "b"], ["c"]])
     }
 
+    @Test func secondSubjectConnectingToAnotherSubjectsSpreadsheetGetsPrefixedSheets() async throws {
+        let world = try TestWorld()
+        let (_, id) = try await world.connectedSubject("Algorithms", students: [["", "Shevchenko Taras", "21-1"]])
+        let databases = try world.session.createSubject(name: "Databases")
+
+        try await world.session.connectToExistingSpreadsheet(subjectID: databases.id, spreadsheetID: id)
+
+        #expect(world.sheets.sheetTitles(of: id) == allSheets + allSheets.map { "Databases - \($0)" })
+        #expect(world.session.subjects[1].connection?.sheetPrefix == "Databases")
+        #expect(world.sheets.rows("Students", in: id).dropFirst().map { $0[1] } == ["Shevchenko Taras"])
+        #expect(world.session.students(subjectID: databases.id).isEmpty)
+    }
+
+    @Test func connectingToAnAppSpreadsheetWhoseTitleIsTheSubjectsNameReusesItsSheets() async throws {
+        let world = try TestWorld()
+        let (first, id) = try await world.connectedSubject("Algorithms", students: [["", "Shevchenko Taras", "21-1"]])
+        try world.session.removeSubject(subjectID: first.id)
+        let again = try world.session.createSubject(name: "algorithms")
+
+        try await world.session.connectToExistingSpreadsheet(subjectID: again.id, spreadsheetID: id)
+
+        #expect(world.sheets.sheetTitles(of: id) == allSheets)
+        #expect(world.session.subjects[0].connection?.sheetPrefix == nil)
+        #expect(world.session.students(subjectID: again.id).map(\.fullName) == ["Shevchenko Taras"])
+    }
+
+    @Test func newSpreadsheetIsCreatedWithItsFiveSheetsInOneRequest() async throws {
+        let world = try TestWorld()
+        let subject = try world.session.createSubject(name: "Web development")
+
+        try await world.session.connectToNewSpreadsheet(subjectID: subject.id)
+
+        let id = try #require(world.session.subjects[0].connection?.spreadsheetID)
+        #expect(world.sheets.sheetTitles(of: id) == allSheets)
+        // Nothing is written after the creation: an empty Subject has no Summary layout to write.
+        #expect(world.sheets.writeBatches.first == [])
+        #expect(world.sheets.writeBatchCount == 1)
+    }
+
     @Test func reconnectDoesNotDuplicateSheets() async throws {
         let world = try TestWorld()
         let id = world.sheets.makeSpreadsheet(title: "Teaching")

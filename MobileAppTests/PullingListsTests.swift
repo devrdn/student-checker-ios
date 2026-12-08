@@ -55,6 +55,34 @@ struct PullingListsTests {
         #expect(world.session.students(subjectID: subject.id).map(\.fullName) == ["Antonenko Ivan", "Bondar Oksana"])
     }
 
+    @Test func pullReadsTheThreeListsInOneRequest() async throws {
+        let world = try TestWorld()
+        let (_, _) = try await world.connectedSubject()
+        let before = world.sheets.readCount
+
+        try await world.session.syncNow()
+
+        let reads = Array(world.sheets.reads.dropFirst(before))
+        #expect(reads.filter { $0 == "Students, Works, Questions" }.count == 1)
+        #expect(!reads.contains("Students"))
+    }
+
+    @Test func failedSummaryLayoutOnPullLeavesTheListsAsTheyWere() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject()
+        // A Work row that already has its ID, so the only request the pull writes is the Summary's layout.
+        let lab = UUID()
+        world.sheets.teacherAppendRow([lab.uuidString, "Lab 1", "Lab"], sheet: world.sheet(.works), in: spreadsheet)
+        world.sheets.failNextBatchBeforeApplying = true
+
+        await #expect(throws: GatewayError.offline) { try await world.session.syncNow() }
+
+        #expect(world.session.works(subjectID: subject.id).isEmpty)
+        try await world.session.syncNow()
+        #expect(world.session.works(subjectID: subject.id).map(\.id) == [lab])
+        #expect(world.sheets.rows(world.sheet(.summary), in: spreadsheet)[0].contains(lab.uuidString))
+    }
+
     @Test func groupsAndSubgroupsComeFromStudents() async throws {
         let world = try TestWorld()
         let (subject, _) = try await world.connectedSubject(students: [
