@@ -1,0 +1,3 @@
+GOOGLE_CLIENT_ID =
+GOOGLE_REVERSED_CLIENT_ID = none.invalid
+#include? "Google.local.xcconfig"

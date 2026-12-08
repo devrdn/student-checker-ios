@@ -1,0 +1,4 @@
+// Copy this file to Google.local.xcconfig (git-ignored) and fill in the values from your iOS OAuth client.
+// See docs/setup/google-cloud.md.
+GOOGLE_CLIENT_ID = XXXX.apps.googleusercontent.com
+GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.XXXX

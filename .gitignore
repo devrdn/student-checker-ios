@@ -20,3 +20,6 @@ DerivedData/
 
 # Claude / tooling scratch
 .superpowers/
+
+# Google OAuth client ID (see docs/setup/google-cloud.md)
+Config/Google.local.xcconfig
