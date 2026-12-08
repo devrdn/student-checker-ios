@@ -14,55 +14,46 @@ struct RootView: View {
 
     var body: some View {
         NavigationStack(path: $router.path) {
-            SubjectsPlaceholder(model: model)
-                .navigationDestination(for: Route.self) { route in
-                    RoutePlaceholder(route: route)
+            Group {
+                if let session = model.session {
+                    SubjectsView(model: model, session: session)
+                } else {
+                    ContentUnavailableView {
+                        Label("Your data can't be opened", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        if let startupError = model.startupError {
+                            Text(startupError)
+                        }
+                    }
                 }
+            }
+            .navigationDestination(for: Route.self) { route in
+                destination(for: route)
+            }
         }
         .environment(router)
     }
-}
 
-/// Stands in for the Subjects screen until Task 4.
-private struct SubjectsPlaceholder: View {
-    let model: AppModel
-    #if DEBUG
-    @State private var isShowingSheetCheck = false
-    #endif
-
-    var body: some View {
-        Group {
+    @ViewBuilder
+    private func destination(for route: Route) -> some View {
+        switch route {
+        case .subject(let id):
             if let session = model.session {
-                List(session.subjects) { subject in
-                    NavigationLink(subject.name, value: Route.subject(subject.id))
-                }
-            } else {
-                ContentUnavailableView {
-                    Label("Your data can't be opened", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(model.startupError ?? "")
-                }
+                SubjectView(model: model, session: session, subjectID: id)
             }
+        default:
+            RoutePlaceholder(route: route)
         }
-        .navigationTitle("Subjects")
-        #if DEBUG
-        .toolbar {
-            Button("Google Sheets Check") { isShowingSheetCheck = true }
-        }
-        .sheet(isPresented: $isShowingSheetCheck) {
-            SheetCheckView(model: model)
-        }
-        #endif
     }
 }
 
-/// Stands in for the screens Tasks 4–6 add.
+/// Stands in for the screens Tasks 5 and 6 add.
 private struct RoutePlaceholder: View {
     let route: Route
 
     var body: some View {
         switch route {
-        case .subject: Text("Subject").navigationTitle("Subject")
+        case .subject: EmptyView()
         case .pair: Text("Pair").navigationTitle("Pair")
         case .students: Text("Students").navigationTitle("Students")
         case .works: Text("Works").navigationTitle("Works")
