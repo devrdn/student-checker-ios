@@ -10,7 +10,7 @@ struct MobileAppApp: App {
     var body: some Scene {
         WindowGroup {
             if let model {
-                SheetCheckView(model: model)
+                RootView(model: model)
                     .onOpenURL { _ = model.account.handle($0) }
                     .onChange(of: scenePhase, initial: true) { _, phase in
                         switch phase {
