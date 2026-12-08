@@ -5,7 +5,7 @@ iOS app in SwiftUI.
 - Xcode 27.2, iOS SDK 27.2
 - Minimum iOS: 18.0, iPhone + iPad
 - Swift 6, default actor isolation `MainActor`
-- Bundle ID: `com.example.mobileapp` (placeholder — change before signing)
+- Bundle ID: `com.devrdn.studentchecker`; the Google OAuth client is set up for it in [docs/setup/google-cloud.md](docs/setup/google-cloud.md)
 
 ## Structure
 
