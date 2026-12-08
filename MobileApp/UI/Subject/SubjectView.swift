@@ -64,7 +64,10 @@ struct SubjectView: View {
         }
         .navigationTitle(subject.name)
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { try? await session.syncSubject(subjectID) }
+        .refreshable {
+            actionError = nil
+            try? await session.syncSubject(subjectID)
+        }
         .safeAreaInset(edge: .bottom) {
             Button {
                 // Opens PairSetupSheet(subjectID:) once Task 6 adds it.
@@ -86,7 +89,7 @@ struct SubjectView: View {
             }
         }
         .confirmationDialog("Disconnect from the spreadsheet?", isPresented: $isConfirmingDisconnect, titleVisibility: .visible) {
-            Button("Disconnect", role: .destructive) { try? session.disconnect(subjectID: subjectID) }
+            Button("Disconnect", role: .destructive) { disconnect() }
         } message: {
             Text("The spreadsheet stays as it is. This iPhone stops syncing with it.")
         }
@@ -136,7 +139,17 @@ struct SubjectView: View {
         }
     }
 
+    private func disconnect() {
+        actionError = nil
+        do {
+            try session.disconnect(subjectID: subjectID)
+        } catch {
+            actionError = error
+        }
+    }
+
     private func remove() {
+        actionError = nil
         let pending = session.pendingChangeCount(subjectID: subjectID)
         do {
             try session.removeSubject(subjectID: subjectID, discardingPendingChanges: pending > 0)
@@ -156,6 +169,7 @@ struct SubjectView: View {
             Task {
                 do {
                     try await model.account.signIn()
+                    actionError = nil
                     session.requestSync()
                 } catch {
                     actionError = error
