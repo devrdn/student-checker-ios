@@ -22,6 +22,39 @@ struct PullingListsTests {
         }
     }
 
+    @Test func handAddedRowsGetTheirIDsInOneBatch() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject()
+        world.sheets.teacherAppendRow(["", "Shevchenko Taras", "21-1"], sheet: world.sheet(.students), in: spreadsheet)
+        world.sheets.teacherAppendRow(["", "Antonenko Ivan", "21-2"], sheet: world.sheet(.students), in: spreadsheet)
+        world.sheets.teacherAppendRow(["", "Lab 1", "Lab"], sheet: world.sheet(.works), in: spreadsheet)
+        world.sheets.teacherAppendRow(["", "lab 1", "What is a closure?"], sheet: world.sheet(.questions), in: spreadsheet)
+        let before = world.sheets.writeBatchCount
+
+        try await world.session.syncNow()
+
+        let lists: Set<String> = ["Students", "Works", "Questions"]
+        #expect(world.sheets.writeBatches.dropFirst(before).filter { !$0.isDisjoint(with: lists) } == [lists])
+        let lab1 = try #require(world.session.works(subjectID: subject.id).first)
+        #expect(world.sheets.rows(world.sheet(.questions), in: spreadsheet)[1][1] == lab1.id.uuidString)
+    }
+
+    @Test func failedIDBatchKeepsLists() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject(students: [["", "Antonenko Ivan", "21-1"]])
+        world.sheets.teacherAppendRow(["", "Bondar Oksana", "21-1"], sheet: world.sheet(.students), in: spreadsheet)
+        world.sheets.teacherAppendRow(["", "Lab 1", "Lab"], sheet: world.sheet(.works), in: spreadsheet)
+        world.sheets.failNextBatchBeforeApplying = true
+
+        await #expect(throws: GatewayError.offline) { try await world.session.syncNow() }
+
+        #expect(world.session.students(subjectID: subject.id).map(\.fullName) == ["Antonenko Ivan"])
+        #expect(world.session.works(subjectID: subject.id).isEmpty)
+        #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet)[2][0] == "")
+        try await world.session.syncNow()
+        #expect(world.session.students(subjectID: subject.id).map(\.fullName) == ["Antonenko Ivan", "Bondar Oksana"])
+    }
+
     @Test func groupsAndSubgroupsComeFromStudents() async throws {
         let world = try TestWorld()
         let (subject, _) = try await world.connectedSubject(students: [
