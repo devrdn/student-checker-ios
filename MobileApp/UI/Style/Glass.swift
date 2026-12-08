@@ -59,3 +59,23 @@ struct FloatingControls<Content: View>: View {
         }
     }
 }
+
+/// The toolbar button that confirms a sheet, such as Save in the Defense editor. On glass it takes the confirm role,
+/// which the toolbar draws as its one prominent (tinted) control; below iOS 26 it is a plain toolbar button.
+struct ConfirmButton<Label: View>: View {
+    private let action: () -> Void
+    private let label: Label
+
+    init(action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+        self.action = action
+        self.label = label()
+    }
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Button(role: .confirm, action: action) { label }
+        } else {
+            Button(action: action) { label }
+        }
+    }
+}
