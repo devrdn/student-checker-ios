@@ -34,11 +34,25 @@ enum Dimension: Equatable, Sendable {
     case columns
 }
 
-enum GatewayError: Error, Equatable {
+nonisolated enum GatewayError: Error, Equatable, Sendable {
     case offline
     case spreadsheetNotFound
     case sheetNotFound(String)
     case indexOutOfRange
+    case notSignedIn
+    case permissionDenied
+    case rateLimited
+    case temporarilyUnavailable
+    /// Google refused the request as malformed; the message is Google's.
+    case rejected(String)
+
+    /// Worth trying again later without the teacher doing anything.
+    var isRetryable: Bool {
+        switch self {
+        case .offline, .rateLimited, .temporarilyUnavailable: true
+        case .spreadsheetNotFound, .sheetNotFound, .indexOutOfRange, .notSignedIn, .permissionDenied, .rejected: false
+        }
+    }
 }
 
 /// One change in a batch; rows and columns are 0-based and refer to the sheet as the earlier changes left it.

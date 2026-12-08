@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import MobileApp
 
@@ -10,6 +11,7 @@ final class TestWorld {
     var now: Date { didSet { clock.now = now } }
     private(set) var session: TeacherSession
     private let clock: Clock
+    private let sleep: (Duration) async throws -> Void
 
     /// Mutable "today" that the session's closure reads, so it can be captured before `self` is initialised.
     private final class Clock {
@@ -17,13 +19,17 @@ final class TestWorld {
         init(now: Date) { self.now = now }
     }
 
-    init(store: any WorkingCopyStore = InMemoryWorkingCopyStore(), today: String = "2026-09-15") throws {
+    /// `sleep` is the session's wait between sync retries. By default it lasts until its task is cancelled (a year,
+    /// longer than any test run), so a test that leaves changes pending never has a retry fire into the fake after it.
+    init(store: any WorkingCopyStore = InMemoryWorkingCopyStore(), today: String = "2026-09-15",
+         sleep: @escaping (Duration) async throws -> Void = { _ in try await Task.sleep(for: .seconds(365 * 86_400)) }) throws {
         let start = Self.noonUTC(of: today)
         let clock = Clock(now: start)
         self.clock = clock
         self.store = store
         self.now = start
-        self.session = try Self.makeSession(gateway: sheets, store: store, clock: clock)
+        self.sleep = sleep
+        self.session = try Self.makeSession(gateway: sheets, store: store, clock: clock, sleep: sleep)
     }
 
     func setToday(_ day: String) {
@@ -33,7 +39,7 @@ final class TestWorld {
     /// Like quitting and reopening the app: waits for the last save to reach the store, then loads a new session from it.
     func restart() async throws {
         try await store.flush()
-        session = try Self.makeSession(gateway: sheets, store: store, clock: clock)
+        session = try Self.makeSession(gateway: sheets, store: store, clock: clock, sleep: sleep)
     }
 
     /// A new empty directory inside the system's temporary directory.
@@ -58,14 +64,78 @@ final class TestWorld {
         return (subject, spreadsheet)
     }
 
-    private static func makeSession(gateway: InMemorySubjectSpreadsheet, store: any WorkingCopyStore, clock: Clock) throws -> TeacherSession {
-        try TeacherSession(gateway: gateway, store: store, now: { clock.now }, timeZone: TimeZone(identifier: "UTC")!)
+    private static func makeSession(gateway: InMemorySubjectSpreadsheet, store: any WorkingCopyStore, clock: Clock,
+                                    sleep: @escaping (Duration) async throws -> Void) throws -> TeacherSession {
+        try TeacherSession(gateway: gateway, store: store, now: { clock.now }, timeZone: TimeZone(identifier: "UTC")!, sleep: sleep)
     }
 
     private static func noonUTC(of day: String) -> Date {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.date(from: "\(day)T12:00:00Z")!
+    }
+}
+
+/// The session's wait between sync retries, driven by hand: records every requested delay and suspends the caller
+/// until `resume()`. A wait whose task is cancelled ends at once with `CancellationError`, inside the `cancel()` call.
+final class ManualSleeper: Sendable {
+    private struct State {
+        var requested: [Duration] = []
+        var waiting: (id: Int, continuation: CheckedContinuation<Void, any Error>)?
+        var lastID = 0
+        var cancelledWaits = 0
+    }
+
+    private let state = Mutex(State())
+
+    /// Every delay asked for, in order.
+    var requested: [Duration] { state.withLock { $0.requested } }
+    /// A caller is suspended in `sleep(for:)`.
+    var isWaiting: Bool { state.withLock { $0.waiting != nil } }
+    /// Waits that ended because their task was cancelled, counted once the caller has seen the `CancellationError`.
+    var cancelledWaits: Int { state.withLock { $0.cancelledWaits } }
+
+    func sleep(for duration: Duration) async throws {
+        let id = state.withLock { state in
+            state.requested.append(duration)
+            state.lastID += 1
+            return state.lastID
+        }
+        do {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                    // Checked under the lock, so a cancel that came first is not missed: its handler found nothing.
+                    let isCancelled = state.withLock { state in
+                        if Task.isCancelled { return true }
+                        state.waiting = (id, continuation)
+                        return false
+                    }
+                    if isCancelled { continuation.resume(throwing: CancellationError()) }
+                }
+            } onCancel: {
+                take(id)?.resume(throwing: CancellationError())
+            }
+        } catch {
+            state.withLock { $0.cancelledWaits += 1 }
+            throw error
+        }
+    }
+
+    /// Ends the current wait; does nothing when no caller waits.
+    func resume() {
+        let waiting = state.withLock { state in
+            defer { state.waiting = nil }
+            return state.waiting?.continuation
+        }
+        waiting?.resume()
+    }
+
+    private func take(_ id: Int) -> CheckedContinuation<Void, any Error>? {
+        state.withLock { state in
+            guard let waiting = state.waiting, waiting.id == id else { return nil }
+            state.waiting = nil
+            return waiting.continuation
+        }
     }
 }
 

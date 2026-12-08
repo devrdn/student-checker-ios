@@ -270,6 +270,8 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     var failNextBatchBeforeApplying = false
     /// The next mutating request applies, then throws `.offline` and resets (a lost response).
     var failNextBatchAfterApplying = false
+    /// Thrown by the next gateway call of any kind, reads included, before it applies or reads anything; then reset.
+    private var nextRequestError: GatewayError?
     /// One entry per reading request, in order: the titles of the sheets it read joined with ", " (`""` for `info`).
     private(set) var reads: [String] = []
     /// For each mutating request that applied, the titles of the sheets it changed.
@@ -341,6 +343,11 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             spreadsheets[index] = copy
             return Set(changes.map(\.sheet))
         }
+    }
+
+    /// Makes the next gateway call of any kind, reads included, throw `error` without applying anything, then resets.
+    func failNextRequest(with error: GatewayError) {
+        nextRequestError = error
     }
 
     // MARK: Teacher's view of the spreadsheet (never offline, never counted)
@@ -437,6 +444,10 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     private func connect() async throws {
         await Task.yield()
         if isOffline { throw GatewayError.offline }
+        if let error = nextRequestError {
+            nextRequestError = nil
+            throw error
+        }
     }
 
     private func finishRead<T>(_ sheets: [String], _ result: T) -> T {

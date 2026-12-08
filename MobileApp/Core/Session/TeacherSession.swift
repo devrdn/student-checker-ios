@@ -23,12 +23,21 @@ final class TeacherSession {
     let syncGate = SyncGate()
     /// Each Subject's Students as last sorted by surname, so search does not sort them again on every keystroke.
     @ObservationIgnored private var studentsBySurname: [UUID: (unsorted: [Student], sorted: [Student])] = [:]
+    /// The failure that stopped the last sync, or nil after a sync that succeeded. Set only by the sync loop and by
+    /// the push after a change (TeacherSession+AutoSync.swift, Push.swift).
+    var lastSyncError: (any Error)?
+    /// Waits between sync retries; throws when its task is cancelled.
+    let sleep: (Duration) async throws -> Void
+    /// The sync loop's bookkeeping (TeacherSession+AutoSync.swift).
+    @ObservationIgnored var syncLoop = SyncLoop()
 
-    init(gateway: any SubjectSpreadsheetGateway, store: any WorkingCopyStore, now: @escaping () -> Date = Date.init, timeZone: TimeZone = .current) throws {
+    init(gateway: any SubjectSpreadsheetGateway, store: any WorkingCopyStore, now: @escaping () -> Date = Date.init, timeZone: TimeZone = .current,
+         sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) throws {
         self.gateway = gateway
         self.store = store
         self.now = now
         self.timeZone = timeZone
+        self.sleep = sleep
         self.copy = try store.load() ?? WorkingCopy()
     }
 

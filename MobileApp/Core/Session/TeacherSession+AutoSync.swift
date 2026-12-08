@@ -1,0 +1,122 @@
+import Foundation
+
+/// The sync loop's bookkeeping; none of it is for the UI.
+struct SyncLoop {
+    /// The running loop, from the request that started it until it stops; also while it waits to retry.
+    var task: Task<Void, Never>?
+    /// The loop is waiting to retry, not syncing.
+    var isWaiting = false
+    /// A sync was asked for while the loop was syncing: it syncs once more, at once, after the current attempt.
+    var syncsAgain = false
+    /// The next wait before a retry.
+    var delay = TeacherSession.firstRetryDelay
+    /// Retries wait and run only in the foreground.
+    var isInForeground = true
+}
+
+/// Syncing in the background of the UI: at once when asked, and again after a failure that may go away by itself
+/// (spec, *Energy and network*): 5 s after it, then twice as long each time up to 5 minutes, in the foreground only.
+extension TeacherSession {
+    static let firstRetryDelay = Duration.seconds(5)
+    static let longestRetryDelay = Duration.seconds(300)
+
+    /// Syncs every Subject now; after a retryable failure keeps retrying after 5, 10, 20 … 300 s while in the foreground.
+    /// While a sync runs, the loop syncs once more after it; a loop waiting to retry syncs at once instead.
+    func requestSync() {
+        if syncLoop.task == nil {
+            startSyncLoop(waitingFirst: false)
+        } else if syncLoop.isWaiting {
+            // The waiting loop does nothing after its cancelled wait; this one carries on with its delay.
+            syncLoop.task?.cancel()
+            startSyncLoop(waitingFirst: false)
+        } else {
+            syncLoop.syncsAgain = true
+        }
+    }
+
+    func appBecameActive() {
+        syncLoop.isInForeground = true
+        requestSync()
+    }
+
+    /// Cancels a waiting retry. A sync already running finishes, then the loop stops instead of waiting.
+    func appWentToBackground() {
+        syncLoop.isInForeground = false
+        guard syncLoop.isWaiting else { return }
+        syncLoop.task?.cancel()
+        syncLoop = SyncLoop(isInForeground: false)
+    }
+
+    /// The failure before may have been the missing network: the next wait is the first one again.
+    func networkBecameAvailable() {
+        syncLoop.delay = Self.firstRetryDelay
+        requestSync()
+    }
+
+    /// A sync loop runs: syncing, or waiting to retry.
+    var isSyncLoopRunning: Bool { syncLoop.task != nil }
+
+    /// After a push that failed with a retryable error: starts the loop with a wait, since the push has just failed.
+    /// A loop that is waiting already retries after its wait; one that is syncing syncs once more.
+    func startRetrying() {
+        guard syncLoop.isInForeground else { return }
+        if syncLoop.task == nil {
+            startSyncLoop(waitingFirst: true)
+        } else if !syncLoop.isWaiting {
+            syncLoop.syncsAgain = true
+        }
+    }
+
+    static func isRetryable(_ error: any Error) -> Bool {
+        (error as? GatewayError)?.isRetryable == true
+    }
+
+    /// Replaces the bookkeeping of any loop before it; a loop started from none starts from the first delay.
+    private func startSyncLoop(waitingFirst: Bool) {
+        let delay = syncLoop.task == nil ? Self.firstRetryDelay : syncLoop.delay
+        syncLoop = SyncLoop(isInForeground: syncLoop.isInForeground)
+        syncLoop.delay = delay
+        syncLoop.task = Task {
+            await runSyncLoop(waitingFirst: waitingFirst)
+            // A cancelled loop was replaced or stopped by whoever cancelled it, who has reset the bookkeeping.
+            guard !Task.isCancelled else { return }
+            syncLoop.task = nil
+            syncLoop.isWaiting = false
+        }
+    }
+
+    /// Syncs, then waits and syncs again while the failure is retryable and the app is in the foreground. Ends
+    /// quietly when cancelled during a wait.
+    private func runSyncLoop(waitingFirst: Bool) async {
+        var waits = waitingFirst
+        while true {
+            if waits {
+                let delay = syncLoop.delay
+                syncLoop.delay = min(delay * 2, Self.longestRetryDelay)
+                syncLoop.isWaiting = true
+                do {
+                    try await sleep(delay)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                syncLoop.isWaiting = false
+            }
+            syncLoop.syncsAgain = false
+            do {
+                try await syncNow()
+                lastSyncError = nil
+                syncLoop.delay = Self.firstRetryDelay
+                waits = false
+            } catch {
+                lastSyncError = error
+                waits = Self.isRetryable(error) && syncLoop.isInForeground
+            }
+            if syncLoop.syncsAgain {
+                waits = false
+            } else if !waits {
+                return
+            }
+        }
+    }
+}
