@@ -154,6 +154,31 @@ struct DeviceFootprintTests {
         #expect(small <= 3)
     }
 
+    @Test func deletingDefenseRewritesJournalInOneBatch() async throws {
+        let s = try await setUp()
+        let first = try await s.record(grade: 4)
+        s.world.setToday("2026-09-22"); try await s.record(grade: 5)
+        s.world.setToday("2026-09-29"); try await s.record(grade: 6)
+        let before = s.sheets.writeBatchCount
+
+        try await s.session.deleteDefense(id: first.id)
+
+        #expect(s.sheets.writeBatches.dropFirst(before).filter { $0.contains("Journal") }.count == 1)
+        #expect(s.journal.dropFirst().map { $0[7] } == ["1", "2"])
+        #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
+    }
+
+    @Test func defenseWithNewQuestionWritesQuestionAndJournalTogether() async throws {
+        let s = try await setUp()
+        let before = s.sheets.writeBatchCount
+
+        try await s.record(grade: 7)
+
+        let touched = s.sheets.writeBatches.dropFirst(before).filter { $0.contains("Questions") || $0.contains("Journal") }
+        #expect(touched.count == 1)
+        #expect(touched.first?.isSuperset(of: ["Questions", "Journal"]) == true)
+    }
+
     /// Gateway reads of one online Defense save in a Subject with `studentCount` Students and one Lab.
     private func readsForOneDefense(studentCount: Int) async throws -> Int {
         let world = try TestWorld()

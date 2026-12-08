@@ -59,3 +59,47 @@ struct IDClaims {
         return id
     }
 }
+
+/// One row an ID-keyed sheet's push brings to the sheet.
+enum RowWrite: Equatable {
+    /// `cells[0]` is `.id(id)`.
+    case upsert(id: UUID, cells: [CellContent])
+    case delete(id: UUID)
+}
+
+/// The ID column of one ID-keyed sheet as the changes planned so far leave it. A new row goes just below the last
+/// non-empty ID cell, inserted before it is written, so a teacher's row without an ID further down moves down
+/// instead of being overwritten.
+struct IDColumnPlan {
+    private let sheet: IDKeyedSheet
+    /// Row i of the sheet by the ID rule; nil for a blank or non-ID cell.
+    private var column: [UUID?]
+
+    /// `idColumn` is column A as `readColumn` returns it.
+    init(_ sheet: IDKeyedSheet, idColumn: [String]) {
+        self.sheet = sheet
+        column = idColumn.map(UUID.init(sheetCell:))
+    }
+
+    /// The changes that make `write`; later calls see the rows earlier ones inserted or deleted.
+    mutating func changes(for write: RowWrite) -> [SheetChange] {
+        switch write {
+        case .upsert(let id, let cells):
+            if let row = row(of: id) {
+                return [.writeRow(cells, row: row, sheet: sheet.title)]
+            }
+            let row = max(column.count, sheet.firstDataRow)
+            column += Array(repeating: nil, count: row - column.count)
+            column.insert(id, at: row)
+            return [.insert(.rows, at: row, sheet: sheet.title), .writeRow(cells, row: row, sheet: sheet.title)]
+        case .delete(let id):
+            guard let row = row(of: id) else { return [] }
+            column.remove(at: row)
+            return [.delete(.rows, at: row, sheet: sheet.title)]
+        }
+    }
+
+    private func row(of id: UUID) -> Int? {
+        column.indices.dropFirst(sheet.firstDataRow).first { column[$0] == id }
+    }
+}

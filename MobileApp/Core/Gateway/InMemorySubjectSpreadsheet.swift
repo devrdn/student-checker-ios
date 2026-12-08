@@ -235,13 +235,6 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         }
     }
 
-    func appendRow(_ values: [CellContent], sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await write {
-            try mutateSheet(sheet, in: spreadsheet) { $0.setRow(values, at: $0.firstRowAfterContent) }
-            return [sheet]
-        }
-    }
-
     func updateRow(_ values: [CellContent], at row: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
         try await write {
             try mutateSheet(sheet, in: spreadsheet) { try $0.writeRow(values, at: row) }

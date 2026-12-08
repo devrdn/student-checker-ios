@@ -40,6 +40,16 @@ struct RecordingDefenseTests {
         }
     }
 
+    @Test func newJournalRowLeavesTeachersRowsAlone() async throws {
+        let f = try await fixture()
+        f.world.sheets.teacherAppendRow(["", "", "", "Checked on paper"], sheet: f.world.sheet(.journal), in: f.spreadsheet)
+
+        let defense = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+
+        #expect(f.journal.dropFirst().map(\.first) == [defense.id.uuidString, ""])
+        #expect(f.journal.last == ["", "", "", "Checked on paper"])
+    }
+
     @Test func journalRowHasEveryColumn() async throws {
         let f = try await fixture()
         let defense = try await f.session.recordDefense(

@@ -2,6 +2,9 @@ import Foundation
 
 /// Writing the phone's pending changes (the outbox) to the Subject Spreadsheet, oldest first.
 extension TeacherSession {
+    /// The most operations one push run sends.
+    static let maxRunLength = 200
+
     func hasPendingChanges(subjectID: UUID) -> Bool {
         pendingChangeCount(subjectID: subjectID) > 0
     }
@@ -26,26 +29,32 @@ extension TeacherSession {
         try await syncGate.run { try await pushOutbox(subjectID: subjectID) }
     }
 
-    /// Performs the pending operations in order until the outbox is empty or one fails; an operation leaves
-    /// the outbox only after it succeeded. Works on the live working copy, so changes made meanwhile are kept
-    /// (and pushed by this loop too). Call only while holding `syncGate`.
+    /// Pushes the outbox in runs until it is empty or a run fails; a run leaves the outbox only after its batch
+    /// succeeded, and only while it is still at the front. Works on the live working copy, so changes made meanwhile
+    /// are kept (and pushed by this loop too). Call only while holding `syncGate`.
     ///
     /// When Students, Works or Summary cells are to be pushed, the Summary is first laid out for the lists;
-    /// if the lists change while this push runs, it is laid out again before their operations are pushed.
+    /// if the lists change while this push runs, it is laid out again before a run with their operations.
     func pushOutbox(subjectID: UUID) async throws {
         var laidOutFor: SummaryLists?
         if (try? subjectState(subjectID))?.outbox.contains(where: \.needsSummaryLayout) == true {
             laidOutFor = try await layOutSummary(subjectID)
         }
-        while let (connection, operation) = nextOperation(subjectID) {
-            if operation.needsSummaryLayout, summaryLists(subjectID) != laidOutFor {
+        while let (connection, candidates) = nextRun(subjectID) {
+            if candidates.contains(where: \.needsSummaryLayout), summaryLists(subjectID) != laidOutFor {
                 laidOutFor = try await layOutSummary(subjectID)
             }
-            try await perform(operation, subjectID: subjectID, connection: connection)
+            let run: [OutboxOperation]
+            if case .refreshSummaryCell(let studentID, let workID) = candidates[0] {
+                try await refreshSummaryCell(studentID: studentID, workID: workID, subjectID: subjectID, connection)
+                run = candidates
+            } else {
+                run = try await pushRun(candidates, subjectID: subjectID, connection: connection)
+            }
             commit { copy in
                 guard let index = copy.subjects.firstIndex(where: { $0.subject.id == subjectID }),
-                      copy.subjects[index].outbox.first == operation else { return }
-                copy.subjects[index].outbox.removeFirst()
+                      copy.subjects[index].outbox.starts(with: run) else { return }
+                copy.subjects[index].outbox.removeFirst(run.count)
             }
         }
     }
@@ -62,41 +71,67 @@ extension TeacherSession {
         (try? subjectState(subjectID)).map { SummaryLists(students: $0.students, works: $0.works) }
     }
 
-    private func nextOperation(_ subjectID: UUID) -> (SpreadsheetConnection, OutboxOperation)? {
+    /// The first `maxRunLength` operations of the outbox, stopping before the first Summary cell; when the outbox
+    /// starts with a Summary cell, that one operation.
+    private func nextRun(_ subjectID: UUID) -> (connection: SpreadsheetConnection, candidates: [OutboxOperation])? {
         guard let state = try? subjectState(subjectID),
               let connection = state.subject.connection,
-              let operation = state.outbox.first else { return nil }
-        return (connection, operation)
+              let first = state.outbox.first else { return nil }
+        if case .refreshSummaryCell = first { return (connection, [first]) }
+        let candidates = state.outbox.prefix(Self.maxRunLength).prefix { operation in
+            if case .refreshSummaryCell = operation { false } else { true }
+        }
+        return (connection, Array(candidates))
     }
 
-    /// The one place that turns an operation into gateway calls. An upsert whose item is no longer
-    /// on the phone does nothing, which drops it. A Journal upsert whose row cannot be built throws instead.
-    private func perform(_ operation: OutboxOperation, subjectID: UUID, connection: SpreadsheetConnection) async throws {
+    /// Sends the longest prefix of `candidates` that can be built as one batch, reading each ID-keyed sheet's ID
+    /// column once, and returns that prefix. Throws when not even the first operation can be built.
+    private func pushRun(_ candidates: [OutboxOperation], subjectID: UUID, connection: SpreadsheetConnection) async throws -> [OutboxOperation] {
+        var plans: [SheetKind: IDColumnPlan] = [:]
+        for kind in SheetKind.allCases where kind != .summary && candidates.contains(where: { $0.sheet == kind }) {
+            let sheet = IDKeyedSheet(kind, in: connection)
+            plans[kind] = IDColumnPlan(sheet, idColumn: try await gateway.readColumn(0, sheet: sheet.title, in: connection.spreadsheetID))
+        }
+        // Taken after the reads, so the rows hold what is on the phone now.
         let state = try subjectState(subjectID)
+        var changes: [SheetChange] = []
+        var built = 0
+        for operation in candidates {
+            do {
+                if let write = try rowWrite(for: operation, in: state) {
+                    changes += plans[operation.sheet]!.changes(for: write)
+                }
+            } catch {
+                if built == 0 { throw error }
+                break
+            }
+            built += 1
+        }
+        if !changes.isEmpty { try await gateway.batchUpdate(changes, in: connection.spreadsheetID) }
+        return Array(candidates.prefix(built))
+    }
+
+    /// The row an ID-keyed sheet's operation writes, as the item is on the phone now. An upsert whose item is no
+    /// longer on the phone gives nil, which drops it. A Journal upsert whose row cannot be built throws instead.
+    private func rowWrite(for operation: OutboxOperation, in state: SubjectState) throws -> RowWrite? {
         switch operation {
         case .upsertStudent(let id):
-            guard let student = state.students.first(where: { $0.id == id }) else { return }
-            let subgroup = student.subgroup.map(CellContent.text) ?? .empty
-            try await upsertRow(id: id, [.text(student.fullName), .text(student.group), subgroup], in: .students, connection)
+            return state.students.first { $0.id == id }.map { .upsert(id: id, cells: StudentsSheet.cells($0)) }
         case .upsertWork(let id):
-            guard let work = state.works.first(where: { $0.id == id }) else { return }
-            try await upsertRow(id: id, [.text(work.name), .text(work.kind.rawValue)], in: .works, connection)
+            return state.works.first { $0.id == id }.map { .upsert(id: id, cells: WorksSheet.cells($0)) }
         case .upsertQuestion(let id):
-            guard let question = state.questions.first(where: { $0.id == id }) else { return }
-            try await upsertRow(id: id, [.id(question.workID), .text(question.text)], in: .questions, connection)
-        case .deleteQuestion(let id):
-            try await deleteRow(id: id, in: .questions, connection)
+            return state.questions.first { $0.id == id }.map { .upsert(id: id, cells: QuestionsSheet.cells($0)) }
+        case .deleteQuestion(let id), .deleteJournal(let id):
+            return .delete(id: id)
         case .upsertJournal(let id):
-            guard let defense = state.defenses.first(where: { $0.id == id }) else { return }
+            guard let defense = state.defenses.first(where: { $0.id == id }) else { return nil }
             // The Defense is still on the phone: its row must reach the Journal, so the operation stays pending.
             guard let cells = journalRow(defenseID: id, in: state) else {
                 throw state.works.contains { $0.id == defense.workID } ? TeacherSessionError.unknownStudent : TeacherSessionError.unknownWork
             }
-            try await upsertRow(id: id, Array(cells.dropFirst()), in: .journal, connection)
-        case .deleteJournal(let id):
-            try await deleteRow(id: id, in: .journal, connection)
-        case .refreshSummaryCell(let studentID, let workID):
-            try await refreshSummaryCell(studentID: studentID, workID: workID, subjectID: subjectID, connection)
+            return .upsert(id: id, cells: cells)
+        case .refreshSummaryCell:
+            preconditionFailure("A run holds no Summary operation")
         }
     }
 
@@ -113,29 +148,17 @@ extension TeacherSession {
             try await gateway.writeCell(.empty, note: .clear, whiteBackground: false, row: row, column: column, sheet: sheet, in: connection.spreadsheetID)
         }
     }
+}
 
-    /// Overwrites the row whose ID cell holds `id`, or appends a new row.
-    private func upsertRow(id: UUID, _ values: [CellContent], in kind: SheetKind, _ connection: SpreadsheetConnection) async throws {
-        let sheet = connection.title(of: kind)
-        let cells = [CellContent.id(id)] + values
-        if let row = try await rowIndex(of: id, sheet: sheet, connection.spreadsheetID) {
-            try await gateway.updateRow(cells, at: row, sheet: sheet, in: connection.spreadsheetID)
-        } else {
-            try await gateway.appendRow(cells, sheet: sheet, in: connection.spreadsheetID)
-        }
-    }
-
-    /// Deletes the row whose ID cell holds `id`; nothing to do if there is none.
-    private func deleteRow(id: UUID, in kind: SheetKind, _ connection: SpreadsheetConnection) async throws {
-        let sheet = connection.title(of: kind)
-        guard let row = try await rowIndex(of: id, sheet: sheet, connection.spreadsheetID) else { return }
-        try await gateway.delete(.rows, at: row, sheet: sheet, in: connection.spreadsheetID)
-    }
-
-    /// The data row (below the header) whose first cell holds `id` by the ID rule.
-    private func rowIndex(of id: UUID, sheet: String, _ spreadsheet: SpreadsheetID) async throws -> Int? {
-        try await gateway.readRows(sheet: sheet, in: spreadsheet).dropFirst().firstIndex { cells in
-            cells.first.flatMap { UUID(sheetCell: $0) } == id
+extension OutboxOperation {
+    /// The sheet the operation writes to.
+    var sheet: SheetKind {
+        switch self {
+        case .upsertStudent: .students
+        case .upsertWork: .works
+        case .upsertQuestion, .deleteQuestion: .questions
+        case .upsertJournal, .deleteJournal: .journal
+        case .refreshSummaryCell: .summary
         }
     }
 }

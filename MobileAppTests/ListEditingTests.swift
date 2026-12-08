@@ -40,6 +40,33 @@ struct ListEditingTests {
         #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).dropFirst().count == 3)
     }
 
+    @Test func importedStudentsGoInOneBatch() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject()
+        let before = world.sheets.writeBatchCount
+
+        let added = try await world.session.importStudents(subjectID: subject.id, fullNames: "Bondar Oksana\nMelnyk Petro\nShevchenko Taras", group: "21-1", subgroup: nil)
+
+        #expect(world.sheets.writeBatches.dropFirst(before).filter { $0.contains("Students") }.count == 1)
+        #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).dropFirst().map { $0[0] } == added.map(\.id.uuidString))
+    }
+
+    @Test func backlogOver200OperationsIsSplitIntoRuns() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject()
+        world.sheets.isOffline = true
+        let names = (1...250).map { "Student\($0) Taras" }.joined(separator: "\n")
+        let added = try await world.session.importStudents(subjectID: subject.id, fullNames: names, group: "21-1", subgroup: nil)
+        world.sheets.isOffline = false
+        let before = world.sheets.writeBatchCount
+
+        try await world.session.syncNow()
+
+        #expect(world.sheets.writeBatches.dropFirst(before).filter { $0.contains("Students") }.count == 2)
+        #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).dropFirst().map { $0[0] } == added.map(\.id.uuidString))
+        #expect(!world.session.hasPendingChanges(subjectID: subject.id))
+    }
+
     @Test func addWorkAndRefuseSecondIndividual() async throws {
         let world = try TestWorld()
         let (subject, spreadsheet) = try await world.connectedSubject()
@@ -71,6 +98,23 @@ struct ListEditingTests {
         await #expect(throws: TeacherSessionError.unknownWork) {
             try await world.session.addPreparedQuestion(subjectID: subject.id, workID: UUID(), text: "What is a closure?")
         }
+    }
+
+    @Test func questionAddedAndRemovedOfflineLeavesNothing() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject(works: [["", "Lab 1", "lab"]])
+        let lab1 = try #require(world.session.works(subjectID: subject.id).first)
+        world.sheets.isOffline = true
+        let question = try await world.session.addPreparedQuestion(subjectID: subject.id, workID: lab1.id, text: "What is a closure?")
+        try await world.session.removePreparedQuestion(subjectID: subject.id, questionID: question.id)
+        world.sheets.isOffline = false
+        let before = world.sheets.writeBatchCount
+
+        try await world.session.syncNow()
+
+        #expect(world.sheets.rows(world.sheet(.questions), in: spreadsheet).count == 1)
+        #expect(!world.sheets.writeBatches.dropFirst(before).contains { $0.contains("Questions") })
+        #expect(!world.session.hasPendingChanges(subjectID: subject.id))
     }
 
     @Test func offlineEditIsPendingThenSynced() async throws {

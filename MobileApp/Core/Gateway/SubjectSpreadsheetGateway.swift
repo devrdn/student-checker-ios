@@ -75,7 +75,6 @@ protocol SubjectSpreadsheetGateway: AnyObject {
     func readColumn(_ column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws -> [String]
     /// Applies `changes` in order as one request, all or none. An empty list makes no request.
     func batchUpdate(_ changes: [SheetChange], in spreadsheet: SpreadsheetID) async throws
-    func appendRow(_ values: [CellContent], sheet: String, in spreadsheet: SpreadsheetID) async throws
     /// Overwrites cells 0..<values.count of `row`; notes, backgrounds and other cells untouched.
     func updateRow(_ values: [CellContent], at row: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws
     func insert(_ dimension: Dimension, at index: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws
