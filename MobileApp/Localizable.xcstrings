@@ -1,1 +1,485 @@
-{"sourceLanguage":"en","strings":{},"version":"1.0"}
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "· %lld prepared" : {
+
+    },
+    "%lld" : {
+
+    },
+    "%lld changes haven't reached the spreadsheet and will be lost. The spreadsheet itself isn't touched." : {
+
+    },
+    "%lld changes not synced" : {
+
+    },
+    "%lld changes waiting to sync" : {
+
+    },
+    "%lld prepared" : {
+
+    },
+    "%lld questions" : {
+
+    },
+    "1 change hasn't reached the spreadsheet and will be lost. The spreadsheet itself isn't touched." : {
+
+    },
+    "1 change not synced" : {
+
+    },
+    "1 change waiting to sync" : {
+
+    },
+    "1 question" : {
+
+    },
+    "1–10" : {
+
+    },
+    "A change refers to a Student or Work that's no longer in the spreadsheet." : {
+
+    },
+    "A Subject can have only one Individual Work." : {
+
+    },
+    "A Subject is a course you teach, such as Web development." : {
+
+    },
+    "A Subject with this name already exists." : {
+
+    },
+    "Account" : {
+
+    },
+    "Add" : {
+
+    },
+    "Add a Lab to start recording defenses." : {
+
+    },
+    "Add a question" : {
+
+    },
+    "Add a Student or import a list." : {
+
+    },
+    "Add Question" : {
+
+    },
+    "Add Student" : {
+
+    },
+    "Add Students with a Group to start a pair." : {
+
+    },
+    "Add Subject" : {
+
+    },
+    "Add the questions you ask with + Question below." : {
+
+    },
+    "Add Work" : {
+
+    },
+    "Add your first Subject" : {
+
+    },
+    "Added %lld Students" : {
+
+    },
+    "Added 1 Student" : {
+
+    },
+    "All" : {
+
+    },
+    "All subgroups" : {
+
+    },
+    "Allow access to Google Sheets when you sign in." : {
+
+    },
+    "Answered" : {
+
+    },
+    "Asked" : {
+
+    },
+    "Attempt %lld · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Attempt %1$lld · %2$@"
+          }
+        }
+      }
+    },
+    "Attempt %lld · %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Attempt %1$lld · %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+
+    },
+    "Change" : {
+
+    },
+    "Choose" : {
+
+    },
+    "Choose a Student" : {
+
+    },
+    "Connect" : {
+
+    },
+    "Connect the Subject to a spreadsheet first." : {
+
+    },
+    "Create" : {
+
+    },
+    "Create New Spreadsheet" : {
+
+    },
+    "Defense Grade" : {
+
+    },
+    "Defenses that already asked it keep it." : {
+
+    },
+    "Delete" : {
+
+    },
+    "Delete Defense" : {
+
+    },
+    "Delete this Defense?" : {
+
+    },
+    "Discard Changes" : {
+
+    },
+    "Discard your changes?" : {
+
+    },
+    "Disconnect" : {
+
+    },
+    "Disconnect from the spreadsheet?" : {
+
+    },
+    "Done" : {
+
+    },
+    "Each line becomes a bullet" : {
+
+    },
+    "Edit Defense" : {
+
+    },
+    "Edit or remove Students in the spreadsheet." : {
+
+    },
+    "End Pair" : {
+
+    },
+    "End Pair and Start New" : {
+
+    },
+    "End the current pair and start a new one?" : {
+
+    },
+    "End the pair for %@ and start a new one?" : {
+
+    },
+    "End this pair?" : {
+
+    },
+    "Enter a name." : {
+
+    },
+    "Enter the question." : {
+
+    },
+    "Find Student" : {
+
+    },
+    "Full Name" : {
+
+    },
+    "Full names" : {
+
+    },
+    "Google Sheets is busy. The app will try again shortly." : {
+
+    },
+    "Google Sheets refused a change. Open the spreadsheet to check it." : {
+
+    },
+    "Google sign-in isn't set up" : {
+
+    },
+    "Grade %lld" : {
+
+    },
+    "Group" : {
+
+    },
+    "Half" : {
+
+    },
+    "Import" : {
+
+    },
+    "Import List" : {
+
+    },
+    "Individual Work" : {
+
+    },
+    "Keep Editing" : {
+
+    },
+    "Kind" : {
+
+    },
+    "Lab" : {
+
+    },
+    "Labs" : {
+
+    },
+    "Lists" : {
+
+    },
+    "Mark %lld questions" : {
+
+    },
+    "Mark 1 question" : {
+
+    },
+    "More" : {
+
+    },
+    "Name" : {
+
+    },
+    "New Defense" : {
+
+    },
+    "New question" : {
+
+    },
+    "New Subject" : {
+
+    },
+    "No" : {
+
+    },
+    "No grade" : {
+
+    },
+    "No Group" : {
+
+    },
+    "No new Students. Names already in this Group are skipped." : {
+
+    },
+    "No prepared questions for this Work yet." : {
+
+    },
+    "No questions match “%@”" : {
+
+    },
+    "No Students" : {
+
+    },
+    "No Students match “%@”" : {
+
+    },
+    "No Works" : {
+
+    },
+    "None" : {
+
+    },
+    "Not connected" : {
+
+    },
+    "Not marked" : {
+
+    },
+    "Note" : {
+
+    },
+    "One full name per line" : {
+
+    },
+    "Open in Google Sheets" : {
+
+    },
+    "Open Spreadsheet" : {
+
+    },
+    "Paste the link from Google Sheets. The Subject's sheets are added to it." : {
+
+    },
+    "Prepared" : {
+
+    },
+    "Question" : {
+
+    },
+    "Questions" : {
+
+    },
+    "Questions you prepare here are offered while you record a defense of this Work." : {
+
+    },
+    "Record the first Defense" : {
+
+    },
+    "Remove" : {
+
+    },
+    "Remove “%@” from this iPhone?" : {
+
+    },
+    "Remove from This iPhone" : {
+
+    },
+    "Remove this question from the Work?" : {
+
+    },
+    "Result" : {
+
+    },
+    "Save" : {
+
+    },
+    "Score" : {
+
+    },
+    "Search questions" : {
+
+    },
+    "Search Students" : {
+
+    },
+    "Sheets prefixed “%@ - ”" : {
+
+    },
+    "Sheets: %@" : {
+
+    },
+    "Sign In" : {
+
+    },
+    "Sign in to Google to sync." : {
+
+    },
+    "Sign In with Google" : {
+
+    },
+    "Sign Out" : {
+
+    },
+    "Signing in" : {
+
+    },
+    "Something went wrong. Try again." : {
+
+    },
+    "Spreadsheet" : {
+
+    },
+    "Spreadsheet link or ID" : {
+
+    },
+    "Start" : {
+
+    },
+    "Start Pair" : {
+
+    },
+    "Student" : {
+
+    },
+    "Students" : {
+
+    },
+    "Subgroup" : {
+
+    },
+    "Subgroup (optional)" : {
+
+    },
+    "Subjects" : {
+
+    },
+    "Sync" : {
+
+    },
+    "The Defense of %@ is removed from the Journal." : {
+
+    },
+    "The recorded Defenses stay in the Journal." : {
+
+    },
+    "The saved data could not be read: %@" : {
+
+    },
+    "The sheet “%@” is missing. Rename it back in Google Sheets." : {
+
+    },
+    "The spreadsheet can't be found. It may have been deleted." : {
+
+    },
+    "The spreadsheet itself isn't touched." : {
+
+    },
+    "The spreadsheet stays as it is. This iPhone stops syncing with it." : {
+
+    },
+    "The Summary sheet's layout was changed by hand. Restore it to sync." : {
+
+    },
+    "This Subject is already connected." : {
+
+    },
+    "Type a new question" : {
+
+    },
+    "Use Existing Spreadsheet" : {
+
+    },
+    "Use Existing Spreadsheet…" : {
+
+    },
+    "Work" : {
+
+    },
+    "Works" : {
+
+    },
+    "You don't have access to this spreadsheet." : {
+
+    },
+    "You're offline. Changes will sync when you're back online." : {
+
+    },
+    "Your data can't be opened" : {
+
+    }
+  },
+  "version" : "1.0"
+}

@@ -57,6 +57,7 @@ struct PairSetupSheet: View {
                     Text("Start").frame(maxWidth: .infinity)
                 }
                 .primaryActionStyle()
+                .accessibilityIdentifier("pairStart")
                 .disabled(groups.isEmpty || workID == nil)
                 .padding(.horizontal)
                 .padding(.bottom, 8)

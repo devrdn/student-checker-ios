@@ -29,6 +29,7 @@ struct SubjectsView: View {
                             }
                         }
                     }
+                    .accessibilityIdentifier("subjectRow")
                 }
             }
         }

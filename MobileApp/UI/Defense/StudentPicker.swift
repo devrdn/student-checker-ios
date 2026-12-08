@@ -36,6 +36,7 @@ struct StudentPicker: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             TextField("Search Students", text: $query)
+                .accessibilityIdentifier("studentSearch")
                 .focused($isSearchFocused)
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()

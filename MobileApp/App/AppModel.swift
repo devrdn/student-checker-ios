@@ -105,6 +105,10 @@ final class AppModel {
         }
         if !hasRestored {
             hasRestored = true
+            #if DEBUG
+            // The fake gateway never needs the real Google account.
+            if ProcessInfo.processInfo.arguments.contains("-UITestFakeGateway") { return }
+            #endif
             // The sync does not wait for the restore: its first access token joins the restore in flight.
             let account = account
             Task { await account.restore() }

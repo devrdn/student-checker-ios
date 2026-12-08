@@ -44,6 +44,7 @@ struct PairView: View {
                         DefenseRow(defense: defense)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("defenseRow")
                     .swipeActions {
                         Button("Delete", role: .destructive) { deleting = defense }
                     }
@@ -82,6 +83,7 @@ struct PairView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .primaryActionStyle()
+                .accessibilityIdentifier("newDefense")
             }
             .padding(.horizontal)
             .padding(.bottom, 8)
@@ -114,6 +116,7 @@ struct PairView: View {
             .badge(session.pendingChangeCount(subjectID: pair.subjectID))
             .disabled(isSyncing)
             .accessibilityLabel("Sync")
+            .accessibilityIdentifier("syncButton")
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {

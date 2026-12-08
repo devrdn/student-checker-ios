@@ -75,6 +75,7 @@ struct SubjectView: View {
                     .frame(maxWidth: .infinity)
             }
             .primaryActionStyle()
+            .accessibilityIdentifier("startPair")
             .disabled(!isConnected || works.isEmpty)
             .padding(.horizontal)
             .padding(.bottom, 8)
@@ -123,6 +124,9 @@ struct SubjectView: View {
     private func removalMessage() -> Text {
         let pending = session.pendingChangeCount(subjectID: subjectID)
         if pending > 0 {
+            if pending == 1 {
+                return Text("1 change hasn't reached the spreadsheet and will be lost. The spreadsheet itself isn't touched.")
+            }
             return Text("\(pending) changes haven't reached the spreadsheet and will be lost. The spreadsheet itself isn't touched.")
         }
         return Text("The spreadsheet itself isn't touched.")
