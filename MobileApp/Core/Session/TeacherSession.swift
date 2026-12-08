@@ -100,6 +100,9 @@ final class TeacherSession {
         }
         studentsBySurname[subjectID] = nil
         setSyncError(nil, subjectID: subjectID)
+        // Nothing is left to sync; a later request (a new Subject, a connect) starts the loop again. This runs on the
+        // main actor outside the sync gate and only cancels, so it never waits on it.
+        if copy.subjects.isEmpty { stopSyncing() }
     }
 
     func spreadsheetURL(subjectID: UUID) -> URL? {

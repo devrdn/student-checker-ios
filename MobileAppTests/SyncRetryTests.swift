@@ -154,6 +154,39 @@ import Testing
         #expect(!s.session.isSyncLoopRunning)
     }
 
+    @Test func removingTheLastSubjectStopsTheSyncLoop() async throws {
+        let s = try await setUp()
+        s.sheets.isOffline = true
+        try await s.record()
+        await s.settle()
+        #expect(s.sleeper.isWaiting)
+
+        try s.session.removeSubject(subjectID: s.subject.id, discardingPendingChanges: true)
+        #expect(!s.session.isSyncLoopRunning)
+        #expect(s.session.subjects.isEmpty)
+
+        // A new Subject and a request start a loop again.
+        let another = try s.session.createSubject(name: "Another")
+        s.session.requestSync()
+        #expect(s.session.isSyncLoopRunning)
+        await s.settle()
+        #expect(!s.session.isSyncLoopRunning)
+        #expect(s.session.subjects.map(\.id) == [another.id])
+    }
+
+    @Test func removingOneOfTwoSubjectsKeepsTheSyncLoop() async throws {
+        let s = try await setUp()
+        _ = try s.session.createSubject(name: "Another")
+        s.sheets.isOffline = true
+        try await s.record()
+        await s.settle()
+        #expect(s.sleeper.isWaiting)
+
+        try s.session.removeSubject(subjectID: s.subject.id, discardingPendingChanges: true)
+        #expect(s.session.isSyncLoopRunning)
+        #expect(s.sleeper.isWaiting)
+    }
+
     @Test func networkComingBackSyncsAtOnceAndResetsTheDelay() async throws {
         let s = try await setUp()
         s.sheets.isOffline = true
