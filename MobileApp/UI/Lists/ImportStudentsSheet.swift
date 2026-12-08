@@ -1,0 +1,84 @@
+import SwiftUI
+
+/// Adds a Student for every line of pasted names, all in one Group and Subgroup. After an import the sheet says how
+/// many were added and stays open.
+struct ImportStudentsSheet: View {
+    let session: TeacherSession
+    let subjectID: UUID
+    @Environment(\.dismiss) private var dismiss
+    @State private var group = ""
+    @State private var subgroup = ""
+    @State private var names = ""
+    @State private var error: UserMessage?
+    @State private var addedCount: Int?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    GroupFields(group: $group, existingGroups: session.groups(subjectID: subjectID))
+                    TextField("Subgroup (optional)", text: $subgroup)
+                        .autocorrectionDisabled()
+                }
+                Section {
+                    TextEditor(text: $names)
+                        .frame(minHeight: 160)
+                        .textInputAutocapitalization(.words)
+                        .accessibilityLabel("Full names")
+                } header: {
+                    Text("One full name per line")
+                } footer: {
+                    footer
+                }
+            }
+            .navigationTitle("Import List")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(addedCount == nil ? "Cancel" : "Done") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Import", action: importList)
+                        .disabled(names.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            // Emptying the names after an import must keep its result on screen.
+            .onChange(of: names) { if !names.isEmpty { clearResult() } }
+            .onChange(of: group) { clearResult() }
+            .onChange(of: subgroup) { clearResult() }
+        }
+        .presentationDetents([.large])
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if let error {
+            Text(error.text)
+                .foregroundStyle(.red)
+        } else if let addedCount {
+            switch addedCount {
+            case 0: Text("No new Students. Names already in this Group are skipped.")
+            case 1: Text("Added 1 Student")
+            default: Text("Added \(addedCount) Students")
+            }
+        }
+    }
+
+    private func clearResult() {
+        error = nil
+        addedCount = nil
+    }
+
+    private func importList() {
+        clearResult()
+        Task {
+            do {
+                let added = try await session.importStudents(subjectID: subjectID, fullNames: names, group: group, subgroup: subgroup)
+                names = ""
+                addedCount = added.count
+            } catch {
+                self.error = UserMessage.for(error)
+            }
+        }
+    }
+}
