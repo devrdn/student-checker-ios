@@ -1,0 +1,78 @@
+import Foundation
+
+/// An Asked Question while the Defense is being edited. It starts unmarked (`result == nil`), so a forgotten mark
+/// never reaches the Journal or the Summary: the core's `AnswerResult` has no unmarked case.
+struct DraftQuestion: Identifiable, Equatable {
+    let id: UUID
+    var source: QuestionSource
+    var text: String
+    var result: AnswerResult?
+
+    init(id: UUID = UUID(), source: QuestionSource, text: String, result: AnswerResult? = nil) {
+        self.id = id
+        self.source = source
+        self.text = text
+        self.result = result
+    }
+}
+
+/// What still keeps a draft from being saved, in the order the teacher fixes it.
+enum DraftProblem: Equatable {
+    case noStudent
+    case noQuestions
+    case unmarked(count: Int)
+}
+
+/// The Defense editor's state: a Defense that may not be complete yet.
+struct DefenseDraft: Equatable {
+    var studentID: UUID?
+    var questions: [DraftQuestion]
+    var grade: Int?
+    var note: String
+
+    init(studentID: UUID? = nil, questions: [DraftQuestion] = [], grade: Int? = nil, note: String = "") {
+        self.studentID = studentID
+        self.questions = questions
+        self.grade = grade
+        self.note = note
+    }
+
+    /// A saved Defense, its questions typed with the results it was saved with.
+    init(editing record: DefenseRecord) {
+        self.init(
+            studentID: record.studentID,
+            questions: record.askedQuestions.map { DraftQuestion(source: .typed($0.text), text: $0.text, result: $0.result) },
+            grade: record.grade,
+            note: record.note
+        )
+    }
+
+    /// Empty when the draft can be saved. A Grade and a Note are optional.
+    var problems: [DraftProblem] {
+        var problems: [DraftProblem] = []
+        if studentID == nil { problems.append(.noStudent) }
+        if questions.isEmpty { problems.append(.noQuestions) }
+        let unmarked = questions.count { $0.result == nil }
+        if unmarked > 0 { problems.append(.unmarked(count: unmarked)) }
+        return problems
+    }
+
+    /// "Save", or what to do first before the draft can be saved.
+    var saveLabel: LocalizedStringResource {
+        switch problems.first {
+        case nil: "Save"
+        case .noStudent: "Choose a Student"
+        case .noQuestions: "Add a question"
+        case .unmarked(count: 1): "Mark 1 question"
+        case .unmarked(let count): "Mark \(count) questions"
+        }
+    }
+
+    /// The questions to save, in order; nil while the draft has a problem.
+    func inputs() -> [AskedQuestionInput]? {
+        guard problems.isEmpty else { return nil }
+        return questions.compactMap { question in
+            question.result.map { AskedQuestionInput(source: question.source, result: $0) }
+        }
+    }
+}

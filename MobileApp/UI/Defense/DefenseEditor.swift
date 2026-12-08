@@ -7,21 +7,260 @@ enum DefenseEditorMode {
     case edit(DefenseRecord)
 }
 
-/// Placeholder until the Defense editor is built.
+/// Records a new Defense of the pair's Work, or edits a saved one: the Student, the Asked Questions and how they were
+/// answered, an optional Grade and a Note. Save stays tappable while something is missing and says what.
 struct DefenseEditor: View {
+    let model: AppModel
+    let session: TeacherSession
     let mode: DefenseEditorMode
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var draft: DefenseDraft
+    private let original: DefenseDraft
+    /// Save was tapped while the draft had a problem: the problem shows at the top until it is fixed.
+    @State private var showsProblems = false
+    @State private var isSaving = false
+    @State private var isShowingBank = false
+    @State private var isConfirmingDelete = false
+    @State private var isConfirmingDiscard = false
+    @State private var actionError: (any Error)?
+
+    init(model: AppModel, session: TeacherSession, mode: DefenseEditorMode) {
+        self.model = model
+        self.session = session
+        self.mode = mode
+        let draft = switch mode {
+        case .new: DefenseDraft()
+        case .edit(let record): DefenseDraft(editing: record)
+        }
+        original = draft
+        _draft = State(initialValue: draft)
+    }
 
     var body: some View {
+        let subjectID = subjectID
         NavigationStack {
-            Text("Defense")
-                .navigationTitle("Defense")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+            Form {
+                if showsProblems, !draft.problems.isEmpty {
+                    Section {
+                        Label {
+                            Text(draft.saveLabel)
+                        } icon: {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .foregroundStyle(.orange)
+                        }
+                        .font(.subheadline)
                     }
                 }
+                if let actionError {
+                    Section {
+                        ErrorBanner(message: UserMessage.for(actionError), perform: perform)
+                    }
+                }
+                Section("Student") {
+                    StudentPicker(
+                        session: session, subjectID: subjectID, workID: workID,
+                        group: session.pair?.group, subgroup: session.pair?.subgroup,
+                        studentID: $draft.studentID, editing: editedRecord, focusSearch: focusSearch
+                    )
+                }
+                Section {
+                    ForEach($draft.questions) { $question in
+                        QuestionRow(question: $question, flagsUnmarked: showsProblems)
+                            .swipeActions {
+                                Button("Remove", role: .destructive) {
+                                    draft.questions.removeAll { $0.id == question.id }
+                                }
+                            }
+                    }
+                } header: {
+                    Text("Questions")
+                } footer: {
+                    if draft.questions.isEmpty {
+                        Text("Add the questions you ask with + Question below.")
+                    }
+                }
+                Section("Defense Grade") {
+                    GradePicker(grade: $draft.grade)
+                }
+                Section("Note") {
+                    TextField("Note", text: $draft.note, prompt: Text("Each line becomes a bullet"), axis: .vertical)
+                        .lineLimit(3...)
+                }
+                if editedRecord != nil {
+                    Section {
+                        Button("Delete Defense", role: .destructive) { isConfirmingDelete = true }
+                    }
+                }
+            }
+            .navigationTitle(editedRecord == nil ? "New Defense" : "Edit Defense")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbar }
+            .safeAreaInset(edge: .bottom) {
+                if let subjectID, let workID {
+                    addQuestionBar(subjectID: subjectID, workID: workID)
+                }
+            }
+            .sheet(isPresented: $isShowingBank) {
+                if let subjectID, let workID {
+                    QuestionBankSheet(
+                        session: session, subjectID: subjectID, workID: workID, askedIDs: askedPreparedIDs,
+                        add: { draft.questions.append($0) }, perform: perform
+                    )
+                }
+            }
+            .onChange(of: draft) { actionError = nil }
+            .confirmationDialog("Delete this Defense?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+                Button("Delete Defense", role: .destructive, action: delete)
+            } message: {
+                if let editedRecord {
+                    Text("The Defense of \(editedRecord.studentName) is removed from the Journal.")
+                }
+            }
+            .confirmationDialog("Discard your changes?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
+                Button("Discard Changes", role: .destructive) { dismiss() }
+                Button("Keep Editing", role: .cancel) {}
+            }
+        }
+        .presentationDetents([.large])
+        // A swipe down must not lose marks the teacher has made: Cancel asks first.
+        .interactiveDismissDisabled(hasChanges)
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(action: cancel) { Image(systemName: "xmark") }
+                .accessibilityLabel("Cancel")
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            Button(action: save) { Image(systemName: "checkmark") }
+                .accessibilityLabel(Text(draft.saveLabel))
+                .disabled(isSaving)
+        }
+    }
+
+    private func addQuestionBar(subjectID: UUID, workID: UUID) -> some View {
+        let prepared = session.preparedQuestions(subjectID: subjectID, workID: workID).count
+        return FloatingControls {
+            Button { isShowingBank = true } label: {
+                HStack {
+                    Label("Question", systemImage: "plus")
+                    if prepared > 0 {
+                        Text("· \(prepared) prepared")
+                    }
+                }
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(.horizontal)
+                .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .floatingBar()
+            .accessibilityLabel("Add Question")
+            .accessibilityValue(prepared > 0 ? Text("\(prepared) prepared") : Text(verbatim: ""))
+        }
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: Context
+
+    private var editedRecord: DefenseRecord? {
+        if case .edit(let record) = mode { record } else { nil }
+    }
+
+    private var focusSearch: Bool {
+        if case .new(let focusSearch) = mode { focusSearch } else { false }
+    }
+
+    /// The pair's Work for a new Defense, the saved Defense's Work otherwise.
+    private var workID: UUID? {
+        editedRecord?.workID ?? session.pair?.workID
+    }
+
+    /// The Subject the Work belongs to.
+    private var subjectID: UUID? {
+        guard let workID else { return nil }
+        return session.subjects.first { subject in
+            session.works(subjectID: subject.id).contains { $0.id == workID }
+        }?.id
+    }
+
+    private var askedPreparedIDs: Set<UUID> {
+        Set(draft.questions.compactMap { question in
+            if case .prepared(let id) = question.source { id } else { nil }
+        })
+    }
+
+    private var hasChanges: Bool {
+        draft != original
+    }
+
+    // MARK: Actions
+
+    private func cancel() {
+        if hasChanges {
+            isConfirmingDiscard = true
+        } else {
+            dismiss()
+        }
+    }
+
+    /// Saves on the phone and closes at once; the push to the spreadsheet runs afterwards.
+    private func save() {
+        actionError = nil
+        guard let inputs = draft.inputs(), let studentID = draft.studentID else {
+            showsProblems = true
+            AccessibilityNotification.Announcement(String(localized: draft.saveLabel)).post()
+            return
+        }
+        isSaving = true
+        Task {
+            do {
+                if let editedRecord {
+                    _ = try await session.updateDefense(id: editedRecord.id, questions: inputs, grade: draft.grade, note: draft.note)
+                } else {
+                    _ = try await session.recordDefense(studentID: studentID, questions: inputs, grade: draft.grade, note: draft.note)
+                }
+                actionError = nil
+                dismiss()
+            } catch {
+                actionError = error
+            }
+            isSaving = false
+        }
+    }
+
+    private func delete() {
+        guard let editedRecord else { return }
+        actionError = nil
+        Task {
+            do {
+                try await session.deleteDefense(id: editedRecord.id)
+                actionError = nil
+                dismiss()
+            } catch {
+                actionError = error
+            }
+        }
+    }
+
+    private func perform(_ action: UserMessage.Action) {
+        switch action {
+        case .signIn:
+            Task {
+                do {
+                    try await model.account.signIn()
+                    actionError = nil
+                    session.requestSync()
+                } catch {
+                    actionError = error
+                }
+            }
+        case .openSpreadsheet:
+            if let subjectID, let url = session.spreadsheetURL(subjectID: subjectID) { openURL(url) }
         }
     }
 }
