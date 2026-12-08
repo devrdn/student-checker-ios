@@ -64,6 +64,8 @@ final class AppModel {
                 } catch {
                     fatalError("The UI test data could not be seeded: \(error)")
                 }
+                // Offline before the pair is seeded, so its Defenses stay pending.
+                if goesOffline { uiTestSheets.isOffline = true }
                 if arguments.contains("-UITestPairWithDefenses") {
                     do {
                         debugLaunchPath = try await UITestSeed.seedPair(session)
@@ -71,7 +73,6 @@ final class AppModel {
                         fatalError("The UI test pair could not be seeded: \(error)")
                     }
                 }
-                if goesOffline { uiTestSheets.isOffline = true }
             }
         }
         #endif

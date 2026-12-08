@@ -49,9 +49,14 @@ struct PairView: View {
                     }
                 }
             } header: {
-                Text(subtitle(of: pair))
-                    .textCase(nil)
-                    .font(.subheadline)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(subtitle(of: pair))
+                    if let pending = pendingText(count: session.pendingChangeCount(subjectID: pair.subjectID)) {
+                        Text(pending)
+                    }
+                }
+                .textCase(nil)
+                .font(.subheadline)
             }
         }
         .overlay {
@@ -129,6 +134,14 @@ struct PairView: View {
         let subject = session.subjects.first { $0.id == pair.subjectID }?.name ?? ""
         let subgroup = pair.subgroup ?? String(localized: "All subgroups")
         return [subject, pair.group, subgroup].joined(separator: " · ")
+    }
+
+    private func pendingText(count: Int) -> LocalizedStringResource? {
+        switch count {
+        case 0: nil
+        case 1: "1 change waiting to sync"
+        default: "\(count) changes waiting to sync"
+        }
     }
 
     private func sync() {
