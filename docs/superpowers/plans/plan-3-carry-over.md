@@ -27,7 +27,7 @@ These come from the task reviews and the final review of Plan 2 (`2026-12-08-goo
 
 ## Google sign-in
 - **Sign out only when Google says the sign-in is dead.** `GoogleAccount.signingOutIfRevoked` (`MobileApp/Google/GoogleAccount.swift`) treats every unclassified refresh error as `.notSignedIn` and signs out, which wipes the keychain. Sign out only on `invalid_grant`, `invalid_client`, `unauthorized_client` or no sign-in in the keychain; map the rest to a retryable error. *Done in Plan 3 (Task 2).*
-- **Sign In waits silently.** `signIn()` waits for a restore in flight, and `accessToken()` waits while Google's page is open (`GoogleAccount.swift`). This is by design; the screen should show progress meanwhile. *Done in Plan 3 (Task 4): the account menu shows progress while a flow runs.*
+- **Sign In waits silently.** `signIn()` waits for a restore in flight, and `accessToken()` waits while Google's page is open (`GoogleAccount.swift`). This is by design; the screen should show progress meanwhile. *Done in Plan 3 (Task 4 and the final fix wave): the account menu shows progress while a sign-in or restore runs and shows a failed sign-in in an alert; an error banner's Sign In shows progress and is disabled meanwhile; a second sign-in while one runs, or after a restore signed the teacher in, returns at once.*
 - **Sign Out during a restore can be undone.** A `signOut()` while a restore is in flight is followed by the restore's `adopt`, which signs the teacher in again (`GoogleAccount.swift`). It cannot happen from today's screen; guard it before a screen can do it. *Done in Plan 3 (Task 2): guarded; the path is in the manual checks (Task 8).*
 
 ## App and UI
