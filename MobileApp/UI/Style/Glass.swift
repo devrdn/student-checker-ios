@@ -1,0 +1,61 @@
+import SwiftUI
+
+// The look-and-feel adapter: the only file that knows about Liquid Glass. Each modifier has a glass branch for
+// iOS 26 and later and a classic branch for iOS 18–25, so the screens stay single-path.
+//
+// Rules (design doc, Anti-goals): glass only on controls floating over content, never on rows, cards or lists;
+// nothing glass sits on glass; text on glass stays `.primary`; at most one prominent control per screen; system bars,
+// toolbars and sheets keep their own background.
+
+extension View {
+    /// The one main button of a screen, such as Start Pair or New Defense.
+    @ViewBuilder
+    func primaryActionStyle() -> some View {
+        if #available(iOS 26.0, *) {
+            buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
+        } else {
+            buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+        }
+    }
+
+    /// A button beside the primary one, such as Search next to New Defense.
+    @ViewBuilder
+    func secondaryActionStyle() -> some View {
+        if #available(iOS 26.0, *) {
+            buttonStyle(.glass)
+        } else {
+            buttonStyle(.bordered)
+        }
+    }
+
+    /// A custom control floating over content, such as the + Question bar.
+    @ViewBuilder
+    func floatingBar() -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            background(.bar, in: .capsule)
+                .overlay { Capsule().strokeBorder(.separator, lineWidth: 0.5) }
+        }
+    }
+}
+
+/// Floating controls side by side, such as the bottom controls of the Pair screen and the Defense editor. On glass
+/// they share one container, so neighbours blend and morph together instead of sampling each other.
+struct FloatingControls<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 12) {
+                HStack(spacing: 12) { content }
+            }
+        } else {
+            HStack(spacing: 12) { content }
+        }
+    }
+}

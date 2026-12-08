@@ -1,6 +1,8 @@
+#if DEBUG
 import SwiftUI
 
 /// A temporary screen for checking the real Google integration by hand (docs/manual-checks/google-sheets.md).
+/// Debug builds only, opened from the account menu.
 struct SheetCheckView: View {
     let model: AppModel
     @State private var isBusy = false
@@ -127,3 +129,4 @@ struct SheetCheckView: View {
         _ = try await session.recordDefense(studentID: ivanova.id, questions: [], grade: 6, note: "")
     }
 }
+#endif
