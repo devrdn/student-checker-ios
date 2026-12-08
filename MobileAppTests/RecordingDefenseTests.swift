@@ -200,6 +200,21 @@ struct RecordingDefenseTests {
         #expect(session.pairDefenses().map(\.id) == [c.id, b.id])
     }
 
+    @Test func recordShowsItsSummaryValue() async throws {
+        let f = try await fixture()
+        let graded = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 8, note: "")
+        #expect(graded.value == "8")
+        #expect(graded.recordedAt == f.world.now)
+        let questions = [
+            AskedQuestionInput(source: .prepared(f.closure.id), result: .answered),
+            AskedQuestionInput(source: .typed("What is hoisting?"), result: .half),
+        ]
+        let answered = try await f.session.recordDefense(studentID: f.student.id, questions: questions, grade: nil, note: "")
+        #expect(answered.value == "1.5/2")
+        let scored = try await f.session.recordDefense(studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("Explain ARC"), result: .score(7))], grade: nil, note: "")
+        #expect(scored.value == "7")
+    }
+
     // MARK: The pair's Work removed in the spreadsheet
 
     @Test func removedWorkEndsPairAndRefusesDefenses() async throws {

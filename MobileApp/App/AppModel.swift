@@ -10,6 +10,10 @@ final class AppModel {
     let session: TeacherSession?
     let store: any WorkingCopyStore
     let startupError: LocalizedStringResource?
+    #if DEBUG
+    /// Set by the UI tests' seed (`-UITestPairWithDefenses`) to open the app on the pair; the root view follows it.
+    var debugLaunchPath: [Route]?
+    #endif
     @ObservationIgnored private var network: NetworkWatcher?
     @ObservationIgnored private var hasRestored = false
     /// True at launch and after the scene went to the background; false while the app stays in the foreground,
@@ -59,6 +63,13 @@ final class AppModel {
                     try await UITestSeed.seed(session, sheets: uiTestSheets)
                 } catch {
                     fatalError("The UI test data could not be seeded: \(error)")
+                }
+                if arguments.contains("-UITestPairWithDefenses") {
+                    do {
+                        debugLaunchPath = try await UITestSeed.seedPair(session)
+                    } catch {
+                        fatalError("The UI test pair could not be seeded: \(error)")
+                    }
                 }
                 if goesOffline { uiTestSheets.isOffline = true }
             }
