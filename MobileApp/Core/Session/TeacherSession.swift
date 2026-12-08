@@ -26,6 +26,11 @@ final class TeacherSession {
     /// The failure that stopped the last sync, or nil after a sync that succeeded. Set only by the sync loop, by
     /// `syncNow()` and by the push after a change (TeacherSession+AutoSync.swift, Push.swift).
     var lastSyncError: (any Error)?
+    /// Each Subject's sync failure: that of its last push or sync, removed after one that succeeded. Set only
+    /// through `setSyncError(_:subjectID:)`, by `syncEverySubject()` and by the push after a change (Push.swift).
+    private(set) var subjectSyncErrors: [UUID: any Error] = [:]
+    /// The pushes started by changes that have not ended yet (Push.swift).
+    @ObservationIgnored var backgroundPushes = BackgroundPushes()
     /// Waits between sync retries; throws when its task is cancelled.
     let sleep: (Duration) async throws -> Void
     /// The sync loop's bookkeeping (TeacherSession+AutoSync.swift).
@@ -94,6 +99,7 @@ final class TeacherSession {
             if copy.pair?.subjectID == subjectID { copy.pair = nil }
         }
         studentsBySurname[subjectID] = nil
+        setSyncError(nil, subjectID: subjectID)
     }
 
     func spreadsheetURL(subjectID: UUID) -> URL? {
@@ -109,17 +115,37 @@ final class TeacherSession {
         if let firstFailure = failures.first { throw firstFailure }
     }
 
-    /// Syncs every connected Subject, going on with the other Subjects when one fails. Every failure, in Subject order.
+    /// Syncs every connected Subject, going on with the other Subjects when one fails, and keeps each Subject's
+    /// outcome as its `syncError`. Every failure, in Subject order.
     func syncEverySubject() async -> [any Error] {
         var failures: [any Error] = []
         for subjectID in copy.subjects.map(\.subject.id) {
             do {
                 try await syncSubject(subjectID)
+                setSyncError(nil, subjectID: subjectID)
             } catch {
                 failures.append(error)
+                setSyncError(error, subjectID: subjectID)
             }
         }
         return failures
+    }
+
+    /// The failure of the Subject's last push or sync, or nil after one that succeeded (and before any).
+    func syncError(subjectID: UUID) -> (any Error)? {
+        subjectSyncErrors[subjectID]
+    }
+
+    /// Keeps `error` as the Subject's sync failure, or forgets it when nil. A failure is kept only while the Subject
+    /// is on the phone, so a push that ends after its Subject was removed leaves nothing behind.
+    func setSyncError(_ error: (any Error)?, subjectID: UUID) {
+        if let error {
+            guard copy.subjects.contains(where: { $0.subject.id == subjectID }) else { return }
+            subjectSyncErrors[subjectID] = error
+        } else if subjectSyncErrors[subjectID] != nil {
+            // Checked first, so a success with nothing to clear does not count as a change for observers.
+            subjectSyncErrors[subjectID] = nil
+        }
     }
 
     /// Once no other sync is running: pushes the Subject's pending changes, then pulls its lists if nothing is

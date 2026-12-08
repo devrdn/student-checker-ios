@@ -64,7 +64,7 @@ extension TeacherSession {
         let defense = Defense(id: UUID(), studentID: studentID, workID: pair.workID, recordedAt: now(), askedQuestions: asked, grade: grade, note: note)
         let operations = added.map { OutboxOperation.upsertQuestion($0.id) }
             + [.upsertJournal(defense.id), .refreshSummaryCell(studentID: studentID, workID: pair.workID)]
-        await commitAndPush(subjectID: pair.subjectID, operations) {
+        commitAndPush(subjectID: pair.subjectID, operations) {
             $0.questions += added
             $0.defenses.append(defense)
         }
@@ -86,7 +86,7 @@ extension TeacherSession {
         defense.note = note
         let operations = added.map { OutboxOperation.upsertQuestion($0.id) }
             + [.upsertJournal(id), .refreshSummaryCell(studentID: defense.studentID, workID: defense.workID)]
-        await commitAndPush(subjectID: subjectID, operations) { state in
+        commitAndPush(subjectID: subjectID, operations) { state in
             state.questions += added
             if let index = state.defenses.firstIndex(where: { $0.id == id }) { state.defenses[index] = defense }
         }
@@ -107,7 +107,7 @@ extension TeacherSession {
         let operations = [OutboxOperation.deleteJournal(id)]
             + DefenseRules.orderedByRecording(remaining).map { .upsertJournal($0.id) }
             + [.refreshSummaryCell(studentID: defense.studentID, workID: defense.workID)]
-        await commitAndPush(subjectID: subjectID, operations) { $0.defenses.removeAll { $0.id == id } }
+        commitAndPush(subjectID: subjectID, operations) { $0.defenses.removeAll { $0.id == id } }
     }
 
     // MARK: Journal

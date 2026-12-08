@@ -47,6 +47,14 @@ extension TeacherSession {
         syncLoop = SyncLoop(isInForeground: false)
     }
 
+    /// Cancels the sync loop, syncing or waiting, and forgets its bookkeeping; a later request starts a new loop.
+    /// A sync already running goes on to its end, keeping each Subject's `syncError`, but leaves `lastSyncError`
+    /// and the loop's state alone.
+    func stopSyncing() {
+        syncLoop.task?.cancel()
+        syncLoop = SyncLoop(isInForeground: syncLoop.isInForeground)
+    }
+
     /// The failure before may have been the missing network: the next wait is the first one again.
     func networkBecameAvailable() {
         syncLoop.delay = Self.firstRetryDelay
@@ -114,6 +122,8 @@ extension TeacherSession {
             }
             syncLoop.syncsAgain = false
             let failures = await syncEverySubject()
+            // Stopped while syncing: the bookkeeping now belongs to whoever stopped it, or to a loop started since.
+            guard !Task.isCancelled else { return }
             lastSyncError = Self.shownFailure(of: failures)
             if failures.isEmpty {
                 syncLoop.delay = Self.firstRetryDelay

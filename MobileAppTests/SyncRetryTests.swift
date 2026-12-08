@@ -21,6 +21,7 @@ import Testing
 
         func record() async throws {
             _ = try await session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+            await session.waitForPushes()
         }
 
         func settle() async {
@@ -125,6 +126,34 @@ import Testing
         #expect(s.sleeper.requested == seconds(5))
     }
 
+    @Test func stopSyncingCancelsAWaitingRetry() async throws {
+        let s = try await setUp()
+        s.sheets.isOffline = true
+        try await s.record()
+        await s.settle()
+        #expect(s.sleeper.isWaiting)
+
+        s.session.stopSyncing()
+        #expect(!s.session.isSyncLoopRunning)
+
+        // Online again: a retry that still ran would read and write the spreadsheet.
+        s.sheets.isOffline = false
+        let reads = s.sheets.readCount, writes = s.sheets.writeBatchCount
+        s.sleeper.resume()
+        for _ in 0..<100 { await Task.yield() }
+        #expect(s.sheets.readCount == reads)
+        #expect(s.sheets.writeBatchCount == writes)
+        #expect(s.journalRows.isEmpty)
+        #expect(s.pending)
+
+        // A later request starts a new loop.
+        s.session.requestSync()
+        await s.settle()
+        #expect(s.journalRows.count == 1)
+        #expect(!s.pending)
+        #expect(!s.session.isSyncLoopRunning)
+    }
+
     @Test func networkComingBackSyncsAtOnceAndResetsTheDelay() async throws {
         let s = try await setUp()
         s.sheets.isOffline = true
@@ -197,6 +226,7 @@ import Testing
             let work = try #require(session.works(subjectID: subjectID).first)
             try session.startPair(subjectID: subjectID, group: group, subgroup: nil, workID: work.id)
             _ = try await session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+            await session.waitForPushes()
         }
         let journal = world.sheet(.journal)
 
