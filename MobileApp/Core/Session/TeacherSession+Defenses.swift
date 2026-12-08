@@ -19,6 +19,9 @@ struct DefenseRecord: Identifiable, Equatable {
     /// "YYYY-MM-DD"
     let date: String
     let attempt: Int
+    let recordedAt: Date
+    /// What this Defense puts in the Summary cell: its Grade, or "answered/asked", or the rounded score average.
+    let value: String
     let askedQuestions: [AskedQuestion]
     let grade: Int?
     let note: String
@@ -181,7 +184,16 @@ extension TeacherSession {
             id: defense.id, studentID: defense.studentID, studentName: student.fullName, workID: defense.workID,
             date: DefenseRules.day(defense.recordedAt, in: timeZone),
             attempt: DefenseRules.attemptNumbers(of: sameStudentAndWork)[defense.id] ?? 1,
+            recordedAt: defense.recordedAt, value: summaryText(of: defense),
             askedQuestions: defense.askedQuestions, grade: defense.grade, note: defense.note
         )
+    }
+
+    private func summaryText(of defense: Defense) -> String {
+        switch DefenseRules.summaryValue(latest: defense) {
+        case .number(let number): String(Int(number))
+        case .text(let text): text
+        case .empty, .formula: ""
+        }
     }
 }

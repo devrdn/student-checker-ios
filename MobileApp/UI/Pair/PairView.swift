@@ -1,0 +1,179 @@
+import SwiftUI
+
+/// The pair in progress: the Defenses recorded since it started, and the way to record more.
+struct PairView: View {
+    let model: AppModel
+    let session: TeacherSession
+    @Environment(AppRouter.self) private var router
+    @Environment(\.openURL) private var openURL
+    @State private var editor: EditorRequest?
+    @State private var deleting: DefenseRecord?
+    @State private var isConfirmingEnd = false
+    @State private var isSyncing = false
+    @State private var actionError: (any Error)?
+
+    private struct EditorRequest: Identifiable {
+        let id = UUID()
+        let mode: DefenseEditorMode
+    }
+
+    var body: some View {
+        Group {
+            if let pair = session.pair {
+                content(for: pair)
+            }
+        }
+        // The pair ends here, or when a sync finds its Work gone from the spreadsheet.
+        .onChange(of: session.pair == nil) { _, isGone in
+            if isGone, router.path.last == .pair { router.path.removeLast() }
+        }
+    }
+
+    private func content(for pair: Pair) -> some View {
+        let defenses = session.pairDefenses()
+        let workName = session.works(subjectID: pair.subjectID).first { $0.id == pair.workID }?.name ?? ""
+        return List {
+            if let error = actionError ?? session.syncError(subjectID: pair.subjectID) {
+                Section {
+                    ErrorBanner(message: UserMessage.for(error), perform: perform)
+                }
+            }
+            Section {
+                ForEach(defenses) { defense in
+                    Button { editor = EditorRequest(mode: .edit(defense)) } label: {
+                        DefenseRow(defense: defense)
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions {
+                        Button("Delete", role: .destructive) { deleting = defense }
+                    }
+                }
+            } header: {
+                Text(subtitle(of: pair))
+                    .textCase(nil)
+                    .font(.subheadline)
+            }
+        }
+        .overlay {
+            if defenses.isEmpty {
+                ContentUnavailableView("Record the first Defense", systemImage: "checkmark.seal")
+            }
+        }
+        .navigationTitle(workName)
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar { toolbar(for: pair) }
+        .safeAreaInset(edge: .bottom) {
+            FloatingControls {
+                Button { editor = EditorRequest(mode: .new(focusSearch: true)) } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.title3)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .floatingBar()
+                .accessibilityLabel("Find Student")
+                Button { editor = EditorRequest(mode: .new(focusSearch: false)) } label: {
+                    Label("New Defense", systemImage: "plus")
+                        .frame(maxWidth: .infinity)
+                }
+                .primaryActionStyle()
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+        }
+        .sheet(item: $editor) { request in
+            DefenseEditor(mode: request.mode)
+        }
+        .confirmationDialog("Delete this Defense?", isPresented: isConfirmingDelete, titleVisibility: .visible, presenting: deleting) { defense in
+            Button("Delete", role: .destructive) { delete(defense) }
+        } message: { defense in
+            Text("The Defense of \(defense.studentName) is removed from the Journal.")
+        }
+        .confirmationDialog("End this pair?", isPresented: $isConfirmingEnd, titleVisibility: .visible) {
+            Button("End Pair", role: .destructive) { endPair() }
+        } message: {
+            Text("The recorded Defenses stay in the Journal.")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private func toolbar(for pair: Pair) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button(action: sync) {
+                if isSyncing {
+                    ProgressView()
+                } else {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                }
+            }
+            .badge(session.pendingChangeCount(subjectID: pair.subjectID))
+            .disabled(isSyncing)
+            .accessibilityLabel("Sync")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button("Open in Google Sheets", systemImage: "tablecells") { openSpreadsheet(of: pair) }
+                Button("End Pair", systemImage: "stop.circle", role: .destructive) { isConfirmingEnd = true }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel("More")
+        }
+    }
+
+    private var isConfirmingDelete: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+    }
+
+    private func subtitle(of pair: Pair) -> String {
+        let subject = session.subjects.first { $0.id == pair.subjectID }?.name ?? ""
+        let subgroup = pair.subgroup ?? String(localized: "All subgroups")
+        return [subject, pair.group, subgroup].joined(separator: " · ")
+    }
+
+    private func sync() {
+        actionError = nil
+        isSyncing = true
+        Task {
+            try? await session.syncNow()
+            isSyncing = false
+        }
+    }
+
+    private func delete(_ defense: DefenseRecord) {
+        actionError = nil
+        Task {
+            do {
+                try await session.deleteDefense(id: defense.id)
+            } catch {
+                actionError = error
+            }
+        }
+    }
+
+    private func endPair() {
+        actionError = nil
+        session.endPair()
+    }
+
+    private func openSpreadsheet(of pair: Pair) {
+        if let url = session.spreadsheetURL(subjectID: pair.subjectID) { openURL(url) }
+    }
+
+    private func perform(_ action: UserMessage.Action) {
+        switch action {
+        case .signIn:
+            Task {
+                do {
+                    try await model.account.signIn()
+                    actionError = nil
+                    session.requestSync()
+                } catch {
+                    actionError = error
+                }
+            }
+        case .openSpreadsheet:
+            if let pair = session.pair { openSpreadsheet(of: pair) }
+        }
+    }
+}

@@ -12,6 +12,7 @@ struct SubjectView: View {
     @State private var isConnectingToExisting = false
     @State private var isConfirmingDisconnect = false
     @State private var isConfirmingRemoval = false
+    @State private var isStartingPair = false
 
     var body: some View {
         Group {
@@ -69,9 +70,7 @@ struct SubjectView: View {
             try? await session.syncSubject(subjectID)
         }
         .safeAreaInset(edge: .bottom) {
-            Button {
-                // Opens PairSetupSheet(subjectID:) once Task 6 adds it.
-            } label: {
+            Button { isStartingPair = true } label: {
                 Text("Start Pair")
                     .frame(maxWidth: .infinity)
             }
@@ -79,6 +78,9 @@ struct SubjectView: View {
             .disabled(!isConnected || works.isEmpty)
             .padding(.horizontal)
             .padding(.bottom, 8)
+        }
+        .sheet(isPresented: $isStartingPair) {
+            PairSetupSheet(session: session, subjectID: subjectID)
         }
         .sheet(isPresented: $isConnectingToExisting) {
             ConnectExistingSheet { id in

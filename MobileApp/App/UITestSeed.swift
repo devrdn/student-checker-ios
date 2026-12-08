@@ -24,5 +24,25 @@ enum UITestSeed {
         }
         try await session.syncNow()
     }
+
+    /// Launch argument `-UITestPairWithDefenses`, after `seed`: starts a pair for "Web development", Group 21-1, all
+    /// Subgroups, Lab 1 and records two Defenses (Ivanova Anna with grade 8, Petrov Ivan with answers and no grade).
+    /// The route to open on.
+    static func seedPair(_ session: TeacherSession) async throws -> [Route] {
+        guard let subject = session.subjects.first(where: { $0.name == "Web development" }),
+              let lab = session.works(subjectID: subject.id).first(where: { $0.name == "Lab 1" }),
+              let anna = session.students(subjectID: subject.id).first(where: { $0.fullName == "Ivanova Anna" }),
+              let ivan = session.students(subjectID: subject.id).first(where: { $0.fullName == "Petrov Ivan" }) else {
+            throw TeacherSessionError.unknownSubject
+        }
+        try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab.id)
+        _ = try await session.recordDefense(studentID: anna.id, questions: [], grade: 8, note: "")
+        let questions = [
+            AskedQuestionInput(source: .typed("What does a PHP session store?"), result: .answered),
+            AskedQuestionInput(source: .typed("What is a cookie?"), result: .half),
+        ]
+        _ = try await session.recordDefense(studentID: ivan.id, questions: questions, grade: nil, note: "")
+        return [.subject(subject.id), .pair]
+    }
 }
 #endif

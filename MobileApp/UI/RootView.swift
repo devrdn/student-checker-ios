@@ -32,6 +32,11 @@ struct RootView: View {
             }
         }
         .environment(router)
+        #if DEBUG
+        .onChange(of: model.debugLaunchPath) { _, path in
+            if let path { router.path = path }
+        }
+        #endif
     }
 
     @ViewBuilder
@@ -54,19 +59,9 @@ struct RootView: View {
                 PreparedQuestionsView(model: model, session: session, subjectID: subjectID, workID: workID)
             }
         case .pair:
-            RoutePlaceholder(route: route)
-        }
-    }
-}
-
-/// Stands in for the pair screen Task 6 adds.
-private struct RoutePlaceholder: View {
-    let route: Route
-
-    var body: some View {
-        switch route {
-        case .pair: Text("Pair").navigationTitle("Pair")
-        default: EmptyView()
+            if let session = model.session {
+                PairView(model: model, session: session)
+            }
         }
     }
 }
