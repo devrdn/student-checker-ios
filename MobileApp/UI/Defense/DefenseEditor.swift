@@ -144,7 +144,7 @@ struct DefenseEditor: View {
                     .font(.subheadline.weight(.semibold))
                 }
                 if let actionError {
-                    ErrorBanner(message: UserMessage.for(actionError), perform: perform)
+                    ErrorBanner(message: UserMessage.for(actionError), isSigningIn: model.account.isBusy, perform: perform)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,6 +210,12 @@ struct DefenseEditor: View {
         })
     }
 
+    /// The Work's Prepared Questions as they are now: a sync may have removed one the draft asked.
+    private var knownPreparedIDs: Set<UUID> {
+        guard let subjectID, let workID else { return [] }
+        return Set(session.preparedQuestions(subjectID: subjectID, workID: workID).map(\.id))
+    }
+
     private var hasChanges: Bool {
         draft != original
     }
@@ -227,7 +233,7 @@ struct DefenseEditor: View {
     /// Saves on the phone and closes at once; the push to the spreadsheet runs afterwards.
     private func save() {
         actionError = nil
-        guard let inputs = draft.inputs(), let studentID = draft.studentID else {
+        guard let inputs = draft.inputs(knownPreparedIDs: knownPreparedIDs), let studentID = draft.studentID else {
             showsProblems = true
             AccessibilityNotification.Announcement(String(localized: draft.saveLabel)).post()
             return

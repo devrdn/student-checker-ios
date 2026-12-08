@@ -144,6 +144,9 @@
     "Connect the Subject to a spreadsheet first." : {
 
     },
+    "Couldn't sign in" : {
+
+    },
     "Create" : {
 
     },
@@ -319,6 +322,9 @@
 
     },
     "Note" : {
+
+    },
+    "OK" : {
 
     },
     "One full name per line" : {
