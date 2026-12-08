@@ -41,22 +41,6 @@ struct DefenseEditor: View {
         let subjectID = subjectID
         NavigationStack {
             Form {
-                if showsProblems, !draft.problems.isEmpty {
-                    Section {
-                        Label {
-                            Text(draft.saveLabel)
-                        } icon: {
-                            Image(systemName: "exclamationmark.circle.fill")
-                                .foregroundStyle(.orange)
-                        }
-                        .font(.subheadline)
-                    }
-                }
-                if let actionError {
-                    Section {
-                        ErrorBanner(message: UserMessage.for(actionError), perform: perform)
-                    }
-                }
                 Section("Student") {
                     StudentPicker(
                         session: session, subjectID: subjectID, workID: workID,
@@ -96,6 +80,9 @@ struct DefenseEditor: View {
             .navigationTitle(editedRecord == nil ? "New Defense" : "Edit Defense")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
+            // Pinned under the title, outside the scrolling form: Save sits in the toolbar, so what keeps it from
+            // saving must be on screen wherever the teacher has scrolled to.
+            .safeAreaInset(edge: .top, spacing: 0) { messages }
             .safeAreaInset(edge: .bottom) {
                 if let subjectID, let workID {
                     addQuestionBar(subjectID: subjectID, workID: workID)
@@ -134,9 +121,37 @@ struct DefenseEditor: View {
                 .accessibilityLabel("Cancel")
         }
         ToolbarItem(placement: .confirmationAction) {
-            Button(action: save) { Image(systemName: "checkmark") }
+            ConfirmButton(action: save) { Image(systemName: "checkmark") }
                 .accessibilityLabel(Text(draft.saveLabel))
                 .disabled(isSaving)
+        }
+    }
+
+    /// What keeps Save from saving, and a failed save or delete. Content, not a control: no glass.
+    @ViewBuilder
+    private var messages: some View {
+        let problem = showsProblems && !draft.problems.isEmpty
+        if problem || actionError != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                if problem {
+                    Label {
+                        Text(draft.saveLabel)
+                    } icon: {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+                if let actionError {
+                    ErrorBanner(message: UserMessage.for(actionError), perform: perform)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(Color(.systemGroupedBackground))
         }
     }
 
