@@ -52,11 +52,11 @@ struct OfflineSyncTests {
     @Test func specScenarioOfflineThenSync() async throws {
         let s = try await setUp()
         s.sheets.isOffline = true
-        let writesBefore = s.sheets.writeCount
+        let writesBefore = s.sheets.writeBatchCount
         try await s.record(s.shevchenko, answers(.answered, .answered, .half))
 
         #expect(s.journal.count == 1)
-        #expect(s.sheets.writeCount == writesBefore)
+        #expect(s.sheets.writeBatchCount == writesBefore)
         #expect(s.pending)
 
         s.sheets.isOffline = false
@@ -88,7 +88,7 @@ struct OfflineSyncTests {
 
     @Test func retriedDefensePushDoesNotDuplicate() async throws {
         let s = try await setUp()
-        s.sheets.failNextWriteAfterApplying = true
+        s.sheets.failNextBatchAfterApplying = true
         let defense = try await s.record(s.shevchenko, [], grade: 5)
         try await s.session.syncNow()
 

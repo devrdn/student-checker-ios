@@ -58,10 +58,9 @@ enum SummaryLayout {
     /// whose column A holds the Student's ID and the first column from D whose row-1 marker is the Work's ID.
     /// Nil when either is missing.
     static func cell(studentID: UUID, workID: UUID, in rows: [[String]]) -> (row: Int, column: Int)? {
-        let studentMarker = studentID.uuidString, workMarker = workID.uuidString
         guard let markers = rows.first,
-              let row = rows.indices.dropFirst(firstStudentRow).first(where: { rows[$0].first == studentMarker }),
-              let column = markers.indices.dropFirst(firstWorkColumn).first(where: { markers[$0] == workMarker }) else { return nil }
+              let row = rows.indices.dropFirst(firstStudentRow).first(where: { rows[$0].first.flatMap { UUID(sheetCell: $0) } == studentID }),
+              let column = markers.indices.dropFirst(firstWorkColumn).first(where: { UUID(sheetCell: markers[$0]) == workID }) else { return nil }
         return (row, column)
     }
 

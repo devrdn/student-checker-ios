@@ -42,6 +42,41 @@ private struct FakeSheet {
         }
     }
 
+    mutating func writeRow(_ values: [CellContent], at row: Int) throws {
+        guard row >= 0 else { throw GatewayError.indexOutOfRange }
+        setRow(values, at: row)
+    }
+
+    mutating func writeCell(_ content: CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int) throws {
+        guard row >= 0, column >= 0 else { throw GatewayError.indexOutOfRange }
+        modifyCell(row: row, column: column) { cell in
+            cell.content = content
+            switch note {
+            case .keep: break
+            case .set(let text): cell.note = text
+            case .clear: cell.note = nil
+            }
+            if whiteBackground { cell.background = .white }
+        }
+    }
+
+    mutating func apply(_ change: SheetChange) throws {
+        switch change {
+        case .insert(let dimension, let index, _): try insert(dimension, at: index)
+        case .delete(let dimension, let index, _): try delete(dimension, at: index)
+        case .move(let dimension, let from, let to, _): try move(dimension, from: from, to: to)
+        case .writeRow(let values, let row, _): try writeRow(values, at: row)
+        case .writeCell(let content, let note, let whiteBackground, let row, let column, _):
+            try writeCell(content, note: note, whiteBackground: whiteBackground, row: row, column: column)
+        }
+    }
+
+    func displayedColumn(_ column: Int) -> [String] {
+        var texts = cells.indices.map { cell(row: $0, column: column).displayedText }
+        while texts.last == "" { texts.removeLast() }
+        return texts
+    }
+
     var displayedRows: [[String]] {
         Self.trimmed(cells.map { $0.map(\.displayedText) }, empty: "")
     }
@@ -130,12 +165,16 @@ private struct FakeSpreadsheet {
 final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     /// Every gateway call throws `.offline`.
     var isOffline = false
-    /// The next mutating call applies its change, then throws `.offline` and resets (a lost response).
-    var failNextWriteAfterApplying = false
-    /// Mutating gateway calls that applied.
-    private(set) var writeCount = 0
-    /// Reading gateway calls that returned.
-    private(set) var readCount = 0
+    /// The next mutating request throws `.offline` without applying anything, then resets.
+    var failNextBatchBeforeApplying = false
+    /// The next mutating request applies, then throws `.offline` and resets (a lost response).
+    var failNextBatchAfterApplying = false
+    /// The sheet title each reading request read, in order (`""` for `sheetTitles`).
+    private(set) var reads: [String] = []
+    /// For each mutating request that applied, the titles of the sheets it changed.
+    private(set) var writeBatches: [Set<String>] = []
+    var readCount: Int { reads.count }
+    var writeBatchCount: Int { writeBatches.count }
 
     private var spreadsheets: [FakeSpreadsheet] = []
     private var nextNumber = 1
@@ -143,10 +182,9 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     // MARK: Gateway
 
     func createSpreadsheet(title: String) async throws -> SpreadsheetID {
-        try await connect()
-        let id = makeSpreadsheet(title: title)
-        try finishWrite()
-        return id
+        var id: SpreadsheetID?
+        try await write { id = makeSpreadsheet(title: title); return [] }
+        return id!
     }
 
     func url(of spreadsheet: SpreadsheetID) -> URL {
@@ -155,71 +193,90 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
 
     func sheetTitles(in spreadsheet: SpreadsheetID) async throws -> [String] {
         try await connect()
-        return try finishRead(sheetTitles(ofExisting: spreadsheet))
+        return try finishRead("", sheetTitles(ofExisting: spreadsheet))
     }
 
     func addSheet(title: String, rows: [[String]], hiddenRows: Set<Int>, hiddenColumns: Set<Int>, in spreadsheet: SpreadsheetID) async throws {
-        try await connect()
-        try addSheetNow(title: title, rows: rows, hiddenRows: hiddenRows, hiddenColumns: hiddenColumns, in: spreadsheet)
-        try finishWrite()
+        try await write {
+            try addSheetNow(title: title, rows: rows, hiddenRows: hiddenRows, hiddenColumns: hiddenColumns, in: spreadsheet)
+            return [title]
+        }
     }
 
     func readRows(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[String]] {
         try await connect()
-        return try finishRead(withSheet(sheet, in: spreadsheet) { $0.displayedRows })
+        return try finishRead(sheet, withSheet(sheet, in: spreadsheet) { $0.displayedRows })
     }
 
     func readContents(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[CellContent]] {
         try await connect()
-        return try finishRead(withSheet(sheet, in: spreadsheet) { $0.contentRows })
+        return try finishRead(sheet, withSheet(sheet, in: spreadsheet) { $0.contentRows })
+    }
+
+    func readColumn(_ column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws -> [String] {
+        try await connect()
+        return try finishRead(sheet, withSheet(sheet, in: spreadsheet) { $0.displayedColumn(column) })
+    }
+
+    func batchUpdate(_ changes: [SheetChange], in spreadsheet: SpreadsheetID) async throws {
+        guard !changes.isEmpty else { return }
+        try await write {
+            let index = try spreadsheetIndex(spreadsheet)
+            // Applied to a copy, which replaces the spreadsheet only if every change succeeded.
+            var copy = spreadsheets[index]
+            for change in changes {
+                guard let sheetIndex = copy.sheets.firstIndex(where: { $0.title == change.sheet }) else {
+                    throw GatewayError.sheetNotFound(change.sheet)
+                }
+                try copy.sheets[sheetIndex].apply(change)
+            }
+            spreadsheets[index] = copy
+            return Set(changes.map(\.sheet))
+        }
     }
 
     func appendRow(_ values: [CellContent], sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await connect()
-        try mutateSheet(sheet, in: spreadsheet) { $0.setRow(values, at: $0.firstRowAfterContent) }
-        try finishWrite()
+        try await write {
+            try mutateSheet(sheet, in: spreadsheet) { $0.setRow(values, at: $0.firstRowAfterContent) }
+            return [sheet]
+        }
     }
 
     func updateRow(_ values: [CellContent], at row: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await connect()
-        guard row >= 0 else { throw GatewayError.indexOutOfRange }
-        try mutateSheet(sheet, in: spreadsheet) { $0.setRow(values, at: row) }
-        try finishWrite()
+        try await write {
+            try mutateSheet(sheet, in: spreadsheet) { try $0.writeRow(values, at: row) }
+            return [sheet]
+        }
     }
 
     func insert(_ dimension: Dimension, at index: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await connect()
-        try mutateSheet(sheet, in: spreadsheet) { try $0.insert(dimension, at: index) }
-        try finishWrite()
+        try await write {
+            try mutateSheet(sheet, in: spreadsheet) { try $0.insert(dimension, at: index) }
+            return [sheet]
+        }
     }
 
     func delete(_ dimension: Dimension, at index: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await connect()
-        try mutateSheet(sheet, in: spreadsheet) { try $0.delete(dimension, at: index) }
-        try finishWrite()
+        try await write {
+            try mutateSheet(sheet, in: spreadsheet) { try $0.delete(dimension, at: index) }
+            return [sheet]
+        }
     }
 
     func move(_ dimension: Dimension, from: Int, to: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await connect()
-        try mutateSheet(sheet, in: spreadsheet) { try $0.move(dimension, from: from, to: to) }
-        try finishWrite()
+        try await write {
+            try mutateSheet(sheet, in: spreadsheet) { try $0.move(dimension, from: from, to: to) }
+            return [sheet]
+        }
     }
 
     func writeCell(_ content: CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int, sheet: String, in spreadsheet: SpreadsheetID) async throws {
-        try await connect()
-        guard row >= 0, column >= 0 else { throw GatewayError.indexOutOfRange }
-        try mutateSheet(sheet, in: spreadsheet) { sheet in
-            sheet.modifyCell(row: row, column: column) { cell in
-                cell.content = content
-                switch note {
-                case .keep: break
-                case .set(let text): cell.note = text
-                case .clear: cell.note = nil
-                }
-                if whiteBackground { cell.background = .white }
+        try await write {
+            try mutateSheet(sheet, in: spreadsheet) {
+                try $0.writeCell(content, note: note, whiteBackground: whiteBackground, row: row, column: column)
             }
+            return [sheet]
         }
-        try finishWrite()
     }
 
     // MARK: Teacher's view of the spreadsheet (never offline, never counted)
@@ -312,15 +369,22 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         if isOffline { throw GatewayError.offline }
     }
 
-    private func finishRead<T>(_ result: T) -> T {
-        readCount += 1
+    private func finishRead<T>(_ sheet: String, _ result: T) -> T {
+        reads.append(sheet)
         return result
     }
 
-    private func finishWrite() throws {
-        writeCount += 1
-        if failNextWriteAfterApplying {
-            failNextWriteAfterApplying = false
+    /// Every mutating request: connect, the before-flag, apply (all or nothing), log the sheets it changed,
+    /// the after-flag. `apply` returns the titles of the sheets it changed.
+    private func write(_ apply: () throws -> Set<String>) async throws {
+        try await connect()
+        if failNextBatchBeforeApplying {
+            failNextBatchBeforeApplying = false
+            throw GatewayError.offline
+        }
+        writeBatches.append(try apply())
+        if failNextBatchAfterApplying {
+            failNextBatchAfterApplying = false
             throw GatewayError.offline
         }
     }

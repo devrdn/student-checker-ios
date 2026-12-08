@@ -121,7 +121,7 @@ extension TeacherSession {
         let questions = DefenseRules.questionLines(defense.askedQuestions)
         let comments = DefenseRules.noteLines(defense.note).map { "• \($0)" }
         return [
-            .text(defense.id.uuidString), .text(record.date), .text(student.id.uuidString), .text(student.fullName),
+            .id(defense.id), .text(record.date), .id(student.id), .text(student.fullName),
             .text(student.group), student.subgroup.map(CellContent.text) ?? .empty, .text(work.name),
             .number(Double(record.attempt)), defense.grade.map { .number(Double($0)) } ?? .empty,
             DefenseRules.answeredSummary(of: defense.askedQuestions),

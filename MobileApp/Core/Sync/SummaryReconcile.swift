@@ -41,7 +41,7 @@ extension TeacherSession {
         /// Writes the Student's Work cell from the Defenses still on the phone (value and note); the background
         /// stays the sheet's. Nothing when the Student has no Defense of the Work.
         func refill(row: Int, column: Int, studentID: UUID) async throws {
-            guard let workID = UUID(uuidString: summary.text(row: 0, column: column)),
+            guard let workID = UUID(sheetCell: summary.text(row: 0, column: column)),
                   let cell = summaryCell(studentID: studentID, workID: workID, in: state) else { return }
             try await gateway.writeCell(cell.value, note: .set(cell.note), whiteBackground: false, row: row, column: column, sheet: sheet, in: spreadsheet)
         }
@@ -67,7 +67,7 @@ extension TeacherSession {
                 // being added are filled when they are inserted; rows being removed are left alone.
                 let staying = Set(target.students.map(\.id))
                 for row in summary.appRows {
-                    guard let studentID = UUID(uuidString: summary.text(row: row, column: 0)), staying.contains(studentID) else { continue }
+                    guard let studentID = UUID(sheetCell: summary.text(row: row, column: 0)), staying.contains(studentID) else { continue }
                     try await refill(row: row, column: column, studentID: studentID)
                 }
             }
@@ -191,25 +191,34 @@ private struct SummaryModel {
     }
 
     var appColumns: [Int] {
-        (SummaryLayout.firstWorkColumn..<rows[0].count).filter { column in
-            let marker = text(row: 0, column: column)
-            return marker == SummaryLayout.labTotalMarker || UUID(uuidString: marker) != nil
-        }
+        (SummaryLayout.firstWorkColumn..<rows[0].count).filter { columnMarker($0) != nil }
     }
 
     var appRows: [Int] {
-        (SummaryLayout.firstStudentRow..<max(rows.count, SummaryLayout.firstStudentRow)).filter { UUID(uuidString: text(row: $0, column: 0)) != nil }
+        (SummaryLayout.firstStudentRow..<max(rows.count, SummaryLayout.firstStudentRow)).filter { rowID($0) != nil }
     }
 
-    var columnIDs: [String] { appColumns.map { text(row: 0, column: $0) } }
-    var rowIDs: [String] { appRows.map { text(row: $0, column: 0) } }
+    /// The app marker in row 1 of `column` by the ID rule: the canonical `uuidString` or `LAB_TOTAL`; nil for the teacher's column.
+    private func columnMarker(_ column: Int) -> String? {
+        let text = text(row: 0, column: column)
+        if text.trimmingCharacters(in: .whitespacesAndNewlines) == SummaryLayout.labTotalMarker { return SummaryLayout.labTotalMarker }
+        return UUID(sheetCell: text)?.uuidString
+    }
+
+    /// The Student ID in column A of `row` by the ID rule, canonical; nil for the teacher's row.
+    private func rowID(_ row: Int) -> String? {
+        UUID(sheetCell: text(row: row, column: 0))?.uuidString
+    }
+
+    var columnIDs: [String] { appColumns.compactMap(columnMarker) }
+    var rowIDs: [String] { appRows.compactMap(rowID) }
 
     /// Only valid once the column steps are done; Lab Total is always among the target columns.
-    var labTotalColumn: Int { appColumns.first { text(row: 0, column: $0) == SummaryLayout.labTotalMarker }! }
+    var labTotalColumn: Int { appColumns.first { columnMarker($0) == SummaryLayout.labTotalMarker }! }
 
     /// The formula over the Lab columns as they stand now, from the first to the last.
     func labTotalFormula(row: Int, labIDs: Set<String>) -> String {
-        let labColumns = appColumns.filter { labIDs.contains(text(row: 0, column: $0)) }
+        let labColumns = appColumns.filter { columnMarker($0).map(labIDs.contains) ?? false }
         let range = labColumns.first.map { $0...labColumns.last! }
         return SummaryLayout.labTotalFormula(row: row, labColumns: range)
     }

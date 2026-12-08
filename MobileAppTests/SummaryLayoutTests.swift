@@ -157,10 +157,10 @@ struct SummaryLayoutTests {
     @Test func lostInsertResponseLeavesNoDuplicates() async throws {
         let s = try await setUp()
 
-        s.sheets.failNextWriteAfterApplying = true
+        s.sheets.failNextBatchAfterApplying = true
         let lab3 = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
         try await s.session.syncNow()
-        s.sheets.failNextWriteAfterApplying = true
+        s.sheets.failNextBatchAfterApplying = true
         let kovalenko = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kovalenko Olha", group: "21-1", subgroup: nil)
         try await s.session.syncNow()
 

@@ -83,7 +83,7 @@ extension TeacherSession {
             try await upsertRow(id: id, [.text(work.name), .text(work.kind.rawValue)], in: .works, connection)
         case .upsertQuestion(let id):
             guard let question = state.questions.first(where: { $0.id == id }) else { return }
-            try await upsertRow(id: id, [.text(question.workID.uuidString), .text(question.text)], in: .questions, connection)
+            try await upsertRow(id: id, [.id(question.workID), .text(question.text)], in: .questions, connection)
         case .deleteQuestion(let id):
             try await deleteRow(id: id, in: .questions, connection)
         case .upsertJournal(let id):
@@ -117,7 +117,7 @@ extension TeacherSession {
     /// Overwrites the row whose ID cell holds `id`, or appends a new row.
     private func upsertRow(id: UUID, _ values: [CellContent], in kind: SheetKind, _ connection: SpreadsheetConnection) async throws {
         let sheet = connection.title(of: kind)
-        let cells = [CellContent.text(id.uuidString)] + values
+        let cells = [CellContent.id(id)] + values
         if let row = try await rowIndex(of: id, sheet: sheet, connection.spreadsheetID) {
             try await gateway.updateRow(cells, at: row, sheet: sheet, in: connection.spreadsheetID)
         } else {
@@ -132,10 +132,10 @@ extension TeacherSession {
         try await gateway.delete(.rows, at: row, sheet: sheet, in: connection.spreadsheetID)
     }
 
-    /// The data row (below the header) whose first cell holds `id`, in any letter case and with any spaces around it.
+    /// The data row (below the header) whose first cell holds `id` by the ID rule.
     private func rowIndex(of id: UUID, sheet: String, _ spreadsheet: SpreadsheetID) async throws -> Int? {
         try await gateway.readRows(sheet: sheet, in: spreadsheet).dropFirst().firstIndex { cells in
-            cells.first.flatMap { UUID(uuidString: $0.trimmingCharacters(in: .whitespaces)) } == id
+            cells.first.flatMap { UUID(sheetCell: $0) } == id
         }
     }
 }

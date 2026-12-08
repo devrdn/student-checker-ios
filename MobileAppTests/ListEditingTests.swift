@@ -77,11 +77,11 @@ struct ListEditingTests {
         let world = try TestWorld()
         let (subject, spreadsheet) = try await world.connectedSubject()
         world.sheets.isOffline = true
-        let writesBefore = world.sheets.writeCount
+        let writesBefore = world.sheets.writeBatchCount
 
         let student = try await world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
 
-        #expect(world.sheets.writeCount == writesBefore)
+        #expect(world.sheets.writeBatchCount == writesBefore)
         #expect(world.session.hasPendingChanges(subjectID: subject.id))
 
         world.sheets.isOffline = false
@@ -107,7 +107,7 @@ struct ListEditingTests {
     @Test func retriedPushDoesNotDuplicate() async throws {
         let world = try TestWorld()
         let (subject, spreadsheet) = try await world.connectedSubject()
-        world.sheets.failNextWriteAfterApplying = true
+        world.sheets.failNextBatchAfterApplying = true
 
         let student = try await world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "21-1", subgroup: nil)
         #expect(world.session.hasPendingChanges(subjectID: subject.id))

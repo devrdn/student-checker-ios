@@ -44,7 +44,7 @@ struct DeviceFootprintTests {
         let s = try await setUp()
         let defense = try await s.record(grade: 7)
         try await s.session.syncNow()
-        let writesBefore = s.sheets.writeCount
+        let writesBefore = s.sheets.writeBatchCount
 
         try s.session.removeSubject(subjectID: s.subject.id)
 
@@ -52,7 +52,7 @@ struct DeviceFootprintTests {
         #expect(s.session.pair == nil)
         #expect(s.journal.count == 2)
         #expect(s.journal[1].first == defense.id.uuidString)
-        #expect(s.sheets.writeCount == writesBefore)
+        #expect(s.sheets.writeBatchCount == writesBefore)
     }
 
     @Test func removeWithPendingChangesNeedsConfirmation() async throws {

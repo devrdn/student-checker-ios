@@ -88,15 +88,15 @@ extension TeacherSession {
         for (row, cells) in try await dataRows(.questions, connection, spreadsheet) {
             let text = cells.cell(2).trimmingCharacters(in: .whitespacesAndNewlines)
             let workCell = normalizedName(cells.cell(1))
-            let work = UUID(uuidString: workCell).flatMap { id in works.first { $0.id == id } }
+            let work = UUID(sheetCell: workCell).flatMap { id in works.first { $0.id == id } }
                 ?? works.first { $0.name.caseInsensitiveCompare(workCell) == .orderedSame }
             guard !text.isEmpty, let work else { continue }
 
-            let existing = UUID(uuidString: cells.cell(0)).flatMap { seen.contains($0) ? nil : $0 }
+            let existing = UUID(sheetCell: cells.cell(0)).flatMap { seen.contains($0) ? nil : $0 }
             let id = existing ?? UUID()
             seen.insert(id)
-            if existing == nil || workCell != work.id.uuidString {
-                try await gateway.updateRow([.text(id.uuidString), .text(work.id.uuidString)], at: row, sheet: title, in: spreadsheet)
+            if existing == nil || UUID(sheetCell: workCell) != work.id {
+                try await gateway.updateRow([.id(id), .id(work.id)], at: row, sheet: title, in: spreadsheet)
             }
             questions.append(PreparedQuestion(id: id, workID: work.id, text: text))
         }
@@ -105,12 +105,12 @@ extension TeacherSession {
 
     /// The ID in a row's first cell if it is a UUID not used by an earlier row; otherwise a new one, written back.
     private func claimID(_ cell: String, seen: inout Set<UUID>, row: Int, sheet: String, _ spreadsheet: SpreadsheetID) async throws -> UUID {
-        if let id = UUID(uuidString: cell), !seen.contains(id) {
+        if let id = UUID(sheetCell: cell), !seen.contains(id) {
             seen.insert(id)
             return id
         }
         let id = UUID()
-        try await gateway.updateRow([.text(id.uuidString)], at: row, sheet: sheet, in: spreadsheet)
+        try await gateway.updateRow([.id(id)], at: row, sheet: sheet, in: spreadsheet)
         seen.insert(id)
         return id
     }
