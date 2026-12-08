@@ -26,8 +26,9 @@ final class TeacherSession {
     /// The failure that stopped the last sync, or nil after a sync that succeeded. Set only by the sync loop, by
     /// `syncNow()` and by the push after a change (TeacherSession+AutoSync.swift, Push.swift).
     var lastSyncError: (any Error)?
-    /// Each Subject's sync failure: that of its last push or sync, removed after one that succeeded. Set only
-    /// through `setSyncError(_:subjectID:)`, by `syncEverySubject()` and by the push after a change (Push.swift).
+    /// Each Subject's sync failure: that of its last push or sync, removed after one that succeeded and when the
+    /// Subject is disconnected or removed. Set only through `setSyncError(_:subjectID:)`, by `refreshSubject(_:)` (the
+    /// sync loop, `syncNow()`, pull to refresh, connecting) and by the push after a change (Push.swift).
     private(set) var subjectSyncErrors: [UUID: any Error] = [:]
     /// The pushes started by changes that have not ended yet (Push.swift).
     @ObservationIgnored var backgroundPushes = BackgroundPushes()
@@ -83,10 +84,12 @@ final class TeacherSession {
         try await connect(subject, to: usesUnprefixed ? unprefixed : SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: subject.name))
     }
 
-    /// Keeps the spreadsheet and its sheets; only the phone forgets the connection.
+    /// Keeps the spreadsheet and its sheets; only the phone forgets the connection, and the Subject's sync failure
+    /// with it.
     func disconnect(subjectID: UUID) throws {
         _ = try subjectState(subjectID)
         commit { $0.subjects[$0.indexOfSubject(subjectID)].subject.connection = nil }
+        setSyncError(nil, subjectID: subjectID)
     }
 
     /// Deletes the Subject's lists, Defenses and pending changes from the phone (and the pair, if it is the Subject's);
@@ -119,16 +122,14 @@ final class TeacherSession {
     }
 
     /// Syncs every connected Subject, going on with the other Subjects when one fails, and keeps each Subject's
-    /// outcome as its `syncError`. Every failure, in Subject order.
+    /// outcome as its `syncError` (`refreshSubject(_:)`). Every failure, in Subject order.
     func syncEverySubject() async -> [any Error] {
         var failures: [any Error] = []
         for subjectID in copy.subjects.map(\.subject.id) {
             do {
-                try await syncSubject(subjectID)
-                setSyncError(nil, subjectID: subjectID)
+                try await refreshSubject(subjectID)
             } catch {
                 failures.append(error)
-                setSyncError(error, subjectID: subjectID)
             }
         }
         return failures
@@ -151,6 +152,18 @@ final class TeacherSession {
         }
     }
 
+    /// Syncs one Subject (pull to refresh, connecting) and keeps the outcome as its `syncError`; rethrows a failure.
+    /// Waits for the sync gate, so it must never run inside work the gate already runs.
+    func refreshSubject(_ subjectID: UUID) async throws {
+        do {
+            try await syncSubject(subjectID)
+            setSyncError(nil, subjectID: subjectID)
+        } catch {
+            setSyncError(error, subjectID: subjectID)
+            throw error
+        }
+    }
+
     /// Once no other sync is running: pushes the Subject's pending changes, then pulls its lists if nothing is
     /// left pending. Does nothing for a Subject that is not connected.
     func syncSubject(_ subjectID: UUID) async throws {
@@ -170,7 +183,7 @@ final class TeacherSession {
         _ = try disconnectedSubject(subject.id)
         commit { $0.subjects[$0.indexOfSubject(subject.id)].subject.connection = connection }
         // Changes made before a disconnect are still pending: they go to this spreadsheet before the pull.
-        try await syncSubject(subject.id)
+        try await refreshSubject(subject.id)
     }
 
     private func ensureSheets(of connection: SpreadsheetConnection) async throws {

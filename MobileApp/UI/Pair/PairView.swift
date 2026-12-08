@@ -35,7 +35,7 @@ struct PairView: View {
         return List {
             if let error = actionError ?? session.syncError(subjectID: pair.subjectID) {
                 Section {
-                    ErrorBanner(message: UserMessage.for(error), perform: perform)
+                    ErrorBanner(message: UserMessage.for(error), isSigningIn: model.account.isBusy, perform: perform)
                 }
             }
             Section {

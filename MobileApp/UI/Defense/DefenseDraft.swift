@@ -68,11 +68,20 @@ struct DefenseDraft: Equatable {
         }
     }
 
-    /// The questions to save, in order; nil while the draft has a problem.
-    func inputs() -> [AskedQuestionInput]? {
+    /// The questions to save, in order; nil while the draft has a problem. `knownPreparedIDs` are the Work's Prepared
+    /// Questions as they are now: one a sync removed while the draft was open is saved by its text, which the core
+    /// matches to a Prepared Question of the same text or adds as a new one.
+    func inputs(knownPreparedIDs: Set<UUID>) -> [AskedQuestionInput]? {
         guard problems.isEmpty else { return nil }
         return questions.compactMap { question in
-            question.result.map { AskedQuestionInput(source: question.source, result: $0) }
+            question.result.map { AskedQuestionInput(source: Self.savedSource(of: question, knownPreparedIDs: knownPreparedIDs), result: $0) }
         }
+    }
+
+    private static func savedSource(of question: DraftQuestion, knownPreparedIDs: Set<UUID>) -> QuestionSource {
+        if case .prepared(let id) = question.source, !knownPreparedIDs.contains(id) {
+            return .typed(question.text)
+        }
+        return question.source
     }
 }

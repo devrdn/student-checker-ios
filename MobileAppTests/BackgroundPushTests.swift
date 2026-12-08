@@ -120,4 +120,57 @@ struct BackgroundPushTests {
         #expect(world.session.syncError(subjectID: a.subject.id) == nil)
         #expect(journalRows(world, a).count == 1)
     }
+
+    // MARK: Refreshing, connecting and disconnecting one Subject
+
+    @Test func refreshClearsTheSubjectsErrorOnceItSyncs() async throws {
+        let (world, a, b) = try await twoSubjectsWithAMissingJournal()
+
+        world.sheets.teacherRenameSheet("Old journal", to: world.sheet(.journal), in: a.spreadsheet)
+        try await world.session.refreshSubject(a.subject.id)
+
+        #expect(world.session.syncError(subjectID: a.subject.id) == nil)
+        #expect(world.session.syncError(subjectID: b.subject.id) == nil)
+        #expect(journalRows(world, a).count == 1)
+    }
+
+    @Test func failedRefreshShowsOnItsSubject() async throws {
+        let world = try TestWorld()
+        let a = try await classroom(world, "Web development")
+        let b = try await classroom(world, "Databases", student: "Antonenko Ivan", group: "21-2")
+        world.sheets.teacherRenameSheet(world.sheet(.students), to: "Old students", in: a.spreadsheet)
+
+        await #expect(throws: GatewayError.sheetNotFound(world.sheet(.students))) {
+            try await world.session.refreshSubject(a.subject.id)
+        }
+
+        #expect(world.session.syncError(subjectID: a.subject.id) as? GatewayError == .sheetNotFound(world.sheet(.students)))
+        #expect(world.session.syncError(subjectID: b.subject.id) == nil)
+    }
+
+    @Test func disconnectClearsTheSubjectsError() async throws {
+        let (world, a, _) = try await twoSubjectsWithAMissingJournal()
+
+        try world.session.disconnect(subjectID: a.subject.id)
+
+        #expect(world.session.syncError(subjectID: a.subject.id) == nil)
+    }
+
+    @Test func connectKeepsTheOutcomeOfItsSyncOnTheSubject() async throws {
+        let (world, a, _) = try await twoSubjectsWithAMissingJournal()
+        let session = world.session
+        try session.disconnect(subjectID: a.subject.id)
+        world.sheets.teacherRenameSheet("Old journal", to: world.sheet(.journal), in: a.spreadsheet)
+
+        // Connecting again pushes the pending Defense, and that push fails.
+        world.sheets.failNextBatchBeforeApplying = true
+        await #expect(throws: GatewayError.offline) {
+            try await session.connectToExistingSpreadsheet(subjectID: a.subject.id, spreadsheetID: a.spreadsheet)
+        }
+        #expect(session.syncError(subjectID: a.subject.id) as? GatewayError == .offline)
+
+        try await session.refreshSubject(a.subject.id)
+        #expect(session.syncError(subjectID: a.subject.id) == nil)
+        #expect(journalRows(world, a).count == 1)
+    }
 }

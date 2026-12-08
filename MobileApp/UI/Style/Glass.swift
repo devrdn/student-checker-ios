@@ -18,16 +18,6 @@ extension View {
         }
     }
 
-    /// A button beside the primary one, such as Search next to New Defense.
-    @ViewBuilder
-    func secondaryActionStyle() -> some View {
-        if #available(iOS 26.0, *) {
-            buttonStyle(.glass)
-        } else {
-            buttonStyle(.bordered)
-        }
-    }
-
     /// A custom control floating over content, such as the + Question bar.
     @ViewBuilder
     func floatingBar() -> some View {

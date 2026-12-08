@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The questions the teacher prepared for one Work: add one at the top, swipe to delete.
+/// The questions the teacher prepared for one Work: add one at the top, swipe to remove (after a confirmation).
 struct PreparedQuestionsView: View {
     let model: AppModel
     let session: TeacherSession
@@ -8,6 +8,7 @@ struct PreparedQuestionsView: View {
     let workID: UUID
     @Environment(\.openURL) private var openURL
     @State private var newQuestion = ""
+    @State private var removing: PreparedQuestion?
     @State private var actionError: (any Error)?
 
     var body: some View {
@@ -15,7 +16,7 @@ struct PreparedQuestionsView: View {
         List {
             if let actionError {
                 Section {
-                    ErrorBanner(message: UserMessage.for(actionError), perform: perform)
+                    ErrorBanner(message: UserMessage.for(actionError), isSigningIn: model.account.isBusy, perform: perform)
                 }
             }
             Section {
@@ -31,7 +32,7 @@ struct PreparedQuestionsView: View {
                 ForEach(questions) { question in
                     Text(question.text)
                         .swipeActions {
-                            Button("Delete", role: .destructive) { remove(question) }
+                            Button("Remove", role: .destructive) { removing = question }
                         }
                 }
             } footer: {
@@ -43,6 +44,15 @@ struct PreparedQuestionsView: View {
         .navigationTitle(session.works(subjectID: subjectID).first { $0.id == workID }?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: newQuestion) { actionError = nil }
+        .confirmationDialog("Remove this question from the Work?", isPresented: isConfirmingRemoval, titleVisibility: .visible, presenting: removing) { question in
+            Button("Remove", role: .destructive) { remove(question) }
+        } message: { _ in
+            Text("Defenses that already asked it keep it.")
+        }
+    }
+
+    private var isConfirmingRemoval: Binding<Bool> {
+        Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
     }
 
     private func add() {

@@ -24,6 +24,8 @@ import UIKit
     var isBusy: Bool { runningFlows > 0 }
 
     private var runningFlows = 0
+    /// An interactive sign-in runs or waits for an earlier flow; a second one is not queued behind it.
+    @ObservationIgnored private var isSigningIn = false
     /// The Google Sign-In flow (silent restore or interactive sign-in) started last. Google Sign-In keeps the completion
     /// of one flow only, so overlapping flows would hand one flow's result to the other and never finish the other;
     /// every new flow waits for this one to end first.
@@ -53,13 +55,22 @@ import UIKit
     }
 
     /// Presents Google's sign-in from the key window's root view controller (or what it presents) with `sheetsScope`,
-    /// once a restore in flight has ended. Returns without a change when the teacher cancels.
+    /// once a restore in flight has ended. Returns without a change when the teacher cancels, while another sign-in
+    /// runs or waits (a second tap), and when the teacher is signed in by the time earlier flows have ended (a restore
+    /// that succeeded meanwhile).
     /// Throws GoogleAccountError.sheetsAccessNotGranted (and signs out) when the teacher unticks Sheets access.
     func signIn() async throws {
-        guard state != .notConfigured else { return }
+        guard state != .notConfigured, !isSigningIn else { return }
+        isSigningIn = true
         runningFlows += 1
-        defer { runningFlows -= 1 }
-        try await afterEarlierFlows { try await self.presentSignIn() }.value
+        defer {
+            runningFlows -= 1
+            isSigningIn = false
+        }
+        try await afterEarlierFlows {
+            if case .signedIn = self.state { return }
+            try await self.presentSignIn()
+        }.value
     }
 
     func signOut() {

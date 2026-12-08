@@ -11,7 +11,7 @@ struct DefenseDraftTests {
     @Test func emptyDraftNeedsAStudentFirst() {
         let draft = DefenseDraft()
         #expect(draft.problems == [.noStudent, .noQuestions])
-        #expect(draft.inputs() == nil)
+        #expect(draft.inputs(knownPreparedIDs: []) == nil)
         #expect(label(draft) == "Choose a Student")
     }
 
@@ -28,7 +28,7 @@ struct DefenseDraftTests {
         ])
         #expect(draft.problems == [.unmarked(count: 1)])
         #expect(label(draft) == "Mark 1 question")
-        #expect(draft.inputs() == nil)
+        #expect(draft.inputs(knownPreparedIDs: []) == nil)
     }
 
     @Test func severalUnmarkedQuestionsAreCounted() {
@@ -48,9 +48,22 @@ struct DefenseDraftTests {
         ])
         #expect(draft.problems.isEmpty)
         #expect(label(draft) == "Save")
-        #expect(draft.inputs() == [
+        #expect(draft.inputs(knownPreparedIDs: [preparedID]) == [
             AskedQuestionInput(source: .prepared(preparedID), result: .half),
             AskedQuestionInput(source: .typed("Why?"), result: .score(7)),
+        ])
+    }
+
+    @Test func preparedQuestionGoneFromTheWorkIsSavedAsTyped() {
+        let keptID = UUID()
+        let removedID = UUID()
+        let draft = DefenseDraft(studentID: UUID(), questions: [
+            DraftQuestion(source: .prepared(keptID), text: "What does a PHP session store?", result: .answered),
+            DraftQuestion(source: .prepared(removedID), text: "What is a cookie?", result: .half),
+        ])
+        #expect(draft.inputs(knownPreparedIDs: [keptID]) == [
+            AskedQuestionInput(source: .prepared(keptID), result: .answered),
+            AskedQuestionInput(source: .typed("What is a cookie?"), result: .half),
         ])
     }
 
@@ -59,7 +72,7 @@ struct DefenseDraftTests {
             DraftQuestion(source: .typed("A"), text: "A", result: .notAnswered),
         ], grade: nil, note: "")
         #expect(draft.problems.isEmpty)
-        #expect(draft.inputs() == [AskedQuestionInput(source: .typed("A"), result: .notAnswered)])
+        #expect(draft.inputs(knownPreparedIDs: []) == [AskedQuestionInput(source: .typed("A"), result: .notAnswered)])
     }
 
     @Test func editingKeepsResults() {
@@ -75,7 +88,7 @@ struct DefenseDraftTests {
         #expect(draft.studentID == studentID)
         #expect(draft.grade == 6)
         #expect(draft.note == "Good")
-        #expect(draft.inputs() == [
+        #expect(draft.inputs(knownPreparedIDs: []) == [
             AskedQuestionInput(source: .typed("A"), result: .answered),
             AskedQuestionInput(source: .typed("B"), result: .notAnswered),
         ])

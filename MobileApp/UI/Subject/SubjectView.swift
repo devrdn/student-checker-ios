@@ -28,7 +28,7 @@ struct SubjectView: View {
         return List {
             if let error = actionError ?? session.syncError(subjectID: subjectID) {
                 Section {
-                    ErrorBanner(message: UserMessage.for(error), perform: perform)
+                    ErrorBanner(message: UserMessage.for(error), isSigningIn: model.account.isBusy, perform: perform)
                 }
             }
             Section("Spreadsheet") {
@@ -67,7 +67,8 @@ struct SubjectView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             actionError = nil
-            try? await session.syncSubject(subjectID)
+            // The outcome shows as the Subject's sync error.
+            try? await session.refreshSubject(subjectID)
         }
         .safeAreaInset(edge: .bottom) {
             Button { isStartingPair = true } label: {

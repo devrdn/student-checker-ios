@@ -64,7 +64,7 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(rows.count, 1)
         XCTAssertTrue(rows.firstMatch.label.contains("Petrov Ivan"))
-        XCTAssertFalse(app.buttons["saveDefense"].exists)
+        XCTAssertTrue(app.buttons["saveDefense"].waitForNonExistence(timeout: 5))
         // The pending count reads through the Pair header line: the toolbar badge is not exposed to XCUITest.
         let pending = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ changes? waiting to sync")).firstMatch
         XCTAssertTrue(pending.waitForExistence(timeout: 5))

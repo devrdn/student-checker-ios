@@ -3,6 +3,8 @@ import SwiftUI
 /// The person icon in the Subjects toolbar: sign in and out, and (in Debug builds) the Google Sheets check.
 struct AccountMenu: View {
     let model: AppModel
+    /// A sign-in from this menu failed; shown as an alert, since no Subject's banner is on screen here.
+    @State private var signInError: (any Error)?
     #if DEBUG
     @State private var isShowingSheetCheck = false
     #endif
@@ -38,6 +40,14 @@ struct AccountMenu: View {
                 .accessibilityLabel("Account")
             }
         }
+        .alert("Couldn't sign in", isPresented: isShowingSignInError, presenting: signInError.map { UserMessage.for($0) }) { message in
+            if message.action == .signIn {
+                Button("Sign In") { Task { await signIn() } }
+            }
+            Button("OK", role: .cancel) {}
+        } message: { message in
+            Text(message.text)
+        }
         #if DEBUG
         .sheet(isPresented: $isShowingSheetCheck) {
             SheetCheckView(model: model)
@@ -45,13 +55,18 @@ struct AccountMenu: View {
         #endif
     }
 
+    private var isShowingSignInError: Binding<Bool> {
+        Binding(get: { signInError != nil }, set: { if !$0 { signInError = nil } })
+    }
+
     /// Signing out stopped the sync loop, so a successful sign-in starts it again.
     private func signIn() async {
+        signInError = nil
         do {
             try await model.account.signIn()
             model.session?.requestSync()
         } catch {
-            // The teacher sees the failure as a banner on the Subject that needs the account.
+            signInError = error
         }
     }
 }
