@@ -22,6 +22,18 @@ nonisolated enum SheetsJSON {
         var sheetId: Int
         var title: String
         var gridProperties: GridProperties?
+
+        private enum CodingKeys: String, CodingKey {
+            case sheetId, title, gridProperties
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            // Google may leave out a field at its default value, and the first sheet's ID is often 0.
+            sheetId = try container.decodeIfPresent(Int.self, forKey: .sheetId) ?? 0
+            title = try container.decode(String.self, forKey: .title)
+            gridProperties = try container.decodeIfPresent(GridProperties.self, forKey: .gridProperties)
+        }
     }
 
     struct GridProperties: Codable {
@@ -54,7 +66,14 @@ nonisolated enum SheetsJSON {
     }
 
     struct CellFormat: Codable {
+        /// Deprecated by Google, but still read by older clients.
         var backgroundColor: Color?
+        /// Wins over `backgroundColor`; the Sheets UI stores a fill here.
+        var backgroundColorStyle: ColorStyle?
+    }
+
+    struct ColorStyle: Codable {
+        var rgbColor: Color?
     }
 
     /// Each channel from 0 to 1.

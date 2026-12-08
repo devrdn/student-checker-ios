@@ -567,11 +567,14 @@ import Testing
         #expect(sent.map(\.kind) == ["updateCells", "updateCells", "updateCells"])
         try #require(sent.count == 3)
         let text: NSDictionary = ["userEnteredValue": ["stringValue": "A"]]
-        let white: NSDictionary = ["backgroundColor": ["red": 1, "green": 1, "blue": 1]]
+        // Google reads backgroundColorStyle before the deprecated backgroundColor, and the Sheets UI fills only the
+        // style: both are set, or a cell the teacher coloured by hand keeps its colour.
+        let white: NSDictionary = ["backgroundColor": ["red": 1, "green": 1, "blue": 1],
+                                   "backgroundColorStyle": ["rgbColor": ["red": 1, "green": 1, "blue": 1]]]
         let noted: NSDictionary = ["userEnteredValue": ["numberValue": 5], "note": "n", "userEnteredFormat": white]
         #expect(sent[0].value == ["start": Self.start(3, row: 2, column: 3), "rows": [["values": [text]]], "fields": "userEnteredValue"])
         #expect(sent[1].value == ["start": Self.start(3, row: 2, column: 4), "rows": [["values": [noted]]],
-                                  "fields": "userEnteredValue,note,userEnteredFormat.backgroundColor"])
+                                  "fields": "userEnteredValue,note,userEnteredFormat.backgroundColor,userEnteredFormat.backgroundColorStyle"])
         #expect(sent[2].value == ["start": Self.start(3, row: 2, column: 5), "rows": [["values": [NSDictionary()]]],
                                   "fields": "userEnteredValue,note"])
     }
@@ -656,6 +659,24 @@ import Testing
         let requests = transport.requests
         try #require(requests.count == 3)
         #expect(try updatedSheetIDs(requests[2]) == [1, 9])
+    }
+
+    @Test func sheetWithoutSheetIdIsSheetZero() async throws {
+        let gateway = makeGateway()
+        // Google may leave out a field that has its default value, and the first sheet's ID is often 0.
+        transport.enqueue(json: #"""
+        {"sheets":[{"properties":{"title":"Students","gridProperties":{"rowCount":3,"columnCount":4}},
+          "data":[{"rowData":[{"values":[{"formattedValue":"ID"}]}]}]}]}
+        """#)
+        transport.enqueue(json: "{}")
+
+        let rows = try await gateway.readRows(sheets: ["Students"], in: spreadsheet)
+        try await gateway.batchUpdate([.writeRow([.text("a")], row: 1, sheet: "Students")], in: spreadsheet)
+
+        #expect(rows == [[["ID"]]])
+        let requests = transport.requests
+        try #require(requests.count == 2)
+        #expect(try updatedSheetIDs(requests[1]) == [0])
     }
 
     @Test func rangeReadEvictsAnOlderTitleOfTheSameSheet() async throws {

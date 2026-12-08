@@ -17,3 +17,4 @@ Use a scratch Google account or a spreadsheet you can throw away. Every step nam
 - **M8: Offline.** Turn the Mac's Wi-Fi off, then tap "Record Defense for Ivanova". "Pending changes" is 2 or more. Turn Wi-Fi on: within about 5-10 s pending drops to 0 and the Journal has the retake as Attempt 2.
 - **M9: Missing sheet.** Rename the Journal sheet by hand, then tap "Sync Now". The error reads as a missing sheet and pending stays. Rename it back and tap "Sync Now": pending is 0.
 - **M10: Signed out.** Tap "Sign Out", then "Sync Now". The error says the teacher is not signed in.
+- **M11: White wins over the teacher's colour.** Colour Ivanova's Lab 1 Summary cell green by hand, then tap "Record Defense for Ivanova" and "Sync Now". The cell is white again, and its note has one more block.

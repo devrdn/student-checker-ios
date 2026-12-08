@@ -214,8 +214,12 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
                     fields.append("note")
                 }
                 if whiteBackground {
-                    cell.userEnteredFormat = SheetsJSON.CellFormat(backgroundColor: SheetsJSON.Color(red: 1, green: 1, blue: 1))
-                    fields.append("userEnteredFormat.backgroundColor")
+                    // Google reads the style first, and the Sheets UI fills only the style: both are set, or a cell
+                    // the teacher coloured by hand keeps its colour.
+                    let white = SheetsJSON.Color(red: 1, green: 1, blue: 1)
+                    cell.userEnteredFormat = SheetsJSON.CellFormat(
+                        backgroundColor: white, backgroundColorStyle: SheetsJSON.ColorStyle(rgbColor: white))
+                    fields += ["userEnteredFormat.backgroundColor", "userEnteredFormat.backgroundColorStyle"]
                 }
                 requests.append(updateCells(sheetId, row: row, column: column, cells: [cell], fields: fields))
             }
