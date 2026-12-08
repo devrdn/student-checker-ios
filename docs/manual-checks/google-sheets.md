@@ -1,6 +1,6 @@
 # Google Sheets: checking by hand
 
-Use a scratch Google account or a spreadsheet you can throw away. Every step names what you do and what you should see. The app's "Google Sheets Check" screen has the buttons.
+Use a scratch Google account or a spreadsheet you can throw away. Every step names what you do and what you should see. The app's "Google Sheets Check" screen has the buttons. In Debug builds it opens from the account menu (the person icon at the top left of the Subjects list), as "Google Sheets Check", in a sheet. The section "Screens" at the end checks the real screens.
 
 - **M1: Sign in.** Tap "Sign In with Google". The consent screen asks for access to Google Sheets. After you accept, the screen shows "Signed in as" and your email.
 - **M2: Run Check.** Tap "Run Check". The new spreadsheet has exactly Students, Works, Questions, Journal and Summary, and no "Sheet1". Column A is hidden in every sheet, column C too in the Journal, and row 1 in the Summary.
@@ -18,3 +18,28 @@ Use a scratch Google account or a spreadsheet you can throw away. Every step nam
 - **M9: Missing sheet.** Rename the Journal sheet by hand, then tap "Sync Now". The error reads as a missing sheet and pending stays. Rename it back and tap "Sync Now": pending is 0.
 - **M10: Signed out.** Tap "Sign Out", then "Sync Now". The error says the teacher is not signed in.
 - **M11: White wins over the teacher's colour.** Colour Ivanova's Lab 1 Summary cell green by hand, then tap "Record Defense for Ivanova" and "Sync Now". The cell is white again, and its note has one more block.
+
+## Screens
+
+Run these on a phone or a simulator on iOS 26 or later (the glass look), with a scratch Google account. Then run the same steps on an iOS 18 simulator or phone (S6).
+
+- **S1: Sign in from the account menu.** Open the account menu on the Subjects list and tap "Sign In". Google's consent screen opens; after you accept, the menu shows your email and "Sign Out". While the sign-in runs, the menu shows progress.
+- **S2: Create and connect a Subject.** Tap "+", name the Subject, and add it. Open it and tap "Create New Spreadsheet" (or "Connect to Existing…" with a spreadsheet's URL). The Subject shows its sheets and "Open in Google Sheets" opens the spreadsheet. While connecting, the connect buttons are disabled.
+- **S3: Start a pair.** Add a Student with a Group and a Lab (Students, Works). On the Subject screen tap "Start Pair", choose the Group and the Lab, tap "Start". The pair's screen opens with the Lab as its title. Start a pair on another Subject: the app asks before it ends the running one.
+- **S4: Record a Defense offline, then sync.** Turn Wi-Fi off. Tap "New Defense", search and pick the Student, add a question with "+ Question", mark it, tap Save. The editor closes at once and the Defense is in the list with "1 change waiting to sync" under the subtitle (and the count on the Sync button). Turn Wi-Fi on: within about 10 s the count disappears and the Journal has the row.
+- **S5: Break a sheet name.** Rename the Journal sheet in Google Sheets, then tap Sync. The Pair screen and the Subject's row show a banner that the sheet is missing, with "Open Spreadsheet". Rename it back and sync: the banner goes away.
+- **S6: The classic look (iOS 18).** Repeat S1-S5 on an iOS 18 simulator or phone. There is no glass: the bars are the ordinary iOS bars, "Start Pair" and "New Defense" are filled blue buttons, the search and "+ Question" bars float over the list as plain capsules, and every control is present (Sync, More, Find Student, Cancel, Save).
+
+### Also check
+
+- **Signed-in paths of the account.**
+  - A 401 that refreshes once: revoke the access token (or wait an hour) and tap Sync. The sync succeeds without asking you to sign in again.
+  - Sign Out while a restore is running: launch the app and sign out at once. The account stays signed out; the restore does not sign you back in.
+  - A refused grant: sign in and, on Google's consent screen, untick the Sheets access. The app ends up signed out and says so.
+- **Sheets Check sheet.** In a Debug build the account menu has "Google Sheets Check"; it opens the check screen in a sheet and the sheet closes again.
+- **Add Student sheet and swipe to delete.** On Students tap "+", add a Student with a Group and a Subgroup; it appears in its Group. On a Lab's Prepared Questions, add a question, then swipe it away: it disappears after the confirmation and the Journal's Questions sheet no longer has it.
+- **Defense editor.**
+  - Error banner: open a saved Defense, tap "Delete Defense" and confirm while the save cannot work (for example after "Remove from This iPhone" on its Subject from another path, or with the working copy refusing the change). The error banner sits under the title and stays on screen while the form is scrolled down. If no error can be provoked, say so in the check's notes.
+  - Tap Save with an unmarked question: "Mark 1 question" shows under the title and the question is flagged.
+  - Dark mode: switch the phone to dark; the Pair screen, the editor and the question bank stay readable (no white boxes, no low-contrast text on the floating bars).
+  - Large Dynamic Type: set the text size to the largest accessibility size; the Pair rows, the editor, the Answered / Half / No / 1-10 control and the grade chips stay readable and tappable, and Save and the floating bars are not cut off.

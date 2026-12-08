@@ -123,6 +123,7 @@ struct DefenseEditor: View {
         ToolbarItem(placement: .confirmationAction) {
             ConfirmButton(action: save) { Image(systemName: "checkmark") }
                 .accessibilityLabel(Text(draft.saveLabel))
+                .accessibilityIdentifier("saveDefense")
                 .disabled(isSaving)
         }
     }
