@@ -24,7 +24,9 @@ final class AppModel {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let store = FileWorkingCopyStore(url: url)
         self.store = store
-        let gateway = GoogleSheetsGateway(transport: URLSessionTransport(), accessToken: { try await account.accessToken() })
+        let gateway = GoogleSheetsGateway(transport: URLSessionTransport(),
+                                          accessToken: { forceRefresh in try await account.accessToken(forceRefresh: forceRefresh) },
+                                          tokenRejected: { await account.tokenWasRejected() })
         do {
             session = try TeacherSession(gateway: gateway, store: store)
             startupError = nil

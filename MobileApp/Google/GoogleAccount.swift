@@ -1,5 +1,7 @@
+import AppAuth
 import Foundation
 import GoogleSignIn
+import GTMAppAuth
 import Observation
 import UIKit
 
@@ -18,13 +20,19 @@ import UIKit
     static let sheetsScope = "https://www.googleapis.com/auth/spreadsheets"
 
     private(set) var state: State
+    /// True while a sign-in or a restore runs, including while it waits for an earlier one to end.
+    var isBusy: Bool { runningFlows > 0 }
 
+    private var runningFlows = 0
     /// The Google Sign-In flow (silent restore or interactive sign-in) started last. Google Sign-In keeps the completion
     /// of one flow only, so overlapping flows would hand one flow's result to the other and never finish the other;
     /// every new flow waits for this one to end first.
     @ObservationIgnored private var lastFlow: Task<Void, any Error>?
     /// The restore in flight, joined by everyone who needs one meanwhile instead of queueing another.
     @ObservationIgnored private var pendingRestore: Task<Void, any Error>?
+    /// How many times the teacher signed out. A restore keeps the user it restored only if this did not change while
+    /// it ran, so a Sign Out during a restore is not undone by it.
+    @ObservationIgnored private var signOuts = 0
 
     /// `clientID` from Bundle.main's "GIDClientID"; empty or missing → .notConfigured and every other call is a no-op.
     init(clientID: String?) {
@@ -49,28 +57,40 @@ import UIKit
     /// Throws GoogleAccountError.sheetsAccessNotGranted (and signs out) when the teacher unticks Sheets access.
     func signIn() async throws {
         guard state != .notConfigured else { return }
+        runningFlows += 1
+        defer { runningFlows -= 1 }
         try await afterEarlierFlows { try await self.presentSignIn() }.value
     }
 
     func signOut() {
         guard state != .notConfigured else { return }
+        signOuts += 1
         GIDSignIn.sharedInstance.signOut()
         state = .signedOut
     }
 
-    /// A valid access token, refreshed if needed. Throws only `GatewayError`: `.notSignedIn` when signed out or when
-    /// Google no longer honours the sign-in (the teacher is then signed out), `.offline` when Google cannot be reached.
-    func accessToken() async throws -> String {
+    /// A valid access token, refreshed if needed, or with `forceRefresh` even if it has not expired. Throws only
+    /// `GatewayError`: `.notSignedIn` when signed out or when Google says the sign-in is dead (the teacher is then
+    /// signed out), `.offline` when Google cannot be reached, `.temporarilyUnavailable` for any other failure.
+    func accessToken(forceRefresh: Bool = false) async throws -> String {
         guard state != .notConfigured else { throw GatewayError.notSignedIn }
         if GIDSignIn.sharedInstance.currentUser == nil {
             try await restoreSignIn()
         }
         guard let user = GIDSignIn.sharedInstance.currentUser else { throw GatewayError.notSignedIn }
         do {
+            if forceRefresh {
+                return try await Self.refreshedToken(of: user)
+            }
             return try await user.refreshTokensIfNeeded().accessToken.tokenString
         } catch {
             throw signingOutIfRevoked(Self.gatewayError(for: error))
         }
+    }
+
+    /// Signs the teacher out: Google Sheets refused an access token that was just refreshed for it.
+    func tokenWasRejected() {
+        signOut()
     }
 
     /// Forwards a URL opened by the app to Google Sign-In.
@@ -110,6 +130,9 @@ import UIKit
         if let pendingRestore {
             return try await pendingRestore.value
         }
+        runningFlows += 1
+        defer { runningFlows -= 1 }
+        let signOutsBefore = signOuts
         let restore = afterEarlierFlows {
             // A sign-in that ran first may already have signed the teacher in.
             guard GIDSignIn.sharedInstance.currentUser == nil else { return }
@@ -122,6 +145,11 @@ import UIKit
                 user = try await GIDSignIn.sharedInstance.restorePreviousSignIn()
             } catch {
                 throw self.signingOutIfRevoked(Self.gatewayError(for: error))
+            }
+            guard self.signOuts == signOutsBefore else {
+                // The teacher signed out while Google Sign-In restored the user and saved it again: forget it again.
+                GIDSignIn.sharedInstance.signOut()
+                throw GatewayError.notSignedIn
             }
             do {
                 try self.adopt(user)
@@ -150,29 +178,58 @@ import UIKit
         return error
     }
 
+    /// Refreshes `user`'s access token although it has not expired, and returns the new one. Google Sign-In refreshes
+    /// only a token about to expire, so this goes to the AppAuth state behind the user, which tells the user about the
+    /// new token.
+    private static func refreshedToken(of user: GIDGoogleUser) async throws -> String {
+        guard let authState = (user.fetcherAuthorizer as? AuthSession)?.authState else {
+            // Not the GTMAppAuth session Google Sign-In 10 hands out: refresh as far as Google Sign-In lets us.
+            return try await user.refreshTokensIfNeeded().accessToken.tokenString
+        }
+        authState.setNeedsTokenRefresh()
+        return try await withCheckedThrowingContinuation { continuation in
+            authState.performAction(freshTokens: { accessToken, _, error in
+                if let accessToken {
+                    continuation.resume(returning: accessToken)
+                } else {
+                    continuation.resume(throwing: error ?? GatewayError.temporarilyUnavailable)
+                }
+            }, additionalRefreshParameters: authState.lastTokenResponse?.request.additionalParameters)
+        }
+    }
+
     /// What a failed restore or token refresh means for a sync. Network trouble shows up as an `NSURLErrorDomain`
     /// error, possibly wrapped by AppAuth; AppAuth's "server error" is a token endpoint answering with something other
-    /// than an OAuth error. Everything else (a revoked or expired grant, a keychain failure) needs a new sign-in.
+    /// than an OAuth error. Only Google saying the grant or the client is no longer valid, or no sign-in in the
+    /// keychain, needs a new sign-in; anything else (a keychain failure, an OAuth error that is not about the grant)
+    /// may pass, so a later sync tries again.
     private static func gatewayError(for error: any Error) -> GatewayError {
         var current: NSError? = error as NSError
         while let error = current {
             switch (error.domain, error.code) {
-            case (NSURLErrorDomain, _), (appAuthGeneralErrorDomain, appAuthNetworkError):
+            case (NSURLErrorDomain, _), (OIDGeneralErrorDomain, OIDErrorCode.networkError.rawValue):
                 return .offline
-            case (appAuthGeneralErrorDomain, appAuthServerError):
+            case (OIDGeneralErrorDomain, OIDErrorCode.serverError.rawValue):
                 return .temporarilyUnavailable
+            case (OIDOAuthTokenErrorDomain, let code) where deadGrantCodes.contains(code):
+                return .notSignedIn
+            case (kGIDSignInErrorDomain, GIDSignInError.Code.hasNoAuthInKeychain.rawValue),
+                 (kGIDSignInErrorDomain, GIDSignInError.Code.refreshTokenExpired.rawValue):
+                return .notSignedIn
             default:
                 current = error.userInfo[NSUnderlyingErrorKey] as? NSError
             }
         }
-        return .notSignedIn
+        return .temporarilyUnavailable
     }
 
-    /// AppAuth's `OIDGeneralErrorDomain` and its `OIDErrorCodeNetworkError` and `OIDErrorCodeServerError` codes.
-    /// GoogleSignIn does not re-export AppAuth, so they are spelled out here.
-    private static let appAuthGeneralErrorDomain = "org.openid.appauth.general"
-    private static let appAuthNetworkError = -5
-    private static let appAuthServerError = -6
+    /// The OAuth token errors by which Google says the sign-in is dead: `invalid_grant` (revoked or expired),
+    /// `invalid_client` and `unauthorized_client`.
+    private static let deadGrantCodes: Set<Int> = [
+        OIDErrorCodeOAuthToken.invalidGrant.rawValue,
+        OIDErrorCodeOAuthToken.invalidClient.rawValue,
+        OIDErrorCodeOAuthToken.unauthorizedClient.rawValue,
+    ]
 
     private static func presentingViewController() -> UIViewController? {
         let keyWindow = UIApplication.shared.connectedScenes

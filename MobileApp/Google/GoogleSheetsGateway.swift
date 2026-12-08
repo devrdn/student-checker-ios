@@ -30,6 +30,9 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         var message: String
     }
 
+    /// Google refused the access token (HTTP 401). `send` resends the request once with a refreshed token.
+    private struct Unauthorized: Error {}
+
     private static let baseURL = URL(string: "https://sheets.googleapis.com/v4/spreadsheets")!
     private static let sheetProperties = "sheetId,title,gridProperties(rowCount,columnCount)"
     private static let infoFields = "properties.title,sheets.properties(\(sheetProperties))"
@@ -39,15 +42,21 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
     private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
     private let transport: any HTTPTransport
-    private let accessToken: @Sendable () async throws -> String
+    private let accessToken: @Sendable (_ forceRefresh: Bool) async throws -> String
+    private let tokenRejected: @Sendable () async -> Void
     /// Per spreadsheet, the sheets Google described by title. Every read response refreshes it, and every write that
     /// Google accepts updates it.
     private let sheetMap = Mutex<[SpreadsheetID: [String: SheetGrid]]>([:])
 
-    /// `accessToken` is asked once per request, so a token refreshed in between is used.
-    init(transport: any HTTPTransport, accessToken: @escaping @Sendable () async throws -> String) {
+    /// `accessToken` is asked once per request, so a token refreshed in between is used; with `forceRefresh` it
+    /// refreshes even a token that has not expired. When Google refuses a token it just refreshed, the gateway calls
+    /// `tokenRejected` and throws `.notSignedIn`.
+    init(transport: any HTTPTransport,
+         accessToken: @escaping @Sendable (_ forceRefresh: Bool) async throws -> String,
+         tokenRejected: @escaping @Sendable () async -> Void) {
         self.transport = transport
         self.accessToken = accessToken
+        self.tokenRejected = tokenRejected
     }
 
     // MARK: Gateway
@@ -457,9 +466,28 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
 
     /// Sends `request` with a fresh access token and returns the body of a 2xx answer. Every failure is thrown as a
     /// `GatewayError`, except a 400, thrown as `BadRequest`; errors of the token closure pass through as they are.
+    ///
+    /// A 401 means Google no longer honours the token although it has not expired (the teacher revoked access, or
+    /// Google ended the session), so the request is sent once more with a token refreshed for it. When Google refuses
+    /// that one too, the sign-in is dead: `tokenRejected` is told and `.notSignedIn` thrown.
     private func send(_ request: URLRequest) async throws -> Data {
+        do {
+            return try await send(request, forceRefresh: false)
+        } catch is Unauthorized {
+            do {
+                return try await send(request, forceRefresh: true)
+            } catch is Unauthorized {
+                await tokenRejected()
+                throw GatewayError.notSignedIn
+            }
+        }
+    }
+
+    /// Sends `request` once, with a token asked for with `forceRefresh`. Like `send(_:)`, but a 401 is thrown as
+    /// `Unauthorized`.
+    private func send(_ request: URLRequest, forceRefresh: Bool) async throws -> Data {
         var request = request
-        let token = try await accessToken()
+        let token = try await accessToken(forceRefresh)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let body: Data, response: HTTPURLResponse
         do {
@@ -488,7 +516,7 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         let message = details?.message ?? "HTTP \(status)"
         switch status {
         case 400: return BadRequest(message: message)
-        case 401: return GatewayError.notSignedIn
+        case 401: return Unauthorized()
         case 403: return details?.status == "RESOURCE_EXHAUSTED" ? GatewayError.rateLimited : GatewayError.permissionDenied
         case 404: return GatewayError.spreadsheetNotFound
         case 429: return GatewayError.rateLimited
