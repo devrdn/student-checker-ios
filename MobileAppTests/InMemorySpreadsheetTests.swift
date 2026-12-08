@@ -28,7 +28,7 @@ struct InMemorySpreadsheetTests {
     @Test func batchWithABadChangeAppliesNothing() async throws {
         let (sheets, id) = spreadsheet()
         await #expect(throws: GatewayError.indexOutOfRange) {
-            try await sheets.batchUpdate([.writeRow([.text("x")], row: 0, sheet: "S"), .delete(.rows, at: 5, sheet: "S")], in: id)
+            try await sheets.batchUpdate([.writeRow([.text("x")], row: 0, sheet: "S"), .delete(.rows, at: 1000, sheet: "S")], in: id)
         }
         await #expect(throws: GatewayError.sheetNotFound("Missing")) {
             try await sheets.batchUpdate([.writeRow([.text("x")], row: 0, sheet: "S"), .writeRow([.text("y")], row: 0, sheet: "Missing")], in: id)
@@ -97,5 +97,81 @@ struct InMemorySpreadsheetTests {
         #expect(try await sheets.info(of: id) == SpreadsheetInfo(title: "T", sheetTitles: ["A", "B", "C"]))
         #expect(sheets.isColumnHidden(0, sheet: "A", in: id))
         #expect(sheets.reads == [""])
+    }
+
+    @Test func writingBelowTheGridIsRejectedUntilARowIsInserted() async throws {
+        let (sheets, id) = spreadsheet()
+        try await sheets.addSheets([NewSheet(title: "H", rows: [["h"]], hiddenRows: [], hiddenColumns: [])], in: id)
+        await #expect(throws: GatewayError.indexOutOfRange) {
+            try await sheets.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "H")], in: id)
+        }
+        await #expect(throws: GatewayError.indexOutOfRange) {
+            try await sheets.batchUpdate([.writeCell(.text("x"), note: .keep, whiteBackground: false, row: 0, column: 1, sheet: "H")], in: id)
+        }
+        try await sheets.batchUpdate([.insert(.rows, at: 1, sheet: "H"), .writeRow([.text("x")], row: 1, sheet: "H")], in: id)
+        #expect(sheets.rows("H", in: id) == [["h"], ["x"]])
+    }
+
+    @Test func gridSizesFollowCreationTeacherEditsAndInsertsAndDeletes() async throws {
+        let sheets = InMemorySubjectSpreadsheet()
+        let id = try await sheets.createSpreadsheet(title: "T", sheets: [
+            NewSheet(title: "A", rows: [["a", "b", "c"], ["d"]], hiddenRows: [], hiddenColumns: []),
+            NewSheet(title: "B", rows: [], hiddenRows: [], hiddenColumns: []),
+        ])
+        sheets.addTeacherSheet("T", rows: [["x"]], in: id)
+        #expect(sheets.gridSize("A", in: id) == GridSize(rows: 2, columns: 3))
+        #expect(sheets.gridSize("B", in: id) == GridSize(rows: 1, columns: 1))
+        #expect(sheets.gridSize("T", in: id) == GridSize(rows: 1000, columns: 26))
+
+        sheets.teacherAppendRow(["1", "2", "3", "4"], sheet: "A", in: id)
+        #expect(sheets.gridSize("A", in: id) == GridSize(rows: 3, columns: 4))
+        sheets.teacherSetCell(.text("z"), "B6", sheet: "A", in: id)
+        #expect(sheets.gridSize("A", in: id) == GridSize(rows: 6, columns: 4))
+        sheets.teacherSetRow(["q"], at: 7, sheet: "A", in: id)
+        #expect(sheets.gridSize("A", in: id) == GridSize(rows: 8, columns: 4))
+
+        sheets.teacherInsertRow(at: 0, sheet: "A", in: id)
+        sheets.teacherInsertColumn(at: 4, sheet: "A", in: id)
+        #expect(sheets.gridSize("A", in: id) == GridSize(rows: 9, columns: 5))
+        sheets.teacherDeleteRow(at: 8, sheet: "A", in: id)
+        sheets.teacherDeleteColumn(at: 0, sheet: "A", in: id)
+        #expect(sheets.gridSize("A", in: id) == GridSize(rows: 8, columns: 4))
+    }
+
+    @Test func insertingAColumnShiftsFormulaReferencesAtOrAfterIt() async throws {
+        let (sheets, id) = spreadsheet()
+        sheets.addTeacherSheet("F", rows: [], in: id)
+        sheets.teacherSetCell(.formula("=IFERROR(AVERAGE(C3:D3),\"\")"), "E3", sheet: "F", in: id)
+
+        sheets.teacherInsertColumn(at: 3, sheet: "F", in: id)
+        #expect(sheets.cell("F", "F3", in: id).content == .formula("=IFERROR(AVERAGE(C3:E3),\"\")"))
+        #expect(sheets.cell("F", "E3", in: id).content == .empty)
+
+        sheets.teacherInsertColumn(at: 5, sheet: "F", in: id)
+        #expect(sheets.cell("F", "G3", in: id).content == .formula("=IFERROR(AVERAGE(C3:E3),\"\")"))
+    }
+
+    @Test func deletingAColumnShiftsReferencesAfterItBack() async throws {
+        let (sheets, id) = spreadsheet()
+        sheets.addTeacherSheet("F", rows: [], in: id)
+        sheets.teacherSetCell(.formula("=IFERROR(AVERAGE(C3:E3),\"\")"), "F3", sheet: "F", in: id)
+
+        sheets.teacherDeleteColumn(at: 3, sheet: "F", in: id)
+        #expect(sheets.cell("F", "E3", in: id).content == .formula("=IFERROR(AVERAGE(C3:D3),\"\")"))
+
+        sheets.teacherSetCell(.formula("=A1+$D$2+B7"), "G1", sheet: "F", in: id)
+        sheets.teacherDeleteColumn(at: 3, sheet: "F", in: id)
+        #expect(sheets.cell("F", "F1", in: id).content == .formula("=A1+#REF!+B7"))
+    }
+
+    @Test func insertingAndDeletingRowsShiftsRowNumbers() async throws {
+        let (sheets, id) = spreadsheet()
+        sheets.addTeacherSheet("F", rows: [], in: id)
+        sheets.teacherSetCell(.formula("=SUM($B2:C4)"), "E5", sheet: "F", in: id)
+
+        sheets.teacherInsertRow(at: 2, sheet: "F", in: id)
+        #expect(sheets.cell("F", "E6", in: id).content == .formula("=SUM($B2:C5)"))
+        sheets.teacherDeleteRow(at: 0, sheet: "F", in: id)
+        #expect(sheets.cell("F", "E5", in: id).content == .formula("=SUM($B1:C4)"))
     }
 }

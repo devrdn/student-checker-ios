@@ -16,21 +16,33 @@ struct FakeCell: Equatable {
     var displayedText: String { content.displayedText }
 }
 
-/// A sheet's cells. Rows may be ragged; a missing cell is an empty cell. Hidden flags move with their row or column.
+/// The size of a sheet's grid: the cells that exist, empty or not.
+struct GridSize: Equatable {
+    var rows: Int
+    var columns: Int
+}
+
+/// A sheet's cells inside a grid of `rowCount` × `columnCount`. Rows may be ragged and `cells` may be shorter than the
+/// grid; a missing cell is an empty cell. Hidden flags move with their row or column.
 private struct FakeSheet {
     var title: String
     var cells: [[FakeCell]] = []
+    var rowCount = 1
+    var columnCount = 1
     var hiddenRows: Set<Int> = []
     var hiddenColumns: Set<Int> = []
 
-    var columnCount: Int { cells.map(\.count).max() ?? 0 }
+    var gridSize: GridSize { GridSize(rows: rowCount, columns: columnCount) }
 
     func cell(row: Int, column: Int) -> FakeCell {
         guard row >= 0, column >= 0, row < cells.count, column < cells[row].count else { return FakeCell() }
         return cells[row][column]
     }
 
+    /// Edits a cell, growing the grid to hold it: what the teacher typing below or right of the grid does in Sheets.
     mutating func modifyCell(row: Int, column: Int, _ change: (inout FakeCell) -> Void) {
+        rowCount = max(rowCount, row + 1)
+        columnCount = max(columnCount, column + 1)
         while cells.count <= row { cells.append([]) }
         while cells[row].count <= column { cells[row].append(FakeCell()) }
         change(&cells[row][column])
@@ -43,12 +55,12 @@ private struct FakeSheet {
     }
 
     mutating func writeRow(_ values: [CellContent], at row: Int) throws {
-        guard row >= 0 else { throw GatewayError.indexOutOfRange }
+        guard (0..<rowCount).contains(row), values.count <= columnCount else { throw GatewayError.indexOutOfRange }
         setRow(values, at: row)
     }
 
     mutating func writeCell(_ content: CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int) throws {
-        guard row >= 0, column >= 0 else { throw GatewayError.indexOutOfRange }
+        guard (0..<rowCount).contains(row), (0..<columnCount).contains(column) else { throw GatewayError.indexOutOfRange }
         modifyCell(row: row, column: column) { cell in
             cell.content = content
             switch note {
@@ -103,47 +115,66 @@ private struct FakeSheet {
     mutating func insert(_ dimension: Dimension, at index: Int) throws {
         switch dimension {
         case .rows:
-            guard (0...cells.count).contains(index) else { throw GatewayError.indexOutOfRange }
+            guard (0...rowCount).contains(index) else { throw GatewayError.indexOutOfRange }
+            while cells.count < index { cells.append([]) }
             cells.insert([], at: index)
+            rowCount += 1
             hiddenRows = Set(hiddenRows.map { $0 >= index ? $0 + 1 : $0 })
         case .columns:
             guard (0...columnCount).contains(index) else { throw GatewayError.indexOutOfRange }
             for row in cells.indices where cells[row].count > index {
                 cells[row].insert(FakeCell(), at: index)
             }
+            columnCount += 1
             hiddenColumns = Set(hiddenColumns.map { $0 >= index ? $0 + 1 : $0 })
         }
+        followReferences(dimension, .insert(at: index))
     }
 
     mutating func delete(_ dimension: Dimension, at index: Int) throws {
         switch dimension {
         case .rows:
-            guard (0..<cells.count).contains(index) else { throw GatewayError.indexOutOfRange }
-            cells.remove(at: index)
+            guard (0..<rowCount).contains(index) else { throw GatewayError.indexOutOfRange }
+            if index < cells.count { cells.remove(at: index) }
+            rowCount -= 1
             hiddenRows = Set(hiddenRows.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 })
         case .columns:
             guard (0..<columnCount).contains(index) else { throw GatewayError.indexOutOfRange }
             for row in cells.indices where cells[row].count > index {
                 cells[row].remove(at: index)
             }
+            columnCount -= 1
             hiddenColumns = Set(hiddenColumns.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 })
         }
+        followReferences(dimension, .delete(at: index))
     }
 
     mutating func move(_ dimension: Dimension, from: Int, to: Int) throws {
         switch dimension {
         case .rows:
-            guard cells.indices.contains(from), cells.indices.contains(to) else { throw GatewayError.indexOutOfRange }
+            guard (0..<rowCount).contains(from), (0..<rowCount).contains(to) else { throw GatewayError.indexOutOfRange }
+            while cells.count < rowCount { cells.append([]) }
             cells.insert(cells.remove(at: from), at: to)
-            hiddenRows = Self.moved(hiddenRows, count: cells.count, from: from, to: to)
+            hiddenRows = Self.moved(hiddenRows, count: rowCount, from: from, to: to)
         case .columns:
-            let width = columnCount
-            guard (0..<width).contains(from), (0..<width).contains(to) else { throw GatewayError.indexOutOfRange }
+            guard (0..<columnCount).contains(from), (0..<columnCount).contains(to) else { throw GatewayError.indexOutOfRange }
             for row in cells.indices {
-                while cells[row].count < width { cells[row].append(FakeCell()) }
+                while cells[row].count < columnCount { cells[row].append(FakeCell()) }
                 cells[row].insert(cells[row].remove(at: from), at: to)
             }
-            hiddenColumns = Self.moved(hiddenColumns, count: width, from: from, to: to)
+            hiddenColumns = Self.moved(hiddenColumns, count: columnCount, from: from, to: to)
+        }
+        followReferences(dimension, .move(from: from, to: to))
+    }
+
+    /// Rewrites the A1 references of every formula in the sheet, as Sheets does when rows or columns change.
+    private mutating func followReferences(_ dimension: Dimension, _ edit: FormulaReference.Edit) {
+        for row in cells.indices {
+            for column in cells[row].indices {
+                if case .formula(let formula) = cells[row][column].content {
+                    cells[row][column].content = .formula(FormulaReference.rewritten(formula, dimension, edit))
+                }
+            }
         }
     }
 
@@ -151,6 +182,76 @@ private struct FakeSheet {
         var flags = (0..<count).map { hidden.contains($0) }
         flags.insert(flags.remove(at: from), at: to)
         return Set(flags.indices.filter { flags[$0] })
+    }
+}
+
+/// The A1 references in a formula (`C3`, `C3:E3`, `$C$3`), which is all the app writes. Text in quotes, function
+/// names such as `LOG10(` and references to other sheets (`Sheet!A1`) are left alone.
+private enum FormulaReference {
+    enum Edit {
+        case insert(at: Int)
+        /// A reference to the deleted row or column becomes `#REF!`.
+        case delete(at: Int)
+        /// A column or row's references follow it to where it lands: what Sheets does, which a delete followed by an
+        /// insert would turn into `#REF!`.
+        case move(from: Int, to: Int)
+
+        func apply(to index: Int) -> Int? {
+            switch self {
+            case .insert(let at): return index >= at ? index + 1 : index
+            case .delete(let at): return index == at ? nil : (index > at ? index - 1 : index)
+            case .move(let from, let to):
+                if index == from { return to }
+                if from < to, index > from, index <= to { return index - 1 }
+                if from > to, index >= to, index < from { return index + 1 }
+                return index
+            }
+        }
+    }
+
+    private static let pattern = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z0-9_.!$])(\$?)([A-Z]{1,3})(\$?)([0-9]+)(?![A-Za-z0-9_(])"#
+    )
+
+    static func rewritten(_ formula: String, _ dimension: Dimension, _ edit: Edit) -> String {
+        // Odd-numbered pieces between double quotes are text.
+        let pieces = formula.components(separatedBy: "\"")
+        return pieces.enumerated().map { number, piece in
+            number % 2 == 1 ? piece : rewrittenReferences(piece, dimension, edit)
+        }.joined(separator: "\"")
+    }
+
+    private static func rewrittenReferences(_ code: String, _ dimension: Dimension, _ edit: Edit) -> String {
+        var result = code
+        let whole = NSRange(code.startIndex..., in: code)
+        for match in pattern.matches(in: code, range: whole).reversed() {
+            func part(_ group: Int) -> String { String(code[Range(match.range(at: group), in: code)!]) }
+            let (columnMark, letters, rowMark, digits) = (part(1), part(2), part(3), Int(part(4))!)
+            let replacement: String
+            switch dimension {
+            case .columns:
+                guard let column = edit.apply(to: columnIndex(letters)) else { replacement = "#REF!"; break }
+                replacement = "\(columnMark)\(columnLetters(column))\(rowMark)\(digits)"
+            case .rows:
+                guard let row = edit.apply(to: digits - 1) else { replacement = "#REF!"; break }
+                replacement = "\(columnMark)\(letters)\(rowMark)\(row + 1)"
+            }
+            result.replaceSubrange(Range(match.range, in: result)!, with: replacement)
+        }
+        return result
+    }
+
+    private static func columnIndex(_ letters: String) -> Int {
+        letters.unicodeScalars.reduce(0) { $0 * 26 + Int($1.value - 64) } - 1
+    }
+
+    private static func columnLetters(_ index: Int) -> String {
+        var letters = "", rest = index + 1
+        while rest > 0 {
+            letters = String(UnicodeScalar(UInt8(65 + (rest - 1) % 26))) + letters
+            rest = (rest - 1) / 26
+        }
+        return letters
     }
 }
 
@@ -256,7 +357,13 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     var spreadsheetTitles: [String] { spreadsheets.map(\.title) }
 
     func addTeacherSheet(_ title: String, rows: [[String]], in spreadsheet: SpreadsheetID) {
-        try! addSheetsNow([NewSheet(title: title, rows: rows, hiddenRows: [], hiddenColumns: [])], in: spreadsheet)
+        // Google's default grid for a new sheet; the teacher's sheets are bigger than their content.
+        try! addSheetsNow([NewSheet(title: title, rows: rows, hiddenRows: [], hiddenColumns: [])], in: spreadsheet,
+                          minimumGrid: GridSize(rows: 1000, columns: 26))
+    }
+
+    func gridSize(_ sheet: String, in spreadsheet: SpreadsheetID) -> GridSize {
+        try! withSheet(sheet, in: spreadsheet) { $0.gridSize }
     }
 
     func sheetTitles(of spreadsheet: SpreadsheetID) -> [String] {
@@ -358,7 +465,8 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     }
 
     /// All or none: a title that exists already (or repeats within `sheets`) is a caller bug.
-    private func addSheetsNow(_ sheets: [NewSheet], in id: SpreadsheetID) throws {
+    /// A new sheet's grid is exactly its rows by its widest row (at least 1 × 1), unless `minimumGrid` is larger.
+    private func addSheetsNow(_ sheets: [NewSheet], in id: SpreadsheetID, minimumGrid: GridSize = GridSize(rows: 1, columns: 1)) throws {
         let index = try spreadsheetIndex(id)
         var copy = spreadsheets[index]
         for new in sheets {
@@ -367,6 +475,8 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             for (row, values) in new.rows.enumerated() {
                 sheet.setRow(values.map(Self.content), at: row)
             }
+            sheet.rowCount = max(minimumGrid.rows, new.rows.count)
+            sheet.columnCount = max(minimumGrid.columns, new.rows.map(\.count).max() ?? 0)
             copy.sheets.append(sheet)
         }
         spreadsheets[index] = copy

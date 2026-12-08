@@ -65,6 +65,31 @@ struct SummaryLayoutTests {
         #expect(s.cell("G3").content == labTotal("D3:F3"))
     }
 
+    @Test func labTotalCoversANewLabAfterSheetsRewritesTheOldFormula() async throws {
+        let s = try await setUp(works: [["", "Lab 1", "Lab"], ["", "Lab 2", "Lab"]])
+        #expect(s.cell("F3").content == labTotal("D3:E3"))
+
+        _ = try await s.session.addWork(subjectID: s.subject.id, name: "Lab 3", kind: .lab)
+
+        // Sheets leaves D3:E3 as it was when the column goes in right after the range, so the app must write it again.
+        #expect(s.summaryRows()[1] == ["", "Full Name", "Group", "Lab 1", "Lab 2", "Lab 3", "Lab Total"])
+        #expect(s.cell("G3").content == labTotal("D3:F3"))
+        #expect(s.cell("G4").content == labTotal("D4:F4"))
+    }
+
+    @Test func labTotalIsWrittenAgainWhenReorderedLabsLeaveItsTextAsTheTarget() async throws {
+        let s = try await setUp(works: [["", "Lab 1", "Lab"], ["", "Lab 2", "Lab"]])
+        // Works sheet: header, Lab 1, Lab 2.
+        s.sheets.teacherMoveRow(from: 2, to: 1, sheet: s.world.sheet(.works), in: s.spreadsheet)
+
+        try await s.session.syncNow()
+
+        // The columns moved, and Sheets turned D3:E3 into E3:D3; the app's text for the new order is D3:E3 again.
+        #expect(Array(s.summaryRows()[1][3...4]) == ["Lab 2", "Lab 1"])
+        #expect(s.cell("F3").content == labTotal("D3:E3"))
+        #expect(s.cell("F4").content == labTotal("D4:E4"))
+    }
+
     @Test func reorderedWorksMoveColumns() async throws {
         let s = try await setUp()
         s.sheets.teacherSetBackground(.custom("red"), "D3", sheet: s.summary, in: s.spreadsheet)
@@ -238,6 +263,8 @@ struct SummaryLayoutTests {
 
     @Test func emptiedSummaryIsRebuilt() async throws {
         let s = try await setUp()
+        // Sheets never lets the teacher delete every row of a sheet, so some blank rows are left under the content.
+        for _ in 0..<5 { s.sheets.teacherInsertRow(at: s.summaryRows().count, sheet: s.summary, in: s.spreadsheet) }
         for _ in s.summaryRows() {
             s.sheets.teacherDeleteRow(at: 0, sheet: s.summary, in: s.spreadsheet)
         }
