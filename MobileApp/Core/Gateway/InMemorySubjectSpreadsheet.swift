@@ -272,6 +272,9 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     var failNextBatchAfterApplying = false
     /// Thrown by the next gateway call of any kind, reads included, before it applies or reads anything; then reset.
     private var nextRequestError: GatewayError?
+    /// Every gateway call on a spreadsheet listed here throws its error before it applies or reads anything; the
+    /// other spreadsheets answer as usual.
+    var requestErrors: [SpreadsheetID: GatewayError] = [:]
     /// One entry per reading request, in order: the titles of the sheets it read joined with ", " (`""` for `info`).
     private(set) var reads: [String] = []
     /// For each mutating request that applied, the titles of the sheets it changed.
@@ -286,7 +289,7 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
 
     func createSpreadsheet(title: String, sheets: [NewSheet]) async throws -> SpreadsheetID {
         var id: SpreadsheetID?
-        try await write {
+        try await write(in: nil) {
             let created = makeSpreadsheet(title: title)
             id = created
             try addSheetsNow(sheets, in: created)
@@ -300,37 +303,37 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     }
 
     func info(of spreadsheet: SpreadsheetID) async throws -> SpreadsheetInfo {
-        try await connect()
+        try await connect(spreadsheet)
         let index = try spreadsheetIndex(spreadsheet)
         return finishRead([], SpreadsheetInfo(title: spreadsheets[index].title, sheetTitles: spreadsheets[index].sheets.map(\.title)))
     }
 
     func addSheets(_ sheets: [NewSheet], in spreadsheet: SpreadsheetID) async throws {
         guard !sheets.isEmpty else { return }
-        try await write {
+        try await write(in: spreadsheet) {
             try addSheetsNow(sheets, in: spreadsheet)
             return Set(sheets.map(\.title))
         }
     }
 
     func readRows(sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[[String]]] {
-        try await connect()
+        try await connect(spreadsheet)
         return try finishRead(sheets, sheets.map { title in try withSheet(title, in: spreadsheet) { $0.displayedRows } })
     }
 
     func readContents(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[CellContent]] {
-        try await connect()
+        try await connect(spreadsheet)
         return try finishRead([sheet], withSheet(sheet, in: spreadsheet) { $0.contentRows })
     }
 
     func readColumn(_ column: Int, sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[String]] {
-        try await connect()
+        try await connect(spreadsheet)
         return try finishRead(sheets, sheets.map { title in try withSheet(title, in: spreadsheet) { $0.displayedColumn(column) } })
     }
 
     func batchUpdate(_ changes: [SheetChange], in spreadsheet: SpreadsheetID) async throws {
         guard !changes.isEmpty else { return }
-        try await write {
+        try await write(in: spreadsheet) {
             let index = try spreadsheetIndex(spreadsheet)
             // Applied to a copy, which replaces the spreadsheet only if every change succeeded.
             var copy = spreadsheets[index]
@@ -395,6 +398,10 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         try! withSheet(sheet, in: spreadsheet) { $0.hiddenColumns.contains(column) }
     }
 
+    func teacherRenameSheet(_ sheet: String, to title: String, in spreadsheet: SpreadsheetID) {
+        try! mutateSheet(sheet, in: spreadsheet) { $0.title = title }
+    }
+
     func teacherAppendRow(_ values: [String], sheet: String, in spreadsheet: SpreadsheetID) {
         try! mutateSheet(sheet, in: spreadsheet) { $0.setRow(values.map(Self.content), at: $0.firstRowAfterContent) }
     }
@@ -441,9 +448,11 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     // MARK: Internals
 
     /// Every gateway call starts like a network call: other callers may run, then the connection is checked.
-    private func connect() async throws {
+    /// `spreadsheet` is the one the call works on (nil when it creates one).
+    private func connect(_ spreadsheet: SpreadsheetID?) async throws {
         await Task.yield()
         if isOffline { throw GatewayError.offline }
+        if let spreadsheet, let error = requestErrors[spreadsheet] { throw error }
         if let error = nextRequestError {
             nextRequestError = nil
             throw error
@@ -457,8 +466,8 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
 
     /// Every mutating request: connect, the before-flag, apply (all or nothing), log the sheets it changed,
     /// the after-flag. `apply` returns the titles of the sheets it changed.
-    private func write(_ apply: () throws -> Set<String>) async throws {
-        try await connect()
+    private func write(in spreadsheet: SpreadsheetID?, _ apply: () throws -> Set<String>) async throws {
+        try await connect(spreadsheet)
         if failNextBatchBeforeApplying {
             failNextBatchBeforeApplying = false
             throw GatewayError.offline

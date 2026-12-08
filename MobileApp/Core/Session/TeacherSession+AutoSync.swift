@@ -85,8 +85,8 @@ extension TeacherSession {
         }
     }
 
-    /// Syncs, then waits and syncs again while the failure is retryable and the app is in the foreground. Ends
-    /// quietly when cancelled during a wait.
+    /// Syncs every Subject, then waits and syncs again while any Subject's failure is retryable and the app is in
+    /// the foreground. Ends quietly when cancelled during a wait.
     private func runSyncLoop(waitingFirst: Bool) async {
         var waits = waitingFirst
         while true {
@@ -103,14 +103,15 @@ extension TeacherSession {
                 syncLoop.isWaiting = false
             }
             syncLoop.syncsAgain = false
-            do {
-                try await syncNow()
-                lastSyncError = nil
+            let failures = await syncEverySubject()
+            // A failure the teacher must fix is shown before one that may go away by itself.
+            lastSyncError = failures.first { !Self.isRetryable($0) } ?? failures.first
+            if failures.isEmpty {
                 syncLoop.delay = Self.firstRetryDelay
                 waits = false
-            } catch {
-                lastSyncError = error
-                waits = Self.isRetryable(error) && syncLoop.isInForeground
+            } else {
+                // One Subject's permanent failure does not stop the retries for another's retryable one.
+                waits = failures.contains(where: Self.isRetryable) && syncLoop.isInForeground
             }
             if syncLoop.syncsAgain {
                 waits = false

@@ -15,7 +15,7 @@ extension TeacherSession {
 
     /// Applies `change` to the Subject, queues `operations` and saves, then tries to push. A failed push does not
     /// fail the change: the changes stay pending, the failure shows as `lastSyncError`, and a retryable one starts
-    /// the retries (TeacherSession+AutoSync.swift).
+    /// the retries (TeacherSession+AutoSync.swift). A push that succeeds clears `lastSyncError`.
     func commitAndPush(subjectID: UUID, _ operations: [OutboxOperation], _ change: (inout SubjectState) -> Void) async {
         commit {
             let index = $0.indexOfSubject(subjectID)
@@ -24,6 +24,7 @@ extension TeacherSession {
         }
         do {
             try await push(subjectID: subjectID)
+            lastSyncError = nil
         } catch {
             lastSyncError = error
             if Self.isRetryable(error) { startRetrying() }

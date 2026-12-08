@@ -23,19 +23,27 @@ import Testing
             _ = try await session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
         }
 
-        /// Lets the session's sync loop run until it waits in the sleeper or has stopped.
         func settle() async {
-            await until { !session.isSyncLoopRunning || sleeper.isWaiting }
+            await SyncRetryTests.settle(session, sleeper)
         }
 
-        /// Yields to the loop until `condition` holds; records an issue if it never does.
         func until(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
-            for _ in 0..<10_000 {
-                if condition() { return }
-                await Task.yield()
-            }
-            Issue.record("The condition never held", sourceLocation: sourceLocation)
+            await SyncRetryTests.until(condition, sourceLocation: sourceLocation)
         }
+    }
+
+    /// Lets the session's sync loop run until it waits in the sleeper or has stopped.
+    private static func settle(_ session: TeacherSession, _ sleeper: ManualSleeper) async {
+        await until { !session.isSyncLoopRunning || sleeper.isWaiting }
+    }
+
+    /// Yields to the loop until `condition` holds; records an issue if it never does.
+    private static func until(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
+        for _ in 0..<10_000 {
+            if condition() { return }
+            await Task.yield()
+        }
+        Issue.record("The condition never held", sourceLocation: sourceLocation)
     }
 
     private func setUp() async throws -> Setup {
@@ -176,6 +184,65 @@ import Testing
         #expect(s.lastGatewayError == error)
         #expect(s.pending)
         #expect(s.journalRows.isEmpty)
+    }
+
+    @Test func anotherSubjectsRetryableFailureKeepsRetryingPastAPermanentOne() async throws {
+        let sleeper = ManualSleeper()
+        let world = try TestWorld(sleep: { try await sleeper.sleep(for: $0) })
+        let session = world.session
+        let a = try await world.connectedSubject("Web development", students: [["", "Shevchenko Taras", "21-1"]], works: [["", "Lab 1", "Lab"]])
+        let b = try await world.connectedSubject("Databases", students: [["", "Antonenko Ivan", "21-2"]], works: [["", "Lab 1", "Lab"]])
+        func recordDefense(in subjectID: UUID, group: String) async throws {
+            let student = try #require(session.students(subjectID: subjectID).first)
+            let work = try #require(session.works(subjectID: subjectID).first)
+            try session.startPair(subjectID: subjectID, group: group, subgroup: nil, workID: work.id)
+            _ = try await session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+        }
+        let journal = world.sheet(.journal)
+
+        // The teacher renamed A's Journal: A's Defense cannot be written until it is back.
+        world.sheets.teacherRenameSheet(journal, to: "Old journal", in: a.spreadsheet)
+        try await recordDefense(in: a.subject.id, group: "21-1")
+        await Self.settle(session, sleeper)
+        #expect(session.lastSyncError as? GatewayError == .sheetNotFound(journal))
+        #expect(sleeper.requested.isEmpty)
+
+        // B's spreadsheet is out of reach for a while.
+        world.sheets.requestErrors[b.spreadsheet] = .temporarilyUnavailable
+        try await recordDefense(in: b.subject.id, group: "21-2")
+        await Self.settle(session, sleeper)
+        #expect(sleeper.requested == seconds(5))
+
+        // A fails for good and B again: the permanent failure is shown, and B is still retried.
+        sleeper.resume()
+        await Self.settle(session, sleeper)
+        #expect(sleeper.requested == seconds(5, 10))
+        #expect(session.lastSyncError as? GatewayError == .sheetNotFound(journal))
+
+        world.sheets.requestErrors[b.spreadsheet] = nil
+        sleeper.resume()
+        await Self.settle(session, sleeper)
+
+        #expect(world.sheets.rows(journal, in: b.spreadsheet).dropFirst().count == 1)
+        #expect(!session.hasPendingChanges(subjectID: b.subject.id))
+        #expect(session.hasPendingChanges(subjectID: a.subject.id))
+        #expect(session.lastSyncError as? GatewayError == .sheetNotFound(journal))
+        #expect(sleeper.requested == seconds(5, 10))
+        #expect(!session.isSyncLoopRunning)
+    }
+
+    @Test func successfulSaveClearsTheLastSyncError() async throws {
+        let s = try await setUp()
+        s.sheets.isOffline = true
+        try await s.record()
+        #expect(s.lastGatewayError == .offline)
+
+        s.sheets.isOffline = false
+        try await s.record()
+
+        #expect(s.session.lastSyncError == nil)
+        #expect(s.journalRows.count == 2)
+        #expect(!s.pending)
     }
 
     @Test func rateLimitIsRetried() async throws {

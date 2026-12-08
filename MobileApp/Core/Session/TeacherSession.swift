@@ -103,15 +103,20 @@ final class TeacherSession {
 
     /// Syncs every connected Subject. Goes on with the other Subjects when one fails, then rethrows the first failure.
     func syncNow() async throws {
-        var firstError: (any Error)?
+        if let firstFailure = await syncEverySubject().first { throw firstFailure }
+    }
+
+    /// Syncs every connected Subject, going on with the other Subjects when one fails. Every failure, in Subject order.
+    func syncEverySubject() async -> [any Error] {
+        var failures: [any Error] = []
         for subjectID in copy.subjects.map(\.subject.id) {
             do {
                 try await syncSubject(subjectID)
             } catch {
-                firstError = firstError ?? error
+                failures.append(error)
             }
         }
-        if let firstError { throw firstError }
+        return failures
     }
 
     /// Once no other sync is running: pushes the Subject's pending changes, then pulls its lists if nothing is
