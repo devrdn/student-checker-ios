@@ -181,6 +181,10 @@ import UIKit
     /// Refreshes `user`'s access token although it has not expired, and returns the new one. Google Sign-In refreshes
     /// only a token about to expire, so this goes to the AppAuth state behind the user, which tells the user about the
     /// new token.
+    ///
+    /// Google Sign-In 10.1 has no public forced refresh, so this reaches into AppAuth and GTMAppAuth, modules that come
+    /// with Google Sign-In rather than direct dependencies of the app. Whoever updates Google Sign-In must check this
+    /// path again: that `fetcherAuthorizer` is still an `AuthSession` and that the user still follows its auth state.
     private static func refreshedToken(of user: GIDGoogleUser) async throws -> String {
         guard let authState = (user.fetcherAuthorizer as? AuthSession)?.authState else {
             // Not the GTMAppAuth session Google Sign-In 10 hands out: refresh as far as Google Sign-In lets us.
@@ -189,10 +193,13 @@ import UIKit
         authState.setNeedsTokenRefresh()
         return try await withCheckedThrowingContinuation { continuation in
             authState.performAction(freshTokens: { accessToken, _, error in
-                if let accessToken {
+                // On a failed refresh AppAuth hands back the old token with the error: the token Google just refused.
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let accessToken {
                     continuation.resume(returning: accessToken)
                 } else {
-                    continuation.resume(throwing: error ?? GatewayError.temporarilyUnavailable)
+                    continuation.resume(throwing: GatewayError.temporarilyUnavailable)
                 }
             }, additionalRefreshParameters: authState.lastTokenResponse?.request.additionalParameters)
         }
