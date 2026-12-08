@@ -19,7 +19,11 @@ import UIKit
 
     private(set) var state: State
 
-    /// The restore in flight, awaited by everyone who needs it, so Google Sign-In runs one silent sign-in at a time.
+    /// The Google Sign-In flow (silent restore or interactive sign-in) started last. Google Sign-In keeps the completion
+    /// of one flow only, so overlapping flows would hand one flow's result to the other and never finish the other;
+    /// every new flow waits for this one to end first.
+    @ObservationIgnored private var lastFlow: Task<Void, any Error>?
+    /// The restore in flight, joined by everyone who needs one meanwhile instead of queueing another.
     @ObservationIgnored private var pendingRestore: Task<Void, any Error>?
 
     /// `clientID` from Bundle.main's "GIDClientID"; empty or missing → .notConfigured and every other call is a no-op.
@@ -40,19 +44,12 @@ import UIKit
         try? await restoreSignIn()
     }
 
-    /// Presents Google's sign-in from the key window's root view controller (or what it presents) with `sheetsScope`.
-    /// Returns without a change when the teacher cancels.
+    /// Presents Google's sign-in from the key window's root view controller (or what it presents) with `sheetsScope`,
+    /// once a restore in flight has ended. Returns without a change when the teacher cancels.
     /// Throws GoogleAccountError.sheetsAccessNotGranted (and signs out) when the teacher unticks Sheets access.
     func signIn() async throws {
-        guard state != .notConfigured, let presenter = Self.presentingViewController() else { return }
-        let result: GIDSignInResult
-        do {
-            result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter, hint: nil,
-                                                               additionalScopes: [Self.sheetsScope])
-        } catch GIDSignInError.canceled {
-            return
-        }
-        try adopt(result.user)
+        guard state != .notConfigured else { return }
+        try await afterEarlierFlows { try await self.presentSignIn() }.value
     }
 
     func signOut() {
@@ -84,25 +81,50 @@ import UIKit
 
     // MARK: Private
 
-    /// Restores the sign-in Google Sign-In keeps in the keychain, refreshing its token if it is about to expire.
-    /// Throws `GatewayError` like `accessToken()`.
+    /// Starts `flow` once every Google Sign-In flow started before it has ended, whatever their outcome.
+    private func afterEarlierFlows(_ flow: @escaping @MainActor () async throws -> Void) -> Task<Void, any Error> {
+        let earlier = lastFlow
+        let task = Task {
+            _ = await earlier?.result
+            try await flow()
+        }
+        lastFlow = task
+        return task
+    }
+
+    private func presentSignIn() async throws {
+        guard let presenter = Self.presentingViewController() else { return }
+        let result: GIDSignInResult
+        do {
+            result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter, hint: nil,
+                                                               additionalScopes: [Self.sheetsScope])
+        } catch GIDSignInError.canceled {
+            return
+        }
+        try adopt(result.user)
+    }
+
+    /// Restores the sign-in Google Sign-In keeps in the keychain, refreshing its token if it is about to expire, once
+    /// a sign-in in flight has ended. Throws `GatewayError` like `accessToken()`.
     private func restoreSignIn() async throws {
         if let pendingRestore {
             return try await pendingRestore.value
         }
-        let restore = Task {
+        let restore = afterEarlierFlows {
+            // A sign-in that ran first may already have signed the teacher in.
+            guard GIDSignIn.sharedInstance.currentUser == nil else { return }
             guard GIDSignIn.sharedInstance.hasPreviousSignIn() else {
-                state = .signedOut
+                self.state = .signedOut
                 throw GatewayError.notSignedIn
             }
             let user: GIDGoogleUser
             do {
                 user = try await GIDSignIn.sharedInstance.restorePreviousSignIn()
             } catch {
-                throw signingOutIfRevoked(Self.gatewayError(for: error))
+                throw self.signingOutIfRevoked(Self.gatewayError(for: error))
             }
             do {
-                try adopt(user)
+                try self.adopt(user)
             } catch {
                 throw GatewayError.notSignedIn
             }
