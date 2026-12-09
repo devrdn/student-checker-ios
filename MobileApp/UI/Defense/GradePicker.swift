@@ -5,13 +5,17 @@ import SwiftUI
 struct GradePicker: View {
     @Binding var grade: Int?
     @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 44
+    /// The bordered button styles add their own padding around the label; the label is smaller by that much, so the
+    /// drawn chip is `diameter` (at least 44 pt, the touch target).
+    private let stylePadding: CGFloat = 14
+    private var content: CGFloat { diameter - stylePadding }
 
     var body: some View {
         WrappingRow(spacing: 8) {
             Button { grade = nil } label: {
                 Text("None")
-                    .padding(.horizontal, 6)
-                    .frame(minWidth: 44, minHeight: diameter)
+                    .padding(.horizontal, 2)
+                    .frame(minWidth: content, minHeight: content)
             }
             .chip(isChosen: grade == nil, shape: .capsule)
             .accessibilityLabel("No grade")
@@ -20,7 +24,7 @@ struct GradePicker: View {
                 Button { grade = value } label: {
                     Text("\(value)")
                         .monospacedDigit()
-                        .frame(width: diameter, height: diameter)
+                        .frame(width: content, height: content)
                 }
                 .chip(isChosen: grade == value, shape: .circle)
                 .accessibilityLabel("Grade \(value)")

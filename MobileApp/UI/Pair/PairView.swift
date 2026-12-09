@@ -18,10 +18,14 @@ struct PairView: View {
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if let pair = session.pair {
                 content(for: pair)
             }
+        }
+        // On the outer view, which stays when the pair ends: a sheet on the pair's content would be dismissed with it.
+        .sheet(item: $editor, onDismiss: popIfPairEnded) { request in
+            DefenseEditor(model: model, session: session, mode: request.mode)
         }
         // The pair ends here, or when a sync finds its Work gone from the spreadsheet. While an editor is open it keeps
         // its draft on screen; the screen pops when the editor closes.
@@ -87,9 +91,6 @@ struct PairView: View {
             }
             .padding(.horizontal)
             .padding(.bottom, 8)
-        }
-        .sheet(item: $editor, onDismiss: popIfPairEnded) { request in
-            DefenseEditor(model: model, session: session, mode: request.mode)
         }
         .confirmationDialog("Delete this Defense?", isPresented: isConfirmingDelete, titleVisibility: .visible, presenting: deleting) { defense in
             Button("Delete", role: .destructive) { delete(defense) }
