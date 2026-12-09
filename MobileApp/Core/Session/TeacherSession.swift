@@ -16,6 +16,17 @@ enum TeacherSessionError: Error, Equatable {
     case emptyGroup
 }
 
+/// Which Subjects a sync pulls. A pull runs only once nothing is left pending (it never overwrites a change).
+enum PullPolicy {
+    /// The teacher asked (Sync, pull to refresh, connecting): every Subject.
+    case onDemand
+    /// The app on its own, after `requestSync()` (a sign-in, the switch turned on): every Subject.
+    case automatic
+    /// The app on its own, on coming to the foreground, when the network returns, or retrying after a wait: only a
+    /// Subject that had changes pending, whose last sync failed, or whose last pull is `pullInterval` old.
+    case automaticWhenDue
+}
+
 /// The one entry point the UI (and the tests) use: the teacher's Subjects, their lists and Defenses.
 @Observable
 final class TeacherSession {
@@ -46,6 +57,10 @@ final class TeacherSession {
     @ObservationIgnored var syncLoop = SyncLoop()
     /// The working copy holds a change the store has not been handed yet (`commit(savingLater:)`).
     @ObservationIgnored private var hasUnsavedChanges = false
+    /// When each Subject's lists were last pulled in full, since the app started (Pull.swift).
+    @ObservationIgnored var lastPulls: [UUID: Date] = [:]
+    /// How old a Subject's last pull must be before the app pulls it again on its own (`PullPolicy.automaticWhenDue`).
+    static let pullInterval: TimeInterval = 5 * 60
 
     init(gateway: any SubjectSpreadsheetGateway, store: any WorkingCopyStore, now: @escaping () -> Date = Date.init, timeZone: TimeZone = .current,
          sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) throws {
@@ -109,6 +124,7 @@ final class TeacherSession {
         guard state.outbox.isEmpty || discardingPendingChanges else { throw TeacherSessionError.hasPendingChanges }
         commit { $0.subjects.removeAll { $0.subject.id == subjectID } }
         studentsBySurname[subjectID] = nil
+        lastPulls[subjectID] = nil
         setSyncError(nil, subjectID: subjectID)
         // Nothing is left to sync; a later request (a new Subject, a connect) starts the loop again. This runs on the
         // main actor outside the sync gate and only cancels, so it never waits on it.
@@ -124,7 +140,7 @@ final class TeacherSession {
     /// Updates `lastSyncError` as the sync loop does. When cancelled, throws `CancellationError` and leaves
     /// `lastSyncError` as it was.
     func syncNow() async throws {
-        let failures = try await syncEverySubject()
+        let failures = try await syncEverySubject(pulling: .onDemand)
         lastSyncError = Self.shownFailure(of: failures)
         if let firstFailure = failures.first { throw firstFailure }
     }
@@ -133,13 +149,13 @@ final class TeacherSession {
     /// outcome as its `syncError` (`refreshSubject(_:)`). Every failure, in Subject order, except those of Subjects
     /// removed or connected elsewhere meanwhile. Stops once the task is cancelled and throws `CancellationError`
     /// instead; a stray `CancellationError` of one Subject is that Subject's transient failure (`syncFailure(_:)`).
-    func syncEverySubject() async throws(CancellationError) -> [any Error] {
+    func syncEverySubject(pulling pulls: PullPolicy) async throws(CancellationError) -> [any Error] {
         var failures: [any Error] = []
         for subjectID in copy.subjects.map(\.subject.id) {
             guard !Task.isCancelled else { throw CancellationError() }
             let connection = (try? subjectState(subjectID))?.subject.connection
             do {
-                try await refreshSubject(subjectID)
+                try await refreshSubject(subjectID, pulling: pulls)
             } catch {
                 if Task.isCancelled { throw CancellationError() }
                 if isSubject(subjectID, connectedTo: connection) { failures.append(error) }
@@ -176,10 +192,10 @@ final class TeacherSession {
     /// `syncFailure(_:)` gives it, so a stray `CancellationError` is stored and thrown as `.temporarilyUnavailable`.
     /// A cancelled sync rethrows its error untouched and leaves the `syncError` as it was. Waits for the sync gate, so
     /// it must never run inside work the gate already runs.
-    func refreshSubject(_ subjectID: UUID) async throws {
+    func refreshSubject(_ subjectID: UUID, pulling pulls: PullPolicy = .onDemand) async throws {
         let connection = (try? subjectState(subjectID))?.subject.connection
         do {
-            try await syncSubject(subjectID)
+            try await syncSubject(subjectID, pulling: pulls)
             setSyncError(nil, subjectID: subjectID)
         } catch {
             guard let failure = Self.syncFailure(error) else { throw error }
@@ -189,14 +205,23 @@ final class TeacherSession {
     }
 
     /// Once no other sync is running: pushes the Subject's pending changes, then pulls its lists if nothing is
-    /// left pending. Does nothing for a Subject that is not connected.
-    func syncSubject(_ subjectID: UUID) async throws {
+    /// left pending and `pulls` calls for it. Does nothing for a Subject that is not connected.
+    func syncSubject(_ subjectID: UUID, pulling pulls: PullPolicy = .onDemand) async throws {
         try await syncGate.run {
-            guard (try? subjectState(subjectID))?.subject.connection != nil else { return }
+            guard let state = try? subjectState(subjectID), state.subject.connection != nil else { return }
+            // Decided before the push: pending changes are work the Subject brings, even once they are pushed.
+            let isPullDue = pulls != .automaticWhenDue || !state.outbox.isEmpty || syncError(subjectID: subjectID) != nil
+                || isLastPullOld(subjectID)
             try await pushOutbox(subjectID: subjectID)
-            guard (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
+            guard isPullDue, (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
             try await pullLists(subjectID: subjectID)
         }
+    }
+
+    /// The Subject has not been pulled for `pullInterval`, or never since the app started (or the clock went back).
+    private func isLastPullOld(_ subjectID: UUID) -> Bool {
+        guard let lastPull = lastPulls[subjectID] else { return true }
+        return !(0..<Self.pullInterval).contains(now().timeIntervalSince(lastPull))
     }
 
     // MARK: Connecting

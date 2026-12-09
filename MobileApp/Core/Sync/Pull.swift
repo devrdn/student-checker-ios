@@ -23,7 +23,7 @@ extension TeacherSession {
     /// writing IDs for hand-added rows back into it, then lays out the Summary for them. A Student the spreadsheet no
     /// longer lists is kept among the removed Students while the phone holds Defenses of theirs; one it lists again
     /// leaves them. Throws `summaryLayoutDamaged`, writing nothing into the Summary, when its header rows are not where
-    /// the app put them.
+    /// the app put them. A pull that got as far as replacing the lists is recorded in `lastPulls`.
     /// Call only while holding `syncGate`.
     func pullLists(subjectID: UUID) async throws {
         guard let connection = try subjectState(subjectID).subject.connection else { throw TeacherSessionError.notConnected }
@@ -78,5 +78,6 @@ extension TeacherSession {
             $0.subjects[index].questions = questions
             $0.subjects[index].keepRemovedStudents(formerlyListed: listed)
         }
+        lastPulls[subjectID] = now()
     }
 }

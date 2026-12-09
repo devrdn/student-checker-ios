@@ -8,6 +8,8 @@ struct SyncLoop {
     var isWaiting = false
     /// A sync was asked for while the loop was syncing: it syncs once more, at once, after the current attempt.
     var syncsAgain = false
+    /// The next sync pulls every Subject (`requestSync()`), not only those whose pull is due (`PullPolicy`).
+    var pullsEverySubject = false
     /// A push failed with a retryable error while the loop was syncing: the loop waits before its next sync.
     var retriesAfterWait = false
     /// The next wait before a retry.
@@ -39,26 +41,29 @@ extension TeacherSession {
         }
     }
 
-    /// Syncs every Subject now; after a retryable failure keeps retrying after 5, 10, 20 … 300 s while in the foreground.
-    /// While a sync runs, the loop syncs once more after it while the app is in the foreground; a loop waiting to retry
-    /// syncs at once instead. Does nothing while automatic sync is off.
+    /// Syncs every Subject now, pulling each (after a sign-in, on turning the switch on); after a retryable failure
+    /// keeps retrying after 5, 10, 20 … 300 s while in the foreground. While a sync runs, the loop syncs once more after
+    /// it while the app is in the foreground; a loop waiting to retry syncs at once instead. Does nothing while
+    /// automatic sync is off.
     func requestSync() {
         guard syncsAutomatically else { return }
         if syncLoop.task == nil {
-            startSyncLoop(waitingFirst: false)
+            startSyncLoop(waitingFirst: false, pullsEverySubject: true)
         } else if syncLoop.isWaiting {
             // The waiting loop does nothing after its cancelled wait; this one carries on with its delay.
             syncLoop.task?.cancel()
-            startSyncLoop(waitingFirst: false)
+            startSyncLoop(waitingFirst: false, pullsEverySubject: true)
         } else {
             syncLoop.syncsAgain = true
+            syncLoop.pullsEverySubject = true
         }
     }
 
-    /// Syncs, unless automatic sync is off; the foreground is recorded either way.
+    /// Pushes what is pending and pulls only the Subjects whose pull is due (`PullPolicy.automaticWhenDue`), unless
+    /// automatic sync is off; the foreground is recorded either way. Joins a sync already running.
     func appBecameActive() {
         syncLoop.isInForeground = true
-        requestSync()
+        syncWhenDue()
     }
 
     /// Saves the changes whose save was put off (`commit(savingLater:)`) and cancels a waiting retry. A sync already
@@ -78,12 +83,25 @@ extension TeacherSession {
         syncLoop = SyncLoop(isInForeground: syncLoop.isInForeground)
     }
 
-    /// The failure before may have been the missing network: the next wait is the first one again. Does nothing while
-    /// automatic sync is off.
+    /// Syncs as `appBecameActive()` does, and the failure before may have been the missing network: the next wait is
+    /// the first one again. Joins a sync already running. Does nothing in the background or while automatic sync is
+    /// off.
     func networkBecameAvailable() {
-        guard syncsAutomatically else { return }
+        guard syncsAutomatically, syncLoop.isInForeground else { return }
         syncLoop.delay = Self.firstRetryDelay
-        requestSync()
+        syncWhenDue()
+    }
+
+    /// Syncs now, pulling only the Subjects whose pull is due. A foreground or a network return brings no work of its
+    /// own, so a sync already running serves it and no second one is asked for; a loop waiting to retry syncs at once.
+    private func syncWhenDue() {
+        guard syncsAutomatically, syncLoop.isInForeground else { return }
+        if syncLoop.task == nil {
+            startSyncLoop(waitingFirst: false, pullsEverySubject: false)
+        } else if syncLoop.isWaiting {
+            syncLoop.task?.cancel()
+            startSyncLoop(waitingFirst: false, pullsEverySubject: false)
+        }
     }
 
     /// A sync loop runs: syncing, or waiting to retry.
@@ -95,7 +113,7 @@ extension TeacherSession {
     func startRetrying() {
         guard syncsAutomatically, syncLoop.isInForeground else { return }
         if syncLoop.task == nil {
-            startSyncLoop(waitingFirst: true)
+            startSyncLoop(waitingFirst: true, pullsEverySubject: false)
         } else if !syncLoop.isWaiting {
             syncLoop.retriesAfterWait = true
         }
@@ -124,9 +142,9 @@ extension TeacherSession {
     /// Replaces the bookkeeping of any loop before it; a loop started from none starts from the first delay.
     /// A loop that starts with a wait counts as waiting at once, before its task runs, so a request or a move to the
     /// background in the meantime cancels the wait.
-    private func startSyncLoop(waitingFirst: Bool) {
+    private func startSyncLoop(waitingFirst: Bool, pullsEverySubject: Bool) {
         let delay = syncLoop.task == nil ? Self.firstRetryDelay : syncLoop.delay
-        syncLoop = SyncLoop(isWaiting: waitingFirst, isInForeground: syncLoop.isInForeground)
+        syncLoop = SyncLoop(isWaiting: waitingFirst, pullsEverySubject: pullsEverySubject, isInForeground: syncLoop.isInForeground)
         syncLoop.delay = delay
         syncLoop.task = Task {
             await runSyncLoop(waitingFirst: waitingFirst)
@@ -139,7 +157,8 @@ extension TeacherSession {
 
     /// Syncs every Subject, then waits and syncs again while any Subject's failure, or a push that failed during the
     /// sync, is retryable and the app is in the foreground. A request during the sync makes it sync again at once, in
-    /// the foreground only. Ends quietly when cancelled, waiting or syncing.
+    /// the foreground only. A sync pulls every Subject after `requestSync()`, otherwise only those whose pull is due
+    /// (a retry after a wait among them). Ends quietly when cancelled, waiting or syncing.
     private func runSyncLoop(waitingFirst: Bool) async {
         var waits = waitingFirst
         while true {
@@ -159,8 +178,10 @@ extension TeacherSession {
             }
             syncLoop.syncsAgain = false
             syncLoop.retriesAfterWait = false
+            let pulls: PullPolicy = syncLoop.pullsEverySubject ? .automatic : .automaticWhenDue
+            syncLoop.pullsEverySubject = false
             // Stopped while syncing: the bookkeeping now belongs to whoever stopped it, or to a loop started since.
-            guard let failures = try? await syncEverySubject(), !Task.isCancelled else { return }
+            guard let failures = try? await syncEverySubject(pulling: pulls), !Task.isCancelled else { return }
             lastSyncError = Self.shownFailure(of: failures)
             if failures.isEmpty { syncLoop.delay = Self.firstRetryDelay }
             // One Subject's permanent failure does not stop the retries for another's retryable one.
