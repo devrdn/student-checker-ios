@@ -1,0 +1,54 @@
+import Foundation
+import Testing
+@testable import MobileApp
+
+@MainActor
+struct WorkingCopyFileTests {
+    private let subjectID = UUID()
+
+    private func write(_ json: String) throws -> URL {
+        let url = try TestWorld.makeTemporaryDirectory().appendingPathComponent("working-copy.json")
+        try Data(json.utf8).write(to: url)
+        return url
+    }
+
+    /// Today's shape: what the encoder writes for one Subject, minus `version`, `lastHousekeeping` and the outbox.
+    private func oldFile() -> String {
+        """
+        {"subjects": [{"subject": {"id": "\(subjectID.uuidString)", "name": "Programming"},
+         "students": [], "works": [], "questions": [], "defenses": []}]}
+        """
+    }
+
+    @Test func fileSavedBeforeVersioningOpens() throws {
+        let url = try write(oldFile())
+        let world = try TestWorld(store: FileWorkingCopyStore(url: url))
+
+        #expect(world.session.subjects.map(\.id) == [subjectID])
+        #expect(world.session.pendingChangeCount(subjectID: subjectID) == 0)
+    }
+
+    @Test func savedFileCarriesItsVersion() async throws {
+        let url = try write(oldFile())
+        let store = FileWorkingCopyStore(url: url)
+        let world = try TestWorld(store: store)
+
+        try world.session.createSubject(name: "Databases")
+        try await store.flush()
+
+        let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        #expect(json["version"] as? Int == 1)
+    }
+
+    @Test func fileFromANewerVersionIsRefused() throws {
+        let newer = "{\"version\": 2, \"subjects\": []}"
+        let url = try write(newer)
+
+        #expect(throws: WorkingCopyError.savedByNewerVersion(2)) {
+            try TestWorld(store: FileWorkingCopyStore(url: url))
+        }
+        #expect(try String(contentsOf: url, encoding: .utf8) == newer)
+        #expect(WorkingCopyError.savedByNewerVersion(2).localizedDescription
+            == "This data was saved by a newer version of the app. Update the app to open it.")
+    }
+}

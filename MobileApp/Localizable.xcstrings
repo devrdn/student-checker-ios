@@ -459,6 +459,9 @@
     "The Summary sheet's layout was changed by hand. Restore it to sync." : {
 
     },
+    "This data was saved by a newer version of the app. Update the app to open it." : {
+
+    },
     "This Subject is already connected." : {
 
     },
