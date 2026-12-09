@@ -101,6 +101,11 @@ import Testing
         ["range": gridRange, "cell": NSDictionary(), "fields": formatResetFields]
     }
 
+    /// The `repeatCell` that resets the whole format of one column, number format included.
+    private static func columnFormatReset(_ gridRange: NSDictionary) -> NSDictionary {
+        ["range": gridRange, "cell": NSDictionary(), "fields": "userEnteredFormat"]
+    }
+
     /// The `copyPaste` that gives an appended row or column the format of the one before it.
     private static func formatCopy(from source: NSDictionary, to destination: NSDictionary) -> NSDictionary {
         ["source": source, "destination": destination, "pasteType": "PASTE_FORMAT"]
@@ -686,7 +691,7 @@ import Testing
         #expect(sent[2].value == Self.formatReset(["sheetId": 1, "startRowIndex": 0, "endRowIndex": 1]))
         #expect(sent[3].value == ["range": Self.range(1, "COLUMNS", 0), "inheritFromBefore": false])
         #expect(sent[4].value == Self.hidden(false, Self.range(1, "COLUMNS", 0)))
-        #expect(sent[5].value == Self.formatReset(["sheetId": 1, "startColumnIndex": 0, "endColumnIndex": 1]))
+        #expect(sent[5].value == Self.columnFormatReset(["sheetId": 1, "startColumnIndex": 0, "endColumnIndex": 1]))
     }
 
     @Test func insertAtTheGridEdgeAppends() async throws {
@@ -703,16 +708,16 @@ import Testing
         let sent = try batch(try #require(transport.requests.last))
         #expect(sent.map(\.kind) == ["appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell",
                                      "appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell",
-                                     "appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell"])
-        try #require(sent.count == 12)
+                                     "appendDimension", "updateDimensionProperties", "repeatCell"])
+        try #require(sent.count == 11)
         #expect(sent[0].value == ["sheetId": 1, "dimension": "ROWS", "length": 1])
         #expect(sent[2].value == Self.hidden(false, Self.range(1, "ROWS", 3)))
         #expect(sent[3].value == Self.formatReset(["sheetId": 1, "startRowIndex": 3, "endRowIndex": 4]))
         #expect(sent[4].value == ["sheetId": 1, "dimension": "ROWS", "length": 1])
         #expect(sent[6].value == Self.hidden(false, Self.range(1, "ROWS", 4)))
         #expect(sent[8].value == ["sheetId": 1, "dimension": "COLUMNS", "length": 1])
-        #expect(sent[10].value == Self.hidden(false, Self.range(1, "COLUMNS", 4)))
-        #expect(sent[11].value == Self.formatReset(["sheetId": 1, "startColumnIndex": 4, "endColumnIndex": 5]))
+        #expect(sent[9].value == Self.hidden(false, Self.range(1, "COLUMNS", 4)))
+        #expect(sent[10].value == Self.columnFormatReset(["sheetId": 1, "startColumnIndex": 4, "endColumnIndex": 5]))
     }
 
     @Test func insertKeepsTheNumberFormat() async throws {
@@ -725,7 +730,8 @@ import Testing
 
         let resets = try batch(try #require(transport.requests.last)).filter { $0.kind == "repeatCell" }
         try #require(resets.count == 2)
-        for reset in resets {
+        #expect(resets[1].value["fields"] as? String == "userEnteredFormat")
+        for reset in resets.prefix(1) {
             let fields = try #require(reset.value["fields"] as? String).split(separator: ",").map(String.init)
             #expect(fields.count == 11)
             #expect(fields.allSatisfy { $0.hasPrefix("userEnteredFormat.") })
@@ -740,17 +746,30 @@ import Testing
         try await warm(gateway, [("Students", 1, 3, 4)])
         transport.enqueue(json: "{}")
 
-        try await gateway.batchUpdate([.insert(.rows, at: 3, sheet: "Students"), .insert(.columns, at: 4, sheet: "Students")],
+        try await gateway.batchUpdate([.insert(.rows, at: 3, sheet: "Students")], in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        #expect(sent.map(\.kind) == ["appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell"])
+        try #require(sent.count == 4)
+        #expect(sent[1].value == Self.formatCopy(from: ["sheetId": 1, "startRowIndex": 2, "endRowIndex": 3],
+                                                 to: ["sheetId": 1, "startRowIndex": 3, "endRowIndex": 4]))
+    }
+
+    @Test func insertedColumnResetsTheWholeFormat() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Summary", 1, 3, 4)])
+        transport.enqueue(json: "{}")
+
+        // Inside the grid, then at the edge: the new column must not inherit the text format of the Group column.
+        try await gateway.batchUpdate([.insert(.columns, at: 3, sheet: "Summary"), .insert(.columns, at: 5, sheet: "Summary")],
                                       in: spreadsheet)
 
         let sent = try batch(try #require(transport.requests.last))
-        #expect(sent.map(\.kind) == ["appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell",
-                                     "appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell"])
-        try #require(sent.count == 8)
-        #expect(sent[1].value == Self.formatCopy(from: ["sheetId": 1, "startRowIndex": 2, "endRowIndex": 3],
-                                                 to: ["sheetId": 1, "startRowIndex": 3, "endRowIndex": 4]))
-        #expect(sent[5].value == Self.formatCopy(from: ["sheetId": 1, "startColumnIndex": 3, "endColumnIndex": 4],
-                                                 to: ["sheetId": 1, "startColumnIndex": 4, "endColumnIndex": 5]))
+        #expect(sent.map(\.kind) == ["insertDimension", "updateDimensionProperties", "repeatCell",
+                                     "appendDimension", "updateDimensionProperties", "repeatCell"])
+        try #require(sent.count == 6)
+        #expect(sent[2].value == Self.columnFormatReset(["sheetId": 1, "startColumnIndex": 3, "endColumnIndex": 4]))
+        #expect(sent[5].value == Self.columnFormatReset(["sheetId": 1, "startColumnIndex": 5, "endColumnIndex": 6]))
     }
 
     @Test func appendedFirstRowHasNoRowToCopyFrom() async throws {
