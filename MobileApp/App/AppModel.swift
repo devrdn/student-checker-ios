@@ -72,6 +72,11 @@ final class AppModel {
                     if goesOffline { uiTestSheets.isOffline = true }
                     if arguments.contains("-UITestDefenses") {
                         try await UITestSeed.seedDefenses(session)
+                        // Online, the pushes finish first: a Student with changes waiting cannot be removed.
+                        if !goesOffline { await session.waitForPushes() }
+                        if arguments.contains("-UITestRemovedStudent") {
+                            try await UITestSeed.removePetrovByHand(session, sheets: uiTestSheets)
+                        }
                     }
                 } catch {
                     fatalError("The UI test data could not be seeded: \(error)")

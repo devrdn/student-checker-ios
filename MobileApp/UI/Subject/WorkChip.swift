@@ -58,12 +58,7 @@ struct WorkChip: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
         case let value? where mark.isGrade:
-            Text(value)
-                .font(.subheadline.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .padding(.horizontal, 7)
-                .background(Color.accentColor, in: .capsule)
+            GradeBadge(grade: value)
         case let value?:
             Text(value)
                 .font(.subheadline.weight(.semibold))
@@ -93,5 +88,19 @@ struct RowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.55 : 1)
+    }
+}
+
+/// A Defense Grade in a filled capsule, so it reads as a grade next to a plain `answered/asked` share. Content: no glass.
+struct GradeBadge: View {
+    let grade: String
+
+    var body: some View {
+        Text(grade)
+            .font(.subheadline.weight(.bold))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .background(Color.accentColor, in: .capsule)
     }
 }

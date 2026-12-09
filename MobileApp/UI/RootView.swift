@@ -38,9 +38,8 @@ struct RootView: View {
             switch route {
             case .subject(let id):
                 SubjectView(model: model, session: session, subjectID: id)
-            case .student:
-                // The Student screen is not built yet (Plan 5, Task 10); the roster's names already lead here.
-                EmptyView()
+            case .student(let subjectID, let studentID):
+                StudentView(model: model, session: session, subjectID: subjectID, studentID: studentID)
             case .students(let id):
                 StudentsView(session: session, subjectID: id)
             case .works(let id):

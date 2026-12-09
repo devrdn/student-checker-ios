@@ -8,10 +8,17 @@ struct StudentsView: View {
     @State private var query = ""
     @State private var isAddingStudent = false
     @State private var isImporting = false
+    @State private var studentToRemove: Student?
+    @State private var removalError: (any Error)?
+    @Environment(\.openURL) private var openURL
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
         let students = session.searchStudents(subjectID: subjectID, query: query, group: nil, subgroup: nil)
         let sections = Self.sections(of: students, groupOrder: session.groups(subjectID: subjectID))
+        let removed = session.removedStudents(subjectID: subjectID).filter {
+            query.isEmpty || $0.fullName.localizedStandardContains(query)
+        }
         List {
             ForEach(sections, id: \.group) { section in
                 Section {
@@ -26,15 +33,26 @@ struct StudentsView: View {
                     }
                 }
             }
+            if !removed.isEmpty {
+                Section {
+                    ForEach(removed) { student in
+                        NavigationLink(value: Route.student(subjectID: subjectID, studentID: student.id)) {
+                            Text(student.fullName.isEmpty ? String(localized: "Removed Student") : student.fullName)
+                        }
+                    }
+                } header: {
+                    Text("Removed from the spreadsheet")
+                }
+            }
             if !students.isEmpty {
                 Section {
                 } footer: {
-                    Text("Edit or remove Students in the spreadsheet.")
+                    Text("Rename Students or move them to another Group in the spreadsheet.")
                 }
             }
         }
         .overlay {
-            if students.isEmpty {
+            if students.isEmpty && removed.isEmpty {
                 if query.isEmpty {
                     ContentUnavailableView("No Students", systemImage: "person.2", description: Text("Add a Student or import a list."))
                 } else {
@@ -55,6 +73,25 @@ struct StudentsView: View {
                 }
                 .accessibilityLabel("Add")
             }
+            if session.spreadsheetURL(subjectID: subjectID) != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Open in Google Sheets", systemImage: "tablecells") {
+                            if let url = session.spreadsheetURL(subjectID: subjectID) { openURL(url) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .accessibilityLabel("More")
+                }
+            }
+        }
+        .removeStudentConfirmation(of: $studentToRemove, session: session, subjectID: subjectID,
+                                   onFailure: { removalError = $0 }, onRemoved: {})
+        .alert("Can't remove this Student", isPresented: Binding(get: { removalError != nil }, set: { if !$0 { removalError = nil } }), presenting: removalError) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { error in
+            Text(UserMessage.for(error).text)
         }
         .sheet(isPresented: $isAddingStudent) {
             AddStudentSheet(session: session, subjectID: subjectID)
@@ -65,15 +102,24 @@ struct StudentsView: View {
     }
 
     private func row(for student: Student) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(student.fullName)
-            if let subgroup = student.subgroup {
-                Text(subgroup)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        NavigationLink(value: Route.student(subjectID: subjectID, studentID: student.id)) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(student.fullName)
+                if let subgroup = student.subgroup {
+                    Text(subgroup)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .accessibilityElement(children: .combine)
         }
-        .accessibilityElement(children: .combine)
+        .contextMenu {
+            Button("Open Student", systemImage: "person.crop.circle") {
+                router.path.append(.student(subjectID: subjectID, studentID: student.id))
+            }
+            Button("Remove Student", systemImage: "person.crop.circle.badge.minus", role: .destructive) { studentToRemove = student }
+                .disabled(session.pendingStudentIDs(subjectID: subjectID).contains(student.id))
+        }
     }
 
     /// The Students split by Group in `groupOrder`, Students with a blank Group last. Inside a Group they are ordered

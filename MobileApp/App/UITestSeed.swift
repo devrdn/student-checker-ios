@@ -7,6 +7,10 @@ enum UITestScreen: String {
     case roster
     /// The roster of "Databases", a connected Subject with no Students and no Works (`UITestSeed.seedEmptySubject`).
     case emptySubject
+    /// The screen of Petrov Ivan in "Web development" (Students list when he is removed: his stays reachable there).
+    case student
+    /// The Students list of "Web development".
+    case students
 }
 
 /// The data the UI tests start from (launch argument `-UITestFakeGateway`, Debug builds only).
@@ -61,9 +65,18 @@ enum UITestSeed {
         let name = switch screen {
         case .roster: "Web development"
         case .emptySubject: "Databases"
+        case .student, .students: "Web development"
         }
         guard let subject = session.subjects.first(where: { $0.name == name }) else { return [] }
-        return [.subject(subject.id)]
+        switch screen {
+        case .student:
+            guard let petrov = session.students(subjectID: subject.id).first(where: { $0.fullName == "Petrov Ivan" }) else { return [.subject(subject.id)] }
+            return [.subject(subject.id), .student(subjectID: subject.id, studentID: petrov.id)]
+        case .students:
+            return [.subject(subject.id), .students(subject.id)]
+        case .roster, .emptySubject:
+            return [.subject(subject.id)]
+        }
     }
 
     /// After `seed`: the teacher deletes Petrov Ivan's row in the spreadsheet and the app pulls, so the Defenses of

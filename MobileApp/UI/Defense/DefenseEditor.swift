@@ -76,11 +76,12 @@ struct DefenseEditor: View {
         NavigationStack {
             Form {
                 Section("Student") {
-                    EditorHeader(studentName: studentName, groups: groups, attempts: earlierAttempts)
+                    EditorHeader(studentName: studentName, groups: groups, attempts: earlierAttempts, timeZone: session.timeZone)
                 }
                 Section {
                     ForEach($draft.questions) { $question in
                         QuestionRow(question: $question, flagsUnmarked: showsProblems)
+                            .disabled(isReadOnly)
                             .swipeActions {
                                 Button("Remove", role: .destructive) {
                                     draft.questions.removeAll { $0.id == question.id }
@@ -96,12 +97,14 @@ struct DefenseEditor: View {
                 }
                 Section("Defense Grade") {
                     GradePicker(grade: $draft.grade)
+                        .disabled(isReadOnly)
                 }
                 Section("Note") {
                     TextField("Note", text: $draft.note, prompt: Text("Each line becomes a bullet"), axis: .vertical)
                         .lineLimit(3...)
+                        .disabled(isReadOnly)
                 }
-                if editedRecord != nil {
+                if editedRecord != nil, workIsListed {
                     Section {
                         Button("Delete Defense", role: .destructive) { isConfirmingDelete = true }
                             .disabled(isDeleting || isSaving)
@@ -114,7 +117,9 @@ struct DefenseEditor: View {
             // Pinned under the title, outside the scrolling form: Save sits in the toolbar, so what keeps it from
             // saving must be on screen wherever the teacher has scrolled to.
             .safeAreaInset(edge: .top, spacing: 0) { messages }
-            .safeAreaInset(edge: .bottom) { addQuestionBar }
+            .safeAreaInset(edge: .bottom) {
+                if !isReadOnly { addQuestionBar }
+            }
             .sheet(isPresented: $isShowingBank) {
                 QuestionBankSheet(
                     session: session, subjectID: subjectID, workID: workID, askedIDs: askedPreparedIDs,
@@ -142,11 +147,13 @@ struct DefenseEditor: View {
         ToolbarItem(placement: .cancellationAction) {
             CloseButton(action: cancel)
         }
-        ToolbarItem(placement: .confirmationAction) {
-            ConfirmButton(action: save) { Image(systemName: "checkmark") }
-                .accessibilityLabel(Text(unlisted ?? draft.saveLabel))
-                .accessibilityIdentifier("saveDefense")
-                .disabled(isSaving || isDeleting)
+        if !isReadOnly {
+            ToolbarItem(placement: .confirmationAction) {
+                ConfirmButton(action: save) { Image(systemName: "checkmark") }
+                    .accessibilityLabel(Text(draft.saveLabel))
+                    .accessibilityIdentifier("saveDefense")
+                    .disabled(isSaving || isDeleting)
+            }
         }
     }
 
@@ -232,6 +239,14 @@ struct DefenseEditor: View {
             return "This Work is no longer in the spreadsheet."
         }
         return nil
+    }
+
+    /// The Student or the Work left the spreadsheet: the Defense can be read, not changed (Delete Defense stays while
+    /// the Work is listed).
+    private var isReadOnly: Bool { unlisted != nil }
+
+    private var workIsListed: Bool {
+        session.works(subjectID: subjectID).contains { $0.id == workID }
     }
 
     private var askedPreparedIDs: Set<UUID> {

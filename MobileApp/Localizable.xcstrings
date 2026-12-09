@@ -152,25 +152,51 @@
     "Asked" : {
 
     },
-    "Attempt %lld · %@" : {
+    "Attempt %lld" : {
+
+    },
+    "Attempt %lld, %@, %@ of %@ answered" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Attempt %1$lld · %2$@"
+            "value" : "Attempt %1$lld, %2$@, %3$@ of %4$@ answered"
           }
         }
       }
     },
-    "Attempt %lld · %@ · %@" : {
+    "Attempt %lld, %@, defended" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Attempt %1$lld · %2$@ · %3$@"
+            "value" : "Attempt %1$lld, %2$@, defended"
           }
         }
       }
+    },
+    "Attempt %lld, %@, grade %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Attempt %1$lld, %2$@, grade %3$@"
+          }
+        }
+      }
+    },
+    "Attempt %lld, %@, score %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Attempt %1$lld, %2$@, score %3$@"
+          }
+        }
+      }
+    },
+    "Can't remove this Student" : {
+
     },
     "Cancel" : {
 
@@ -182,6 +208,9 @@
 
     },
     "Connect" : {
+
+    },
+    "Connect a spreadsheet first" : {
 
     },
     "Connect a spreadsheet first. The Subject's Students, Works and Defenses are kept in it." : {
@@ -203,6 +232,9 @@
 
     },
     "Defenses that already asked it keep it." : {
+
+    },
+    "Delete" : {
 
     },
     "Delete Defense" : {
@@ -230,9 +262,6 @@
 
     },
     "Each Student gets a chip per Lab; tap one to record a Defense." : {
-
-    },
-    "Edit or remove Students in the spreadsheet." : {
 
     },
     "Enter a name." : {
@@ -298,6 +327,9 @@
     "Name" : {
 
     },
+    "New Defense" : {
+
+    },
     "New question" : {
 
     },
@@ -334,6 +366,9 @@
     "Not connected" : {
 
     },
+    "Not defended yet" : {
+
+    },
     "Not marked" : {
 
     },
@@ -353,6 +388,9 @@
 
     },
     "One full name per line" : {
+
+    },
+    "Open" : {
 
     },
     "Open in Google Sheets" : {
@@ -391,16 +429,28 @@
     "Remove “%@” from this iPhone?" : {
 
     },
+    "Remove %@?" : {
+
+    },
     "Remove from This iPhone" : {
 
     },
+    "Remove Student" : {
+
+    },
     "Remove this question from the Work?" : {
+
+    },
+    "Removed from the spreadsheet" : {
 
     },
     "Removed Student" : {
 
     },
     "Removed Work" : {
+
+    },
+    "Rename Students or move them to another Group in the spreadsheet." : {
 
     },
     "Result" : {
@@ -466,6 +516,12 @@
     "Sync is off · 1 change saved on iPhone" : {
 
     },
+    "Sync this Student first" : {
+
+    },
+    "Sync this Student's Defenses first" : {
+
+    },
     "Sync this Student's Defenses first." : {
 
     },
@@ -488,6 +544,9 @@
 
     },
     "The Summary sheet's layout was changed by hand. Restore it to sync." : {
+
+    },
+    "They leave the Students sheet and the Summary. Their Defenses stay in the Journal." : {
 
     },
     "This data was saved by a newer version of the app. Update the app to open it." : {

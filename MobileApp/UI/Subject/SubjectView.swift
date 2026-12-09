@@ -23,6 +23,7 @@ struct SubjectView: View {
     @State private var isAddingStudent = false
     @State private var isImporting = false
     @State private var isAddingWork = false
+    @State private var studentToRemove: Student?
 
     init(model: AppModel, session: TeacherSession, subjectID: UUID) {
         self.model = model
@@ -50,6 +51,8 @@ struct SubjectView: View {
                     }
             }
         }
+        .removeStudentConfirmation(of: $studentToRemove, session: session, subjectID: subjectID,
+                                   onFailure: { actionError = $0 }, onRemoved: {})
         .sheet(item: $editor) { request in
             DefenseEditor(model: model, session: session, subjectID: subjectID, mode: request.mode)
         }
@@ -101,7 +104,8 @@ struct SubjectView: View {
                         RosterRowView(
                             row: row,
                             openStudent: { router.path.append(.student(subjectID: subjectID, studentID: row.student.id)) },
-                            openWork: { editor = EditorRequest(mode: .new(studentID: row.student.id, workID: $0.id)) }
+                            openWork: { editor = EditorRequest(mode: .new(studentID: row.student.id, workID: $0.id)) },
+                            removeStudent: { studentToRemove = row.student }
                         )
                     }
                     if rows.isEmpty, !query.isEmpty {

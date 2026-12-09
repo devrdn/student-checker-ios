@@ -8,6 +8,7 @@ struct EditorHeader: View {
     let groups: String?
     /// The Student's other Defenses of the Work, oldest first.
     let attempts: [DefenseRecord]
+    var timeZone: TimeZone = .current
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -21,17 +22,7 @@ struct EditorHeader: View {
         }
         .accessibilityElement(children: .combine)
         ForEach(attempts) { defense in
-            Label {
-                if defense.value.isEmpty {
-                    Text("Attempt \(defense.attempt) · \(defense.date)")
-                } else {
-                    Text("Attempt \(defense.attempt) · \(defense.date) · \(defense.value)")
-                }
-            } icon: {
-                Image(systemName: "clock.arrow.circlepath")
-            }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            AttemptRow(record: defense, timeZone: timeZone)
         }
     }
 }

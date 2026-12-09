@@ -112,4 +112,23 @@ struct ScreenHelperTests {
         #expect(WorkChip.accessibilityText(for: WorkMark(work: lab2, value: nil, isGrade: false, attempts: 0))
             == "Lab 2, not defended")
     }
+
+    // MARK: The Student screen
+
+    private func record(attempt: Int, value: String, grade: Int?) -> DefenseRecord {
+        DefenseRecord(id: UUID(), studentID: UUID(), studentName: "Petrov Ivan", isStudentListed: true, workID: UUID(),
+                      date: "2026-09-15", attempt: attempt, recordedAt: Date(), value: value, askedQuestions: [], grade: grade, note: "")
+    }
+
+    @Test func attemptReadsItsMeaning() {
+        #expect(AttemptRow.accessibilityText(for: record(attempt: 2, value: "1.5/2", grade: nil)) == "Attempt 2, 2026-09-15, 1.5 of 2 answered")
+        #expect(AttemptRow.accessibilityText(for: record(attempt: 1, value: "8", grade: 8)) == "Attempt 1, 2026-09-15, grade 8")
+    }
+
+    @Test func removalSaysWhyItIsDisabled() {
+        #expect(StudentView.removalBlock(isConnected: false, hasPendingChanges: false) == LocalizedStringResource("Connect a spreadsheet first"))
+        #expect(StudentView.removalBlock(isConnected: true, hasPendingChanges: true) == LocalizedStringResource("Sync this Student's Defenses first"))
+        #expect(StudentView.removalBlock(isConnected: true, hasPendingChanges: true, hasDefenses: false) == LocalizedStringResource("Sync this Student first"))
+        #expect(StudentView.removalBlock(isConnected: true, hasPendingChanges: false) == nil)
+    }
 }

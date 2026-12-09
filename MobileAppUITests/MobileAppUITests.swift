@@ -97,6 +97,53 @@ final class MobileAppUITests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStudentScreenListsEveryAttempt() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "student"])
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Attempt 1")).firstMatch
+        let second = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Attempt 2")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 20))
+        XCTAssertTrue(second.exists)
+        second.tap()
+        let grade = app.buttons["Grade 6"]
+        XCTAssertTrue(grade.waitForExistence(timeout: 5))
+        XCTAssertTrue(grade.isSelected)
+    }
+
+    @MainActor
+    func testRemoveAStudentFromTheirScreen() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "student"])
+        let more = app.buttons["moreMenu"]
+        XCTAssertTrue(more.waitForExistence(timeout: 20))
+        more.tap()
+        app.buttons["Remove Student"].tap()
+        let confirm = app.buttons["Remove Student"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "groupMenu").firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(rosterRow("Ivanova Anna", in: app).waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Petrov Ivan"].exists)
+        XCTAssertFalse(rosterRow("Petrov Ivan", in: app).exists)
+    }
+
+    @MainActor
+    func testRemovedStudentIsListedAndReadOnly() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestRemovedStudent", "-UITestOpen", "students"])
+        let header = app.staticTexts["Removed from the spreadsheet"]
+        XCTAssertTrue(header.waitForExistence(timeout: 20))
+        let student = app.buttons["Petrov Ivan"]
+        for _ in 0..<4 where !student.exists { app.swipeUp() }
+        XCTAssertTrue(student.waitForExistence(timeout: 5))
+        student.tap()
+        let attempt = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Attempt 1")).firstMatch
+        XCTAssertTrue(attempt.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["New Defense"].exists)
+        attempt.tap()
+        XCTAssertTrue(app.staticTexts["This Student is no longer in the spreadsheet."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["saveDefense"].exists)
+        XCTAssertFalse(app.buttons["Add Question"].exists)
+    }
+
     // MARK: Steps
 
     @MainActor

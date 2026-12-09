@@ -6,6 +6,7 @@ struct RosterRowView: View {
     let row: RosterRow
     let openStudent: () -> Void
     let openWork: (Work) -> Void
+    let removeStudent: () -> Void
     @ScaledMetric(relativeTo: .body) private var minHeight: CGFloat = 44
 
     var body: some View {
@@ -44,6 +45,9 @@ struct RosterRowView: View {
         }
         .contextMenu {
             Button("Open Student", systemImage: "person.crop.circle", action: openStudent)
+            // A Student with changes waiting cannot be removed until they sync.
+            Button("Remove Student", systemImage: "person.crop.circle.badge.minus", role: .destructive, action: removeStudent)
+                .disabled(row.hasPendingChanges)
         }
     }
 }
