@@ -85,6 +85,9 @@ struct PerformanceTests {
         let work = s.data.works[0]
         let question = try #require(s.session.preparedQuestions(subjectID: s.data.subject.id, workID: work.id).first)
         let student = s.data.students[0]
+        let spreadsheet = try #require(s.session.subjects.first?.connection?.spreadsheetID)
+        let journalRows = { s.world.sheets.rows(s.world.sheet(.journal), in: spreadsheet).count }
+        let rowsBefore = journalRows()
         let time = try await medianOfFiveRuns {
             s.world.now = s.world.now.addingTimeInterval(60)
             _ = try await s.session.recordDefense(
@@ -93,7 +96,34 @@ struct PerformanceTests {
             await s.session.waitForPushes()
         }
         #expect(!s.session.hasPendingChanges(subjectID: s.data.subject.id))
+        #expect(journalRows() == rowsBefore + 5)
         #expect(time < .milliseconds(50), "pushing a Defense took \(time)")
+    }
+
+    /// Every Student of the Subject with a mark per Work: 500 rows of 30 marks over 3000 Defenses.
+    @Test func rosterOfTheReferenceSubjectUnder50ms() async throws {
+        let s = try await setUp()
+        var rows: [RosterRow] = []
+        let time = await medianOfFiveRuns {
+            rows = s.session.roster(subjectID: s.data.subject.id, choice: nil, query: "")
+        }
+        #expect(rows.count == 500)
+        #expect(rows.allSatisfy { $0.marks.count == 30 })
+        #expect(rows.flatMap(\.marks).map(\.attempts).reduce(0, +) == 3000)
+        #expect(time < .milliseconds(50), "the roster took \(time)")
+    }
+
+    @Test func studentScreenOfTheReferenceSubjectUnder50ms() async throws {
+        let s = try await setUp()
+        let student = s.data.students[0]
+        var byWork: [WorkDefenses] = []
+        let time = await medianOfFiveRuns {
+            byWork = s.session.studentDefenses(subjectID: s.data.subject.id, studentID: student.id)
+        }
+        let marks = try #require(s.session.roster(subjectID: s.data.subject.id, choice: nil, query: "").first { $0.student.id == student.id }?.marks)
+        #expect(byWork.map(\.workID) == marks.map(\.work.id))
+        #expect(byWork.map(\.defenses.count) == marks.map(\.attempts))
+        #expect(time < .milliseconds(50), "the Student screen took \(time)")
     }
 
     @Test func loadingTheWorkingCopyUnder1s() async throws {

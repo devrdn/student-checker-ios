@@ -51,8 +51,9 @@ struct SummarySheet {
 
     /// The changes that bring the block into step with the current Students and Works, in order; [] when nothing
     /// differs, when the lists equal those of its last plan, or when `currentState()` is nil. Reads the sheet if it has
-    /// no model yet. Throws `summaryLayoutDamaged` when the header rows are not where the app put them.
-    mutating func layOutChanges() async throws -> [SheetChange] {
+    /// no model yet. Throws `summaryLayoutDamaged` when the header rows are not where the app put them. Cells it fills
+    /// again read their Defenses from `index`, which a push shares with its cell changes.
+    mutating func layOutChanges(index: inout StudentWorkIndex) async throws -> [SheetChange] {
         let sheet = connection.title(of: .summary)
         let read = self.model == nil ? try await gateway.readContents(sheet: sheet, in: connection.spreadsheetID) : nil
 
@@ -84,12 +85,11 @@ struct SummarySheet {
         func write(_ content: CellContent, row: Int, column: Int) {
             add(.writeCell(content, note: .keep, whiteBackground: false, row: row, column: column, sheet: sheet))
         }
-        // Each Student's Defenses of each Work, in the order of `state.defenses`, so a refill looks them up.
-        let defenses = Dictionary(grouping: state.defenses) { StudentWork(studentID: $0.studentID, workID: $0.workID) }
         /// Writes the Student's Work cell from the Defenses still on the phone (value and note); the background
         /// stays the sheet's. Nothing when the Student has no Defense of the Work.
         func refill(row: Int, column: Int, studentID: UUID, workID: UUID) {
-            guard let cell = workCell(defenses[StudentWork(studentID: studentID, workID: workID)] ?? []) else { return }
+            let defenses = index.defenses(state.defenses)[StudentWork(studentID: studentID, workID: workID)] ?? []
+            guard let cell = workCell(defenses) else { return }
             add(.writeCell(cell.value, note: .set(cell.note), whiteBackground: false, row: row, column: column, sheet: sheet))
         }
 
@@ -223,12 +223,6 @@ private struct SummaryLists: Equatable {
         students = state.students
         works = state.works
     }
-}
-
-/// A Student's Defenses of one Work, as a key.
-struct StudentWork: Hashable {
-    let studentID: UUID
-    let workID: UUID
 }
 
 /// The Summary block a Subject's lists call for: Labs in Works order, Lab Total, then the Individual Work;

@@ -192,16 +192,22 @@ extension TeacherSession {
     private func record(of defense: Defense, in state: SubjectState) -> DefenseRecord {
         let student = state.students.first { $0.id == defense.studentID }
         let sameStudentAndWork = state.defenses.filter { $0.studentID == defense.studentID && $0.workID == defense.workID }
-        return DefenseRecord(
+        return record(of: defense, student: student, attempt: DefenseRules.attemptNumbers(of: sameStudentAndWork)[defense.id] ?? 1)
+    }
+
+    /// `student` is the Defense's Student, nil when a pull removed them; `attempt` its number among the Student's
+    /// Defenses of the Work.
+    func record(of defense: Defense, student: Student?, attempt: Int) -> DefenseRecord {
+        DefenseRecord(
             id: defense.id, studentID: defense.studentID, studentName: student?.fullName ?? "", isStudentListed: student != nil, workID: defense.workID,
-            date: DefenseRules.day(defense.recordedAt, in: timeZone),
-            attempt: DefenseRules.attemptNumbers(of: sameStudentAndWork)[defense.id] ?? 1,
+            date: DefenseRules.day(defense.recordedAt, in: timeZone), attempt: attempt,
             recordedAt: defense.recordedAt, value: summaryText(of: defense),
             askedQuestions: defense.askedQuestions, grade: defense.grade, note: defense.note
         )
     }
 
-    private func summaryText(of defense: Defense) -> String {
+    /// What the Defense puts in the Summary cell, as text.
+    func summaryText(of defense: Defense) -> String {
         switch DefenseRules.summaryValue(latest: defense) {
         // Exact: the Summary number is always whole (a Grade, or `answeredSummary`'s rounded score average).
         case .number(let number): String(Int(number))

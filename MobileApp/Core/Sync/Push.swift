@@ -72,11 +72,13 @@ extension TeacherSession {
     /// are kept (and pushed by this loop too). Call only while holding `syncGate`.
     ///
     /// One `SummarySheet` serves the whole push: it reads the Summary at most once, and a failed batch ends the push
-    /// and the module with it (ruling 7).
+    /// and the module with it (ruling 7). One index of the Defenses serves its Summary cells, made again only after a
+    /// Defense changed.
     func pushOutbox(subjectID: UUID) async throws {
         var summary: SummarySheet?
+        var defenses = StudentWorkIndex()
         while let (connection, candidates) = nextRun(subjectID) {
-            let run = try await pushRun(candidates, summary: &summary, subjectID: subjectID, connection: connection)
+            let run = try await pushRun(candidates, summary: &summary, index: &defenses, subjectID: subjectID, connection: connection)
             commit { copy in
                 guard let index = copy.subjects.firstIndex(where: { $0.subject.id == subjectID }),
                       copy.subjects[index].outbox.starts(with: run) else { return }
@@ -100,13 +102,13 @@ extension TeacherSession {
     /// for the lists on the phone now (ruling 12); `summary` is made the first time, and again when the Subject is
     /// now connected elsewhere. Then each ID-keyed sheet's ID column is read once, and the operations' changes follow
     /// in outbox order.
-    private func pushRun(_ candidates: [OutboxOperation], summary: inout SummarySheet?, subjectID: UUID,
-                         connection: SpreadsheetConnection) async throws -> [OutboxOperation] {
+    private func pushRun(_ candidates: [OutboxOperation], summary: inout SummarySheet?, index: inout StudentWorkIndex,
+                         subjectID: UUID, connection: SpreadsheetConnection) async throws -> [OutboxOperation] {
         var changes: [SheetChange] = []
         if candidates.contains(where: \.needsSummaryLayout) {
             var sheet = summary.flatMap { $0.connection == connection ? $0 : nil }
                 ?? summarySheet(subjectID: subjectID, connection: connection)
-            changes = try await sheet.layOutChanges()
+            changes = try await sheet.layOutChanges(index: &index)
             summary = sheet
         }
         var plans: [SheetKind: IDColumnPlan] = [:]
@@ -121,11 +123,10 @@ extension TeacherSession {
         }
         // Taken after the reads, so the rows and cells hold what is on the phone now.
         let state = try subjectState(subjectID)
-        // Every Summary cell of the run reads its Defenses from one grouping, made only when there is such a cell.
+        // Every Summary cell of the run reads its Defenses from the push's index, asked for only when there is such a
+        // cell.
         let isRefreshing = candidates.contains { if case .refreshSummaryCell = $0 { true } else { false } }
-        let defenses = isRefreshing
-            ? Dictionary(grouping: state.defenses) { StudentWork(studentID: $0.studentID, workID: $0.workID) }
-            : [:]
+        let defenses = isRefreshing ? index.defenses(state.defenses) : [:]
         var built = 0
         // A refresh writes the cell from this one snapshot, so the first of each (Student, Work) is enough.
         var refreshed = Set<[UUID]>()
