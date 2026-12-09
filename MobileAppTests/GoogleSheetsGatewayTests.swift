@@ -330,7 +330,125 @@ import Testing
         }
     }
 
+    @Test func cancelledRequestThrowsCancellation() async throws {
+        transport.enqueue(URLError(.cancelled))
+
+        await #expect(throws: CancellationError.self) {
+            try await makeGateway().info(of: spreadsheet)
+        }
+    }
+
+    @Test func otherTransportErrorsMapToTemporarilyUnavailable() async throws {
+        transport.enqueue(CocoaError(.fileReadUnknown))
+
+        await #expect(throws: GatewayError.temporarilyUnavailable) {
+            try await makeGateway().info(of: spreadsheet)
+        }
+    }
+
+    @Test func nonFiniteNumberIsRejectedAndNothingIsSent() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Summary", 5, 4, 6)])
+
+        await #expect(throws: GatewayError.rejected("A number in the change is not finite.")) {
+            try await gateway.batchUpdate([.writeCell(.number(.nan), note: .keep, whiteBackground: false,
+                                                      row: 2, column: 3, sheet: "Summary")], in: spreadsheet)
+        }
+        // Only the warm-up request.
+        #expect(transport.requests.count == 1)
+    }
+
+    @Test func answerThatIsNotJSONIsTemporarilyUnavailable() async throws {
+        // A captive portal's page.
+        transport.enqueue(json: "<html><body>Sign in to the Wi-Fi</body></html>")
+
+        await #expect(throws: GatewayError.temporarilyUnavailable) {
+            try await makeGateway().info(of: spreadsheet)
+        }
+    }
+
+    @Test func answerOfTheWrongShapeIsRejected() async throws {
+        transport.enqueue(json: #"{"sheets":"x"}"#)
+
+        await #expect(throws: GatewayError.rejected("Google's answer could not be read.")) {
+            try await makeGateway().info(of: spreadsheet)
+        }
+        #expect(transport.requests.count == 1)
+    }
+
+    @Test func otherClientErrorIsRejectedWithGooglesMessage() async throws {
+        transport.enqueue(status: 409, json: Self.errorJSON(409, "ABORTED", "The operation was aborted."))
+
+        await #expect(throws: GatewayError.rejected("The operation was aborted.")) {
+            try await makeGateway().info(of: spreadsheet)
+        }
+        #expect(transport.requests.count == 1)
+    }
+
+    @Test func emptySheetListsSendNoRequest() async throws {
+        let gateway = makeGateway()
+
+        let rows = try await gateway.readRows(sheets: [], in: spreadsheet)
+        let columns = try await gateway.readColumn(0, sheets: [], in: spreadsheet)
+
+        #expect(rows.isEmpty)
+        #expect(columns.isEmpty)
+        #expect(transport.requests.isEmpty)
+    }
+
+    @Test func infoWithoutATitleGivesAnEmptyTitle() async throws {
+        transport.enqueue(json: #"{"sheets":[{"properties":\#(Self.properties("Students", id: 1))}]}"#)
+
+        let info = try await makeGateway().info(of: spreadsheet)
+
+        #expect(info == SpreadsheetInfo(title: "", sheetTitles: ["Students"]))
+    }
+
     // MARK: Creating sheets
+
+    @Test func createAndAddSheetsRefusedWith400AreRejected() async throws {
+        let gateway = makeGateway()
+        let sheet = NewSheet(title: "Journal", rows: [["ID"]], hiddenRows: [], hiddenColumns: [])
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "Invalid spreadsheet title"))
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "A sheet named Journal already exists."))
+
+        await #expect(throws: GatewayError.rejected("Invalid spreadsheet title")) {
+            try await gateway.createSpreadsheet(title: "Web development", sheets: [sheet])
+        }
+        await #expect(throws: GatewayError.rejected("A sheet named Journal already exists.")) {
+            try await gateway.addSheets([sheet], in: spreadsheet)
+        }
+        #expect(transport.requests.count == 2)
+    }
+
+    @Test func createAnswerWithoutSpreadsheetIDIsRejected() async throws {
+        transport.enqueue(json: #"{"sheets":[]}"#)
+
+        await #expect(throws: GatewayError.rejected("Google's answer has no spreadsheet ID.")) {
+            try await makeGateway().createSpreadsheet(
+                title: "Web development", sheets: [NewSheet(title: "Journal", rows: [["ID"]], hiddenRows: [], hiddenColumns: [])])
+        }
+        #expect(transport.requests.count == 1)
+    }
+
+    @Test func hiddenIndexesOutsideTheGridAreNotSent() async throws {
+        let gateway = makeGateway()
+        let sheet = NewSheet(title: "Extra", rows: [["a", "b"]], hiddenRows: [5], hiddenColumns: [9])
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        transport.enqueue(json: "{}")
+        transport.enqueue(json: #"{"spreadsheetId":"new-id","sheets":[]}"#)
+
+        try await gateway.addSheets([sheet], in: spreadsheet)
+        _ = try await gateway.createSpreadsheet(title: "Web development", sheets: [sheet])
+
+        let requests = transport.requests
+        try #require(requests.count == 3)
+        #expect(try batch(requests[1]).map(\.kind) == ["addSheet", "updateCells"])
+        let sent = try #require(try body(of: requests[2])["sheets"] as? [NSDictionary])
+        let grid = try #require((sent.first?["data"] as? [NSDictionary])?.first)
+        #expect((grid["rowMetadata"] as? [NSDictionary])?.map { $0["hiddenByUser"] as? Bool } == [false])
+        #expect((grid["columnMetadata"] as? [NSDictionary])?.map { $0["hiddenByUser"] as? Bool } == [false, false])
+    }
 
     @Test func createSpreadsheetSendsTheFiveSheetsWithExactGridsAndHiddenIDs() async throws {
         let gateway = makeGateway()
@@ -743,6 +861,31 @@ import Testing
         // "Journal" no longer names sheet 3, so the batch first asks where Journal is now.
         #expect(query("fields", of: requests[2]) == [Self.infoFields])
         #expect(try updatedSheetIDs(requests[3]) == [9])
+    }
+
+    @Test func gridCountsAReadStoredDuringTheBatchAreKept() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        let latch = ReplyLatch()
+        transport.enqueue(json: "{}", heldBy: latch)
+
+        let batch = Task {
+            try await gateway.batchUpdate([.insert(.rows, at: 3, sheet: "Students")], in: spreadsheet)
+        }
+        await latch.waitUntilHolding()
+        // While the batch's answer is on its way, a read finds that the teacher has grown the sheet to 10 rows.
+        transport.enqueue(json: #"{"sheets":[{"properties":\#(Self.properties("Students", id: 1, rows: 10, columns: 4)),"data":[{}]}]}"#)
+        _ = try await gateway.readRows(sheets: ["Students"], in: spreadsheet)
+        latch.release()
+        try await batch.value
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.insert(.rows, at: 10, sheet: "Students")], in: spreadsheet)
+
+        let requests = transport.requests
+        try #require(requests.count == 4)
+        #expect(try self.batch(requests[1]).first?.kind == "appendDimension")
+        #expect(try self.batch(requests[3]).first?.kind == "appendDimension")
     }
 
     @Test func batchRejectedOnceIsResentWithFreshSheetIDs() async throws {

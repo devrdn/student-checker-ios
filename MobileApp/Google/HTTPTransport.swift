@@ -1,6 +1,7 @@
 import Foundation
 
-/// Sends one HTTP request and returns Google's answer, whatever its status. Fails only when no answer came.
+/// Sends one HTTP request and returns Google's answer, whatever its status. Fails only when no answer came, with a
+/// `URLError` (`.cancelled` when the task sending it was cancelled), or with `CancellationError`.
 nonisolated protocol HTTPTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
