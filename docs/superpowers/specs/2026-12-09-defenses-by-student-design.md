@@ -20,6 +20,7 @@ What the teacher wants: Defenses for every Lab, visible at any time, per Student
 - Remove a Prepared Question through a visible Edit mode, not only a hidden swipe.
 - Fix the UX review's flow problems that fall inside these screens (see "UX review" below).
 - Let the teacher turn automatic sync off (see "Automatic sync switch").
+- Everything in `docs/superpowers/plans/plan-5-carry-over.md` (the teacher: "Все сделай в plan 5"): the Plan 4 review items (sync, sync tests, fake fidelity, Summary, adapter, screens, editor, docs) and the Lab Total change. The Lab Total change stays gated on the M6 hand check, as that file says: it runs only once the teacher has supplied the M6 results; without them it is the one item left over.
 
 ## Closing reviews (the teacher's request)
 
@@ -34,7 +35,6 @@ The teacher asked to be able to turn sync off and confirmed this design ("Yes, i
 
 ## Non-goals
 
-- Lab Total formula work and the other Plan 4 carry-over items: they move to Plan 6 (`plan-5-carry-over.md` is renamed `plan-6-carry-over.md`).
 - Removing or renaming Works in the app (still done in the spreadsheet).
 - Editing a Student's name or Group in the app (still done in the spreadsheet, story 14).
 - Any change to the spreadsheet layout, the Journal row, the Summary cell rules or the sync engine beyond the Student removal.
