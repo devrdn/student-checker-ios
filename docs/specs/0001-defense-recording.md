@@ -69,33 +69,34 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
 ### Offline and sync
 
 40. As a teacher, I want to record **Defenses** with no network, so that bad Wi-Fi in the classroom doesn't stop me.
-41. As a teacher, I want everything recorded offline to reach the spreadsheet automatically once the network is back, so that I don't have to remember to sync.
+41. As a teacher, I want everything recorded offline to reach the spreadsheet automatically once the network is back, unless I turned automatic sync off, so that I don't have to remember to sync.
 42. As a teacher, I want to see whether there are changes not yet in the spreadsheet, so that I know when it's safe to close the app or switch phones.
 43. As a teacher, I want to pull the latest lists from the spreadsheet on demand, so that edits I made on my computer show up right away.
 44. As a teacher, I want a failed sync to retry without duplicating rows, so that the **Journal** stays correct.
+45. As a teacher, I want to turn automatic sync off and sync only when I tap Sync, so that the app uses the network only when I say so.
 
 ### What lands in the spreadsheet
 
-45. As a teacher, I want every **Defense** written as one row in the **Journal**, with date, **Student**, **Group**, **Work**, **Attempt Number**, **Defense Grade**, answered count, **Asked Questions** with results and **Defense Note**, so that I have the full record.
-46. As a teacher, I want the **Summary** to list **Students** as rows sorted by surname with **Labs** as columns, then the **Lab Total**, then the **Individual Work**, so that I see the whole picture at a glance.
-47. As a teacher, I want a **Summary** cell to show the **Defense Grade** of the latest **Defense** when there is one, so that the cell shows my judgement.
-48. As a teacher, I want a **Summary** cell without a **Defense Grade** to show answered over asked (half counts as 0.5, e.g. "1.5/3") when all **Answer Results** are statuses, so that I see how the student did.
-49. As a teacher, I want a **Summary** cell without a **Defense Grade** to show the rounded average of the **Asked Questions** when any of them has a score (answered = 10, half = 5, not answered = 1), so that mixed marking still gives one number.
-50. As a teacher, I want a **Summary** cell with no **Defense** to stay empty, so that blanks mean "not defended".
-51. As a teacher, I want the note of a **Summary** cell to list every **Defense** of that **Student** on that **Work**, newest first, with date, attempt, grade or answered count, questions with results, and comments, so that I can review the history without opening the **Journal**.
-52. As a teacher, I want the app to set a **Summary** cell's background to white whenever a new **Defense** changes it, so that I can see which cells need my review.
-53. As a teacher, I want the app never to colour cells otherwise, so that colours I set by hand while giving **Final Grades** are mine.
-54. As a teacher, I want the **Lab Total** to be the average of the **Lab** cells that hold a number, so that I get an overall lab result automatically.
-55. As a teacher, I want the app to leave a **Lab Total** cell alone after I've typed my own value over it, so that my override sticks.
-56. As a teacher, I want all service text in the spreadsheet (sheet names, headers, note labels) in English, so that it matches the app.
+46. As a teacher, I want every **Defense** written as one row in the **Journal**, with date, **Student**, **Group**, **Work**, **Attempt Number**, **Defense Grade**, answered count, **Asked Questions** with results and **Defense Note**, so that I have the full record.
+47. As a teacher, I want the **Summary** to list **Students** as rows sorted by surname with **Labs** as columns, then the **Lab Total**, then the **Individual Work**, so that I see the whole picture at a glance.
+48. As a teacher, I want a **Summary** cell to show the **Defense Grade** of the latest **Defense** when there is one, so that the cell shows my judgement.
+49. As a teacher, I want a **Summary** cell without a **Defense Grade** to show answered over asked (half counts as 0.5, e.g. "1.5/3") when all **Answer Results** are statuses, so that I see how the student did.
+50. As a teacher, I want a **Summary** cell without a **Defense Grade** to show the rounded average of the **Asked Questions** when any of them has a score (answered = 10, half = 5, not answered = 1), so that mixed marking still gives one number.
+51. As a teacher, I want a **Summary** cell with no **Defense** to stay empty, so that blanks mean "not defended".
+52. As a teacher, I want the note of a **Summary** cell to list every **Defense** of that **Student** on that **Work**, newest first, with date, attempt, grade or answered count, questions with results, and comments, so that I can review the history without opening the **Journal**.
+53. As a teacher, I want the app to set a **Summary** cell's background to white whenever a new **Defense** changes it, so that I can see which cells need my review.
+54. As a teacher, I want the app never to colour cells otherwise, so that colours I set by hand while giving **Final Grades** are mine.
+55. As a teacher, I want the **Lab Total** to be the average of the **Lab** cells that hold a number, so that I get an overall lab result automatically.
+56. As a teacher, I want the app to leave a **Lab Total** cell alone after I've typed my own value over it, so that my override sticks.
+57. As a teacher, I want all service text in the spreadsheet (sheet names, headers, note labels) in English, so that it matches the app.
 
 ### Speed, battery and storage
 
-57. As a teacher, I want the app to open and react instantly even with a whole semester of **Defenses** on the phone, so that it never slows me down during a pair.
-58. As a teacher, I want syncing to happen quietly in the background, without freezing the screen or draining the battery, so that I can keep recording while it runs.
-59. As a teacher, I want the app to take little space on my phone, so that it doesn't compete with my photos and other apps.
-60. As a teacher, I want to remove a **Subject** from the phone when the course is over, while its spreadsheet stays untouched, so that old data doesn't pile up.
-61. As a teacher, I want temporary data the app no longer needs to be cleaned up automatically, so that I never have to think about it.
+58. As a teacher, I want the app to open and react instantly even with a whole semester of **Defenses** on the phone, so that it never slows me down during a pair.
+59. As a teacher, I want syncing to happen quietly in the background, without freezing the screen or draining the battery, so that I can keep recording while it runs.
+60. As a teacher, I want the app to take little space on my phone, so that it doesn't compete with my photos and other apps.
+61. As a teacher, I want to remove a **Subject** from the phone when the course is over, while its spreadsheet stays untouched, so that old data doesn't pile up.
+62. As a teacher, I want temporary data the app no longer needs to be cleaned up automatically, so that I never have to think about it.
 
 ## Implementation Decisions
 
@@ -106,7 +107,7 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
   - *Working copy*: on-device persistence of the lists pulled from each **Subject Spreadsheet**, the **Defenses** recorded on the phone, and the outbox. Survives app restarts.
   - *Subject Spreadsheet gateway*: the only boundary to Google. One protocol with eight operations, each one request: create a spreadsheet with its sheets; give the URL of a spreadsheet (no request); read a spreadsheet's title and sheet titles; add sheets, all or none; read the displayed rows of several sheets; read every cell of one sheet as content, formulas as formulas; read one column of several sheets; apply a batch of changes (insert, delete or move rows and columns, write a row, write a cell with its note and background), all or none. The production implementation talks to the Google Sheets API v4 over HTTPS with the user's OAuth token; tests use an in-memory fake that can also simulate being offline.
   - *Google sign-in*: Google Sign-In for iOS, scope for Google Sheets read/write. The teacher creates their own OAuth client in Google Cloud for now (personal install, test-user mode).
-  - *Sync engine*: pushes the outbox in order and pulls lists. Every outbox operation is idempotent, keyed by the stable IDs of the rows it touches, so retries never duplicate rows. Push runs when the network comes back, when a **Defense** is saved, and on demand; pull runs on app start, on entering a **Subject**, and on demand.
+  - *Sync engine*: pushes the outbox in order and pulls lists. Every outbox operation is idempotent, keyed by the stable IDs of the rows it touches, so retries never duplicate rows. While automatic sync is on (the default), push runs when the network comes back, when a **Defense** is saved, and on demand, and pull runs on app start, on entering a **Subject**, and on demand. With automatic sync turned off, push and pull run only on demand; changes wait in the outbox.
   - *Teacher session facade*: the single API the UI uses and the tests drive: list and create **Subjects**, connect a **Subject** to a spreadsheet (new, or existing with a name prefix), choose **Group** / **Subgroup** / **Work**, search **Students**, add and import **Students**, add **Works** and **Prepared Questions**, record / edit / delete a **Defense**, report pending changes, sync now, remove a **Subject** from the phone.
   - *UI*: screens for Subjects, Subject connection, pair setup (Group, Subgroup, Work), the pair's Defense list, the Defense editor (student search, questions, results, grade, note), and Students / Works management.
 - **Spreadsheet layout** (created by the app; when **Subjects** share a spreadsheet, each sheet name is prefixed with the **Subject** name):
@@ -141,7 +142,7 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
 - **Dates** come from an injected clock and are written as `YYYY-MM-DD`.
 - **Device footprint.** Reference data set for every budget below: one **Subject** with 500 **Students**, 30 **Works** and 3000 **Defenses**, on the oldest iPhone that runs iOS 18.
   - *Responsiveness*: the main thread never waits on the network or on file I/O. Spreadsheet calls are async; saving the working copy (encode and atomic write) runs off the main thread and is coalesced, with at most one save in flight and the latest state winning. Budgets: cold start to the first usable screen under 1 s; **Student** search results under 50 ms per keystroke; saving a **Defense** returns to the pair's list under 100 ms, with the push happening afterwards.
-  - *Energy and network*: no polling, timers or background refresh. Sync runs only on the triggers listed under *Sync engine*, one at a time. After a failed sync the app retries with exponential backoff (5 s, doubling, capped at 5 min) only while it is in the foreground, and stops retrying in the background. The production gateway batches its Sheets API writes, so saving one **Defense** costs a small fixed number of requests no matter how many **Students** the **Subject** has.
+  - *Energy and network*: no polling, timers or background refresh. Sync runs only on the triggers listed under *Sync engine*, one at a time; those triggers and the retries below apply while automatic sync is on, and with it off sync runs only on demand. After a failed sync the app retries with exponential backoff (5 s, doubling, capped at 5 min) only while it is in the foreground, and stops retrying in the background. The production gateway batches its Sheets API writes, so saving one **Defense** costs a small fixed number of requests no matter how many **Students** the **Subject** has.
   - *Storage*: the only persistent data is the working copy (lists, **Defenses**, outbox, current pair) in one file in Application Support. HTTP responses are never cached on disk (ephemeral URL session). For the reference data set the working copy stays under 2 MB.
   - *Removing a Subject from the phone* deletes its local data (lists, **Defenses**, outbox) and leaves its spreadsheet untouched. If the **Subject** has pending changes, the app refuses unless the teacher explicitly confirms losing them.
   - *Automatic cleanup* runs at app launch, at most once every 24 hours. It deletes leftover files in the app's temporary and Caches directories and drops local data that belongs to no existing **Subject**. **Defenses** of existing **Subjects** are never deleted automatically, because they are the source of **Summary** notes and **Attempt Numbers** (the **Journal** is not read back).

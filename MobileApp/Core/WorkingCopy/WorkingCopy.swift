@@ -73,6 +73,8 @@ nonisolated struct WorkingCopy: Codable, Equatable, Sendable {
     var pair: Pair?
     /// When the automatic cleanup last ran; nil before the first time.
     var lastHousekeeping: Date?
+    /// The "Sync Automatically" switch: off, the app syncs only when the teacher asks (TeacherSession+AutoSync.swift).
+    var syncsAutomatically = true
 
     init() {}
 
@@ -82,6 +84,7 @@ nonisolated struct WorkingCopy: Codable, Equatable, Sendable {
         subjects = try container.decode([SubjectState].self, forKey: .subjects)
         pair = try container.decodeIfPresent(Pair.self, forKey: .pair)
         lastHousekeeping = try container.decodeIfPresent(Date.self, forKey: .lastHousekeeping)
+        syncsAutomatically = try container.decodeIfPresent(Bool.self, forKey: .syncsAutomatically) ?? true
     }
 }
 

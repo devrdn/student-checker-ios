@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The person icon in the Subjects toolbar: sign in and out, and (in Debug builds) the Google Sheets check.
+/// The person icon in the Subjects toolbar: sign in and out, the "Sync Automatically" switch, and (in Debug builds)
+/// the Google Sheets check.
 struct AccountMenu: View {
     let model: AppModel
     /// A sign-in from this menu failed; shown as an alert, since no Subject's banner is on screen here.
@@ -30,6 +31,10 @@ struct AccountMenu: View {
                             .disabled(true)
                         Button("Sign Out") { model.signOut() }
                     }
+                    if account.state != .notConfigured, let session = model.session {
+                        Divider()
+                        Toggle("Sync Automatically", isOn: syncsAutomatically(session))
+                    }
                     #if DEBUG
                     Divider()
                     Button("Google Sheets Check") { isShowingSheetCheck = true }
@@ -53,6 +58,10 @@ struct AccountMenu: View {
             SheetCheckView(model: model)
         }
         #endif
+    }
+
+    private func syncsAutomatically(_ session: TeacherSession) -> Binding<Bool> {
+        Binding(get: { session.syncsAutomatically }, set: { session.setSyncsAutomatically($0) })
     }
 
     private var isShowingSignInError: Binding<Bool> {

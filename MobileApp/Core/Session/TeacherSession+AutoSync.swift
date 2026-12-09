@@ -18,14 +18,32 @@ struct SyncLoop {
 
 /// Syncing in the background of the UI: at once when asked, and again after a failure that may go away by itself
 /// (spec, *Energy and network*): 5 s after it, then twice as long each time up to 5 minutes, in the foreground only.
+/// All of it only while the "Sync Automatically" switch is on; off, the app syncs only on the teacher's demand
+/// (`syncNow()`, `refreshSubject(_:)`), and a change stays pending on the phone (`commitAndPush`, Push.swift).
 extension TeacherSession {
     static let firstRetryDelay = Duration.seconds(5)
     static let longestRetryDelay = Duration.seconds(300)
 
+    /// The "Sync Automatically" switch, on by default and kept in the working copy.
+    var syncsAutomatically: Bool { copy.syncsAutomatically }
+
+    /// Off: stops the sync loop, syncing or waiting to retry. On: syncs once. Does nothing when the switch is already
+    /// so.
+    func setSyncsAutomatically(_ isOn: Bool) {
+        guard isOn != copy.syncsAutomatically else { return }
+        commit { $0.syncsAutomatically = isOn }
+        if isOn {
+            requestSync()
+        } else {
+            stopSyncing()
+        }
+    }
+
     /// Syncs every Subject now; after a retryable failure keeps retrying after 5, 10, 20 … 300 s while in the foreground.
     /// While a sync runs, the loop syncs once more after it while the app is in the foreground; a loop waiting to retry
-    /// syncs at once instead.
+    /// syncs at once instead. Does nothing while automatic sync is off.
     func requestSync() {
+        guard syncsAutomatically else { return }
         if syncLoop.task == nil {
             startSyncLoop(waitingFirst: false)
         } else if syncLoop.isWaiting {
@@ -37,6 +55,7 @@ extension TeacherSession {
         }
     }
 
+    /// Syncs, unless automatic sync is off; the foreground is recorded either way.
     func appBecameActive() {
         syncLoop.isInForeground = true
         requestSync()
@@ -57,8 +76,10 @@ extension TeacherSession {
         syncLoop = SyncLoop(isInForeground: syncLoop.isInForeground)
     }
 
-    /// The failure before may have been the missing network: the next wait is the first one again.
+    /// The failure before may have been the missing network: the next wait is the first one again. Does nothing while
+    /// automatic sync is off.
     func networkBecameAvailable() {
+        guard syncsAutomatically else { return }
         syncLoop.delay = Self.firstRetryDelay
         requestSync()
     }
@@ -68,8 +89,9 @@ extension TeacherSession {
 
     /// After a push that failed with a retryable error: starts the loop with a wait, since the push has just failed.
     /// A loop that is waiting already retries after its wait; one that is syncing waits after its sync, then retries.
+    /// Does nothing in the background or while automatic sync is off.
     func startRetrying() {
-        guard syncLoop.isInForeground else { return }
+        guard syncsAutomatically, syncLoop.isInForeground else { return }
         if syncLoop.task == nil {
             startSyncLoop(waitingFirst: true)
         } else if !syncLoop.isWaiting {

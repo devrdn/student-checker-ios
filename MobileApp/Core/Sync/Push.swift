@@ -16,13 +16,15 @@ extension TeacherSession {
     /// Applies `change` to the Subject, queues `operations` and saves, then starts pushing in the background and
     /// returns: the change's caller never waits for the network. A failed push does not fail the change: the changes
     /// stay pending, the failure shows as `lastSyncError` and as the Subject's `syncError`, and a retryable one starts
-    /// the retries (TeacherSession+AutoSync.swift). A push that succeeds clears both.
+    /// the retries (TeacherSession+AutoSync.swift). A push that succeeds clears both. While automatic sync is off, no
+    /// push starts: the changes stay pending until the teacher syncs.
     func commitAndPush(subjectID: UUID, _ operations: [OutboxOperation], _ change: (inout SubjectState) -> Void) {
         commit {
             let index = $0.indexOfSubject(subjectID)
             change(&$0.subjects[index])
             $0.subjects[index].outbox += operations
         }
+        guard syncsAutomatically else { return }
         // The spreadsheet the change goes to: an outcome that ends after the Subject left it is not about the Subject.
         let connection = (try? subjectState(subjectID))?.subject.connection
         backgroundPushes.started()
