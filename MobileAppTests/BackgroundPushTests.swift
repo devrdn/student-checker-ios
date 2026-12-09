@@ -170,10 +170,12 @@ struct BackgroundPushTests {
         let session = world.session
         let a = try await classroom(world)
 
-        let readsBefore = world.sheets.readCount
+        // The refresh's first read waits until the refresh is cancelled, so it connects as a cancelled task's does.
+        world.sheets.parkNextRead()
         let task = Task { try await session.refreshSubject(a.subject.id) }
-        await yieldUntil { world.sheets.readCount > readsBefore }
+        await world.sheets.waitUntilReadIsParked()
         task.cancel()
+        world.sheets.resumeParkedRead()
         let result = await task.result
 
         #expect(throws: CancellationError.self) { try result.get() }
@@ -187,13 +189,14 @@ struct BackgroundPushTests {
         // Once the refresh is cancelled, its requests fail as if the network had gone, not with a cancellation.
         world.sheets.failsCancelledRequestsWith = .offline
 
-        let readsBefore = world.sheets.readCount
+        world.sheets.parkNextRead()
         let task = Task { try await session.refreshSubject(a.subject.id) }
-        await yieldUntil { world.sheets.readCount > readsBefore }
+        await world.sheets.waitUntilReadIsParked()
         task.cancel()
+        world.sheets.resumeParkedRead()
         let result = await task.result
 
-        #expect(throws: (any Error).self) { try result.get() }
+        #expect(throws: GatewayError.offline) { try result.get() }
         #expect(session.syncError(subjectID: a.subject.id) == nil)
     }
 
@@ -202,12 +205,13 @@ struct BackgroundPushTests {
         let session = world.session
         let a = try await classroom(world)
 
-        let readsBefore = world.sheets.readCount
+        world.sheets.parkNextRead()
         let task = Task { try await session.refreshSubject(a.subject.id) }
-        await yieldUntil { world.sheets.readCount > readsBefore }
-        // In the same turn: the refresh's next request fails, after the Subject was disconnected.
+        await world.sheets.waitUntilReadIsParked()
+        // While the refresh's first read waits: that read fails, after the Subject was disconnected.
         try session.disconnect(subjectID: a.subject.id)
         world.sheets.requestErrors[a.spreadsheet] = .permissionDenied
+        world.sheets.resumeParkedRead()
         let result = await task.result
 
         #expect(throws: GatewayError.permissionDenied) { try result.get() }

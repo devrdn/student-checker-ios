@@ -355,6 +355,12 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     private(set) var writeBatches: [Set<String>] = []
     var readCount: Int { reads.count }
     var writeBatchCount: Int { writeBatches.count }
+    /// The next reading request parks before it connects (`parkNextRead()`).
+    private var parksNextRead = false
+    /// The parked read, until `resumeParkedRead()`.
+    private var parkedRead: CheckedContinuation<Void, Never>?
+    /// Callers of `waitUntilReadIsParked()` waiting for a read to park.
+    private var parkWatchers: [CheckedContinuation<Void, Never>] = []
 
     private var spreadsheets: [FakeSpreadsheet] = []
     private var nextNumber = 1
@@ -379,7 +385,7 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     }
 
     func info(of spreadsheet: SpreadsheetID) async throws -> SpreadsheetInfo {
-        try await connect(spreadsheet)
+        try await connectToRead(spreadsheet)
         let index = try spreadsheetIndex(spreadsheet)
         return finishRead([], SpreadsheetInfo(title: spreadsheets[index].title, sheetTitles: spreadsheets[index].sheets.map(\.title)))
     }
@@ -393,17 +399,17 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     }
 
     func readRows(sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[[String]]] {
-        try await connect(spreadsheet)
+        try await connectToRead(spreadsheet)
         return try finishRead(sheets, sheets.map { title in try withSheet(title, in: spreadsheet) { $0.displayedRows } })
     }
 
     func readContents(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[CellContent]] {
-        try await connect(spreadsheet)
+        try await connectToRead(spreadsheet)
         return try finishRead([sheet], withSheet(sheet, in: spreadsheet) { $0.contentRows })
     }
 
     func readColumn(_ column: Int, sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[String]] {
-        try await connect(spreadsheet)
+        try await connectToRead(spreadsheet)
         return try finishRead(sheets, sheets.map { title in try withSheet(title, in: spreadsheet) { $0.displayedColumn(column) } })
     }
 
@@ -427,6 +433,26 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     /// Makes the next gateway call of any kind, reads included, throw `error` without applying anything, then resets.
     func failNextRequest(with error: GatewayError) {
         nextRequestError = error
+    }
+
+    /// Makes the next reading request (`info`, `readRows`, `readContents`, `readColumn`) stop before it connects and
+    /// wait there until `resumeParkedRead()`. A test can then act at a point it knows, such as cancelling the task
+    /// that reads: the read connects only after that, so it sees what was done meanwhile.
+    func parkNextRead() {
+        parksNextRead = true
+    }
+
+    /// Returns once a read is parked (`parkNextRead()`); at once when one already is.
+    func waitUntilReadIsParked() async {
+        guard parkedRead == nil else { return }
+        await withCheckedContinuation { parkWatchers.append($0) }
+    }
+
+    /// Lets the parked read go on; does nothing when none is parked.
+    func resumeParkedRead() {
+        let read = parkedRead
+        parkedRead = nil
+        read?.resume()
     }
 
     // MARK: Teacher's view of the spreadsheet (never offline, never counted)
@@ -548,6 +574,20 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             nextRequestError = nil
             throw error
         }
+    }
+
+    /// A reading request's `connect`, after it waited parked when a test asked for it (`parkNextRead()`).
+    private func connectToRead(_ spreadsheet: SpreadsheetID) async throws {
+        if parksNextRead {
+            parksNextRead = false
+            await withCheckedContinuation { continuation in
+                parkedRead = continuation
+                let watchers = parkWatchers
+                parkWatchers = []
+                for watcher in watchers { watcher.resume() }
+            }
+        }
+        try await connect(spreadsheet)
     }
 
     private func finishRead<T>(_ sheets: [String], _ result: T) -> T {
