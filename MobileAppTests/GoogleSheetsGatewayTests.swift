@@ -1164,8 +1164,8 @@ private final class TokenSource: Sendable {
 }
 
 /// A sign-in as the gateway sees it: hands out the given access tokens one per call, or fails a forced refresh with
-/// `forcedRefreshError`, and records whether each call asked for a refresh and how often the gateway reported a token
-/// Google refused.
+/// `forcedRefreshError`, and records whether each call asked for a refresh and which tokens the gateway reported as
+/// refused by Google.
 private final class RecordingSignIn: Sendable {
     private struct State {
         var tokens: [String]

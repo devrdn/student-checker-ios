@@ -23,7 +23,8 @@ extension TeacherSession {
     static let longestRetryDelay = Duration.seconds(300)
 
     /// Syncs every Subject now; after a retryable failure keeps retrying after 5, 10, 20 … 300 s while in the foreground.
-    /// While a sync runs, the loop syncs once more after it; a loop waiting to retry syncs at once instead.
+    /// While a sync runs, the loop syncs once more after it while the app is in the foreground; a loop waiting to retry
+    /// syncs at once instead.
     func requestSync() {
         if syncLoop.task == nil {
             startSyncLoop(waitingFirst: false)
