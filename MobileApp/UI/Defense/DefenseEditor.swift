@@ -27,6 +27,9 @@ struct DefenseEditor: View {
     @State private var isDeleting = false
     /// The Subject the Work belongs to: the pair's for a new Defense, the one holding the saved Defense otherwise.
     private let subjectID: UUID?
+    /// The Work: the pair's for a new Defense, the saved Defense's otherwise. Fixed at open, so a draft whose pair
+    /// ended keeps its Work.
+    private let workID: UUID?
     @State private var actionError: (any Error)?
 
     init(model: AppModel, session: TeacherSession, mode: DefenseEditorMode) {
@@ -41,6 +44,10 @@ struct DefenseEditor: View {
             }?.id
         }
         self.subjectID = subjectID
+        workID = switch mode {
+        case .new: session.pair?.workID
+        case .edit(let record): record.workID
+        }
         let draft = switch mode {
         case .new: DefenseDraft()
         case .edit(let record):
@@ -210,11 +217,6 @@ struct DefenseEditor: View {
 
     private var focusSearch: Bool {
         if case .new(let focusSearch) = mode { focusSearch } else { false }
-    }
-
-    /// The pair's Work for a new Defense, the saved Defense's Work otherwise.
-    private var workID: UUID? {
-        editedRecord?.workID ?? session.pair?.workID
     }
 
     /// A new Defense whose pair a pull ended while the editor was open: the draft stays, but cannot be saved.

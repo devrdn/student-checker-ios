@@ -54,9 +54,12 @@ extension TeacherSession {
         return DefenseRules.orderedByRecording(since).reversed().map { record(of: $0, in: state) }
     }
 
-    /// Every earlier Defense of the Student on the Work, oldest first.
+    /// Every earlier Defense of the Student on the Work, oldest first. Needs no pair: an editor whose pair a pull
+    /// ended still lists them.
     func previousDefenses(studentID: UUID, workID: UUID) -> [DefenseRecord] {
-        guard let pair, let state = try? subjectState(pair.subjectID) else { return [] }
+        guard let state = copy.subjects.first(where: { subject in
+            subject.works.contains { $0.id == workID } || subject.defenses.contains { $0.workID == workID }
+        }) else { return [] }
         let defenses = state.defenses.filter { $0.studentID == studentID && $0.workID == workID }
         return DefenseRules.orderedByRecording(defenses).map { record(of: $0, in: state) }
     }

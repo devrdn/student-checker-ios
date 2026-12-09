@@ -69,6 +69,12 @@ final class AppModel {
                 if arguments.contains("-UITestPairWithDefenses") {
                     do {
                         debugLaunchPath = try await UITestSeed.seedPair(session)
+                        if arguments.contains("-UITestRemovedStudentDefense") {
+                            try await UITestSeed.removePetrov(session, sheets: uiTestSheets)
+                        }
+                        if arguments.contains("-UITestEndPairLater") {
+                            try await UITestSeed.endPairLater(session, sheets: uiTestSheets)
+                        }
                     } catch {
                         fatalError("The UI test pair could not be seeded: \(error)")
                     }

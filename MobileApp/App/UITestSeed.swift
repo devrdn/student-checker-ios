@@ -44,5 +44,30 @@ enum UITestSeed {
         _ = try await session.recordDefense(studentID: ivan.id, questions: questions, grade: nil, note: "")
         return [.subject(subject.id), .pair]
     }
+
+    /// Launch argument `-UITestRemovedStudentDefense`, after `seedPair`: the teacher deletes Petrov Ivan's row in the
+    /// spreadsheet and the app pulls, so his Defense stays in the pair with its Student gone.
+    static func removePetrov(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet) async throws {
+        guard let spreadsheet = session.subjects.first(where: { $0.name == "Web development" })?.connection?.spreadsheetID else {
+            throw TeacherSessionError.notConnected
+        }
+        await session.waitForPushes()
+        // Students sheet: header, Ivanova Anna, Petrov Ivan.
+        sheets.teacherDeleteRow(at: 2, sheet: SheetKind.students.rawValue, in: spreadsheet)
+        try await session.syncNow()
+    }
+
+    /// Launch argument `-UITestEndPairLater`, after `seedPair`: after `delay` seconds the teacher deletes Lab 1 in the
+    /// spreadsheet and the app pulls, which ends the pair (a UI test opens the Defense editor in the meantime).
+    static func endPairLater(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet, delay: Double = 10) async throws {
+        guard let spreadsheet = session.subjects.first(where: { $0.name == "Web development" })?.connection?.spreadsheetID else {
+            throw TeacherSessionError.notConnected
+        }
+        await session.waitForPushes()
+        try await Task.sleep(for: .seconds(delay))
+        // Works sheet: header, Lab 1, Lab 2.
+        sheets.teacherDeleteRow(at: 1, sheet: SheetKind.works.rawValue, in: spreadsheet)
+        try await session.syncNow()
+    }
 }
 #endif
