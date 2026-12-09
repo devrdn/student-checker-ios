@@ -73,30 +73,31 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
 42. As a teacher, I want to see whether there are changes not yet in the spreadsheet, so that I know when it's safe to close the app or switch phones.
 43. As a teacher, I want to pull the latest lists from the spreadsheet on demand, so that edits I made on my computer show up right away.
 44. As a teacher, I want a failed sync to retry without duplicating rows, so that the **Journal** stays correct.
-45. As a teacher, I want to turn automatic sync off and sync only when I tap Sync, so that the app uses the network only when I say so.
+
+44a. As a teacher, I want to turn automatic sync off and sync only when I tap Sync, so that the app uses the network only when I say so.
 
 ### What lands in the spreadsheet
 
-46. As a teacher, I want every **Defense** written as one row in the **Journal**, with date, **Student**, **Group**, **Work**, **Attempt Number**, **Defense Grade**, answered count, **Asked Questions** with results and **Defense Note**, so that I have the full record.
-47. As a teacher, I want the **Summary** to list **Students** as rows sorted by surname with **Labs** as columns, then the **Lab Total**, then the **Individual Work**, so that I see the whole picture at a glance.
-48. As a teacher, I want a **Summary** cell to show the **Defense Grade** of the latest **Defense** when there is one, so that the cell shows my judgement.
-49. As a teacher, I want a **Summary** cell without a **Defense Grade** to show answered over asked (half counts as 0.5, e.g. "1.5/3") when all **Answer Results** are statuses, so that I see how the student did.
-50. As a teacher, I want a **Summary** cell without a **Defense Grade** to show the rounded average of the **Asked Questions** when any of them has a score (answered = 10, half = 5, not answered = 1), so that mixed marking still gives one number.
-51. As a teacher, I want a **Summary** cell with no **Defense** to stay empty, so that blanks mean "not defended".
-52. As a teacher, I want the note of a **Summary** cell to list every **Defense** of that **Student** on that **Work**, newest first, with date, attempt, grade or answered count, questions with results, and comments, so that I can review the history without opening the **Journal**.
-53. As a teacher, I want the app to set a **Summary** cell's background to white whenever a new **Defense** changes it, so that I can see which cells need my review.
-54. As a teacher, I want the app never to colour cells otherwise, so that colours I set by hand while giving **Final Grades** are mine.
-55. As a teacher, I want the **Lab Total** to be the average of the **Lab** cells that hold a number, so that I get an overall lab result automatically.
-56. As a teacher, I want the app to leave a **Lab Total** cell alone after I've typed my own value over it, so that my override sticks.
-57. As a teacher, I want all service text in the spreadsheet (sheet names, headers, note labels) in English, so that it matches the app.
+45. As a teacher, I want every **Defense** written as one row in the **Journal**, with date, **Student**, **Group**, **Work**, **Attempt Number**, **Defense Grade**, answered count, **Asked Questions** with results and **Defense Note**, so that I have the full record.
+46. As a teacher, I want the **Summary** to list **Students** as rows sorted by surname with **Labs** as columns, then the **Lab Total**, then the **Individual Work**, so that I see the whole picture at a glance.
+47. As a teacher, I want a **Summary** cell to show the **Defense Grade** of the latest **Defense** when there is one, so that the cell shows my judgement.
+48. As a teacher, I want a **Summary** cell without a **Defense Grade** to show answered over asked (half counts as 0.5, e.g. "1.5/3") when all **Answer Results** are statuses, so that I see how the student did.
+49. As a teacher, I want a **Summary** cell without a **Defense Grade** to show the rounded average of the **Asked Questions** when any of them has a score (answered = 10, half = 5, not answered = 1), so that mixed marking still gives one number.
+50. As a teacher, I want a **Summary** cell with no **Defense** to stay empty, so that blanks mean "not defended".
+51. As a teacher, I want the note of a **Summary** cell to list every **Defense** of that **Student** on that **Work**, newest first, with date, attempt, grade or answered count, questions with results, and comments, so that I can review the history without opening the **Journal**.
+52. As a teacher, I want the app to set a **Summary** cell's background to white whenever a new **Defense** changes it, so that I can see which cells need my review.
+53. As a teacher, I want the app never to colour cells otherwise, so that colours I set by hand while giving **Final Grades** are mine.
+54. As a teacher, I want the **Lab Total** to be the average of the **Lab** cells that hold a number, so that I get an overall lab result automatically.
+55. As a teacher, I want the app to leave a **Lab Total** cell alone after I've typed my own value over it, so that my override sticks.
+56. As a teacher, I want all service text in the spreadsheet (sheet names, headers, note labels) in English, so that it matches the app.
 
 ### Speed, battery and storage
 
-58. As a teacher, I want the app to open and react instantly even with a whole semester of **Defenses** on the phone, so that it never slows me down during a pair.
-59. As a teacher, I want syncing to happen quietly in the background, without freezing the screen or draining the battery, so that I can keep recording while it runs.
-60. As a teacher, I want the app to take little space on my phone, so that it doesn't compete with my photos and other apps.
-61. As a teacher, I want to remove a **Subject** from the phone when the course is over, while its spreadsheet stays untouched, so that old data doesn't pile up.
-62. As a teacher, I want temporary data the app no longer needs to be cleaned up automatically, so that I never have to think about it.
+57. As a teacher, I want the app to open and react instantly even with a whole semester of **Defenses** on the phone, so that it never slows me down during a pair.
+58. As a teacher, I want syncing to happen quietly in the background, without freezing the screen or draining the battery, so that I can keep recording while it runs.
+59. As a teacher, I want the app to take little space on my phone, so that it doesn't compete with my photos and other apps.
+60. As a teacher, I want to remove a **Subject** from the phone when the course is over, while its spreadsheet stays untouched, so that old data doesn't pile up.
+61. As a teacher, I want temporary data the app no longer needs to be cleaned up automatically, so that I never have to think about it.
 
 ## Implementation Decisions
 
