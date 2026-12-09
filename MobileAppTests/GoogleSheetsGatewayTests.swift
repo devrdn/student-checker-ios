@@ -342,6 +342,27 @@ import Testing
         #expect(transport.requests.count == 1)
     }
 
+    @Test func everyRequestAsksForCompactJSON() async throws {
+        let gateway = makeGateway()
+        let journal = SheetKind.journal.newSheet(prefix: nil)
+        let columns = journal.rows.map(\.count).max() ?? 1
+        transport.enqueue(json: #"{"spreadsheetId":"S1","sheets":[{"properties":\#(Self.properties(journal.title, id: 7, rows: journal.rows.count, columns: columns))}]}"#)
+        transport.enqueue(json: "{}")
+        transport.enqueue(json: Self.infoJSON(sheets: ["Journal"]))
+        transport.enqueue(json: #"{"sheets":[{"properties":\#(Self.properties("Journal", id: 7)),"data":[{}]}]}"#)
+
+        _ = try await gateway.createSpreadsheet(title: "Web development", sheets: [journal])
+        try await gateway.batchUpdate([.writeRow([.text("x")], row: 0, sheet: "Journal")], in: spreadsheet)
+        _ = try await gateway.info(of: spreadsheet)
+        _ = try await gateway.readRows(sheets: ["Journal"], in: spreadsheet)
+
+        let requests = transport.requests
+        try #require(requests.count == 4)
+        for request in requests {
+            #expect(query("prettyPrint", of: request) == ["false"], "\(request.httpMethod ?? "") \(request.url?.path() ?? "")")
+        }
+    }
+
     @Test func forbiddenForExhaustedQuotaMapsToRateLimited() async throws {
         transport.enqueue(status: 403, json: Self.errorJSON(403, "RESOURCE_EXHAUSTED", "Quota exceeded"))
 

@@ -311,15 +311,14 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
     }
 
     /// The API's URL for `path` (none for the spreadsheets collection) with `query`, every name and value
-    /// percent-encoded.
+    /// percent-encoded. Every URL asks for JSON without indentation, which is most of the bytes of a grid of short
+    /// cells.
     private static func url(path: String?, query: [(String, String)]) -> URL {
         let url = path.map { baseURL.appending(path: $0) } ?? baseURL
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-        if !query.isEmpty {
-            components.percentEncodedQuery = query
-                .map { name, value in "\(percentEncoded(name))=\(percentEncoded(value))" }
-                .joined(separator: "&")
-        }
+        components.percentEncodedQuery = (query + [("prettyPrint", "false")])
+            .map { name, value in "\(percentEncoded(name))=\(percentEncoded(value))" }
+            .joined(separator: "&")
         return components.url!
     }
 
