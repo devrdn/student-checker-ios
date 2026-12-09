@@ -418,6 +418,14 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         return id
     }
 
+    /// A fake with the same spreadsheets, online, with no failure set up and nothing logged yet.
+    func copy() -> InMemorySubjectSpreadsheet {
+        let copy = InMemorySubjectSpreadsheet()
+        copy.spreadsheets = spreadsheets
+        copy.nextNumber = nextNumber
+        return copy
+    }
+
     /// Titles of every spreadsheet, in creation order.
     var spreadsheetTitles: [String] { spreadsheets.map(\.title) }
 

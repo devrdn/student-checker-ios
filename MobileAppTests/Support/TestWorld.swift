@@ -6,7 +6,7 @@ import Testing
 /// A teacher's phone and spreadsheet: a session wired to an in-memory spreadsheet with an adjustable clock.
 @MainActor
 final class TestWorld {
-    let sheets = InMemorySubjectSpreadsheet()
+    let sheets: InMemorySubjectSpreadsheet
     let store: any WorkingCopyStore
     var now: Date { didSet { clock.now = now } }
     private(set) var session: TeacherSession
@@ -21,11 +21,13 @@ final class TestWorld {
 
     /// `sleep` is the session's wait between sync retries. By default it lasts until its task is cancelled (a year,
     /// longer than any test run), so a test that leaves changes pending never has a retry fire into the fake after it.
-    init(store: any WorkingCopyStore = InMemoryWorkingCopyStore(), today: String = "2026-09-15",
+    init(sheets: InMemorySubjectSpreadsheet = InMemorySubjectSpreadsheet(), store: any WorkingCopyStore = InMemoryWorkingCopyStore(),
+         today: String = "2026-09-15",
          sleep: @escaping (Duration) async throws -> Void = { _ in try await Task.sleep(for: .seconds(365 * 86_400)) }) throws {
         let start = Self.noonUTC(of: today)
         let clock = Clock(now: start)
         self.clock = clock
+        self.sheets = sheets
         self.store = store
         self.now = start
         self.sleep = sleep
@@ -206,4 +208,37 @@ extension TestWorld {
         await session.waitForPushes()
         return ReferenceDataSet(subject: subject, students: pulledStudents, works: pulledWorks)
     }
+
+    /// The reference data set as `buildReferenceDataSet()` leaves it, made once per test process: the first call
+    /// builds it and keeps the working copy, the spreadsheets, the data set and the clock. Each call returns a new
+    /// world: `store` gets the working copy before the session loads it, the spreadsheets are a copy of the kept ones,
+    /// offline, and the clock stands after the last Defense. What one test changes never reaches another.
+    static func withReferenceDataSet(store: any WorkingCopyStore = InMemoryWorkingCopyStore()) async throws -> (world: TestWorld, data: ReferenceDataSet) {
+        let built: BuiltReferenceDataSet
+        if let kept = builtReferenceDataSet {
+            built = kept
+        } else {
+            let builder = try TestWorld()
+            let data = try await builder.buildReferenceDataSet()
+            built = BuiltReferenceDataSet(copy: builder.session.copy, sheets: builder.sheets.copy(), data: data, now: builder.now)
+            builtReferenceDataSet = built
+        }
+        store.save(built.copy)
+        try await store.flush()
+        let sheets = built.sheets.copy()
+        sheets.isOffline = true
+        let world = try TestWorld(sheets: sheets, store: store)
+        world.now = built.now
+        return (world, built.data)
+    }
+
+    /// What `withReferenceDataSet` keeps of the first build.
+    private struct BuiltReferenceDataSet {
+        let copy: WorkingCopy
+        let sheets: InMemorySubjectSpreadsheet
+        let data: ReferenceDataSet
+        let now: Date
+    }
+
+    @MainActor private static var builtReferenceDataSet: BuiltReferenceDataSet?
 }

@@ -173,16 +173,18 @@ struct SummarySheet {
     }
 
     /// The change that writes a Student's Work cell from `state`'s Defenses: value, the note of every Defense and a
-    /// white background; with no Defense left, `.empty`, `.clear` and the background left as it is. Updates the
+    /// white background; with no Defense left, `.empty`, `.clear` and the background left as it is. `defenses` holds
+    /// `state.defenses` by Student and Work, in their order: a push groups them once for all its cells. Updates the
     /// model. [] when the Student's row or the Work's column is not in the Summary. Call only after
     /// `layOutChanges()` in the same push, since it needs the model; throws `notConnected` when there is none (the
     /// Subject was disconnected meanwhile), so the refresh stays pending instead of being dropped.
-    mutating func cellChanges(studentID: UUID, workID: UUID, in state: SubjectState) throws -> [SheetChange] {
+    mutating func cellChanges(studentID: UUID, workID: UUID, in state: SubjectState,
+                              defenses: [StudentWork: [Defense]]) throws -> [SheetChange] {
         guard var model else { throw TeacherSessionError.notConnected }
         guard let row = model.appRows.first(where: { model.rowID($0) == studentID }),
               let column = model.appColumns.first(where: { model.columnKey($0) == .work(workID) }) else { return [] }
         let sheet = connection.title(of: .summary)
-        let defenses = state.defenses.filter { $0.studentID == studentID && $0.workID == workID }
+        let defenses = defenses[StudentWork(studentID: studentID, workID: workID)] ?? []
         let change: SheetChange = if let cell = workCell(defenses) {
             .writeCell(cell.value, note: .set(cell.note), whiteBackground: true, row: row, column: column, sheet: sheet)
         } else {
@@ -224,7 +226,7 @@ private struct SummaryLists: Equatable {
 }
 
 /// A Student's Defenses of one Work, as a key.
-private struct StudentWork: Hashable {
+struct StudentWork: Hashable {
     let studentID: UUID
     let workID: UUID
 }
@@ -252,7 +254,7 @@ private struct SummaryTarget {
 /// column or row is the teacher's, wherever it is.
 ///
 /// Row 1 and column A are parsed once, when the model is made, and kept in step by `apply(_:)`, which parses again
-/// only a cell it writes there; queries read the parsed keys and IDs.
+/// only a cell it writes there; queries read the parsed keys and IDs, and the app columns and rows they mark.
 private struct SummaryModel {
     /// Rectangular: every row is as wide as the widest.
     private(set) var rows: [[CellContent]]
@@ -260,12 +262,18 @@ private struct SummaryModel {
     private var idsByRow: [UUID?]
     /// Row 1 of each column as a key; nil for a column without one.
     private var keysByColumn: [SummaryColumnKey?]
+    /// The app's columns, in sheet order.
+    private(set) var appColumns: [Int]
+    /// The app's rows, in sheet order.
+    private(set) var appRows: [Int]
 
     init(rows: [[CellContent]]) {
         let width = max(rows.map(\.count).max() ?? 0, SummaryLayout.firstWorkColumn)
         self.rows = rows.map { $0 + Array(repeating: .empty, count: width - $0.count) }
         idsByRow = self.rows.map { Self.id(in: $0[0]) }
         keysByColumn = self.rows.first.map { $0.map(Self.key(in:)) } ?? []
+        appColumns = Self.marked(keysByColumn, from: SummaryLayout.firstWorkColumn)
+        appRows = Self.marked(idsByRow, from: SummaryLayout.firstStudentRow)
     }
 
     /// The header guard: the hidden ID row and the header row are where the app put them.
@@ -280,14 +288,6 @@ private struct SummaryModel {
     /// As the sheet shows it; a formula shows as "".
     func text(row: Int, column: Int) -> String {
         content(row: row, column: column).displayedText
-    }
-
-    var appColumns: [Int] {
-        keysByColumn.indices.dropFirst(SummaryLayout.firstWorkColumn).filter { keysByColumn[$0] != nil }
-    }
-
-    var appRows: [Int] {
-        idsByRow.indices.dropFirst(SummaryLayout.firstStudentRow).filter { idsByRow[$0] != nil }
     }
 
     /// Row 1 of `column`; nil for the teacher's column.
@@ -331,7 +331,7 @@ private struct SummaryModel {
         }
     }
 
-    /// Updates the cells, keys and IDs as the sheet will be once `change` is applied.
+    /// Updates the cells, keys, IDs and app columns and rows as the sheet will be once `change` is applied.
     mutating func apply(_ change: SheetChange) {
         switch change {
         case .insert(.columns, let index, _):
@@ -357,13 +357,44 @@ private struct SummaryModel {
         case .writeCell(let content, _, _, let row, let column, _):
             set(content, row: row, column: column)
         }
+        // An insert, delete or move shifts the indices after it: found again, at the cost of the change itself.
+        switch change {
+        case .insert(.columns, _, _), .delete(.columns, _, _), .move(.columns, _, _, _):
+            appColumns = Self.marked(keysByColumn, from: SummaryLayout.firstWorkColumn)
+        case .insert(.rows, _, _), .delete(.rows, _, _), .move(.rows, _, _, _):
+            appRows = Self.marked(idsByRow, from: SummaryLayout.firstStudentRow)
+        case .writeRow, .writeCell:
+            break
+        }
     }
 
     /// Writes one cell, parsing it again when it is in row 1 or column A.
     private mutating func set(_ content: CellContent, row: Int, column: Int) {
         rows[row][column] = content
-        if row == 0 { keysByColumn[column] = Self.key(in: content) }
-        if column == 0 { idsByRow[row] = Self.id(in: content) }
+        if row == 0 {
+            keysByColumn[column] = Self.key(in: content)
+            if column >= SummaryLayout.firstWorkColumn { Self.mark(column, keysByColumn[column] != nil, in: &appColumns) }
+        }
+        if column == 0 {
+            idsByRow[row] = Self.id(in: content)
+            if row >= SummaryLayout.firstStudentRow { Self.mark(row, idsByRow[row] != nil, in: &appRows) }
+        }
+    }
+
+    /// The indices from `start` on whose parsed key or ID is not nil.
+    private static func marked<Value>(_ parsed: [Value?], from start: Int) -> [Int] {
+        parsed.indices.dropFirst(start).filter { parsed[$0] != nil }
+    }
+
+    /// Adds `index` to the sorted `indices` when `isMarked`, removes it otherwise.
+    private static func mark(_ index: Int, _ isMarked: Bool, in indices: inout [Int]) {
+        let position = indices.firstIndex { $0 >= index } ?? indices.endIndex
+        let isPresent = position < indices.endIndex && indices[position] == index
+        if isMarked, !isPresent {
+            indices.insert(index, at: position)
+        } else if !isMarked, isPresent {
+            indices.remove(at: position)
+        }
     }
 
     private static func key(in content: CellContent) -> SummaryColumnKey? {

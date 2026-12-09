@@ -17,8 +17,7 @@ struct PerformanceTests {
 
     private func setUp() async throws -> Setup {
         let file = try TestWorld.makeTemporaryDirectory().appendingPathComponent("working-copy.json")
-        let world = try TestWorld(store: FileWorkingCopyStore(url: file))
-        let data = try await world.buildReferenceDataSet()
+        let (world, data) = try await TestWorld.withReferenceDataSet(store: FileWorkingCopyStore(url: file))
         return Setup(world: world, data: data, file: file)
     }
 
@@ -74,7 +73,27 @@ struct PerformanceTests {
         let headers = s.world.sheets.rows(s.world.sheet(.summary), in: spreadsheet)[1]
         #expect((1...5).allSatisfy { headers.contains("Extra \($0)") })
         #expect(!s.session.hasPendingChanges(subjectID: s.data.subject.id))
-        #expect(time < .milliseconds(300), "adding a Lab took \(time)")
+        #expect(time < .milliseconds(50), "adding a Lab took \(time)")
+    }
+
+    /// Each run records one Defense and pushes it: its Journal row and its Summary cell, with 500 Students, 30 Works
+    /// and 3000 Defenses on the phone.
+    @Test func pushingOneDefenseOfTheReferenceSubjectUnder100ms() async throws {
+        let s = try await setUp()
+        s.world.sheets.isOffline = false
+        try await s.session.syncNow()
+        let work = s.data.works[0]
+        let question = try #require(s.session.preparedQuestions(subjectID: s.data.subject.id, workID: work.id).first)
+        let student = s.data.students[0]
+        let time = try await medianOfFiveRuns {
+            s.world.now = s.world.now.addingTimeInterval(60)
+            _ = try await s.session.recordDefense(
+                subjectID: s.data.subject.id, workID: work.id, studentID: student.id, questions: [AskedQuestionInput(source: .prepared(question.id), result: .answered)], grade: 8, note: ""
+            )
+            await s.session.waitForPushes()
+        }
+        #expect(!s.session.hasPendingChanges(subjectID: s.data.subject.id))
+        #expect(time < .milliseconds(50), "pushing a Defense took \(time)")
     }
 
     @Test func loadingTheWorkingCopyUnder1s() async throws {

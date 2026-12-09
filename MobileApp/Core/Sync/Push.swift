@@ -121,6 +121,11 @@ extension TeacherSession {
         }
         // Taken after the reads, so the rows and cells hold what is on the phone now.
         let state = try subjectState(subjectID)
+        // Every Summary cell of the run reads its Defenses from one grouping, made only when there is such a cell.
+        let isRefreshing = candidates.contains { if case .refreshSummaryCell = $0 { true } else { false } }
+        let defenses = isRefreshing
+            ? Dictionary(grouping: state.defenses) { StudentWork(studentID: $0.studentID, workID: $0.workID) }
+            : [:]
         var built = 0
         // A refresh writes the cell from this one snapshot, so the first of each (Student, Work) is enough.
         var refreshed = Set<[UUID]>()
@@ -130,7 +135,7 @@ extension TeacherSession {
                     built += 1
                     continue
                 }
-                changes += try self.changes(for: operation, in: state, plans: &plans, summary: &summary)
+                changes += try self.changes(for: operation, in: state, defenses: defenses, plans: &plans, summary: &summary)
             } catch {
                 if built == 0 { throw error }
                 break
@@ -142,9 +147,10 @@ extension TeacherSession {
     }
 
     /// The changes that write `operation` as the item is on the phone now. An upsert whose item is no longer on the
-    /// phone gives none, which drops it. A Journal upsert whose row cannot be built throws instead.
-    private func changes(for operation: OutboxOperation, in state: SubjectState, plans: inout [SheetKind: IDColumnPlan],
-                         summary: inout SummarySheet?) throws -> [SheetChange] {
+    /// phone gives none, which drops it. A Journal upsert whose row cannot be built throws instead. `defenses` holds
+    /// `state.defenses` by Student and Work; a Summary cell needs it.
+    private func changes(for operation: OutboxOperation, in state: SubjectState, defenses: [StudentWork: [Defense]],
+                         plans: inout [SheetKind: IDColumnPlan], summary: inout SummarySheet?) throws -> [SheetChange] {
         func row(_ write: RowWrite?) -> [SheetChange] {
             write.map { plans[operation.sheet]!.changes(for: $0) } ?? []
         }
@@ -167,7 +173,7 @@ extension TeacherSession {
         case .refreshSummaryCell(let studentID, let workID):
             // The run laid the Summary out first, since this operation needs it; with no model it cannot be planned.
             guard summary != nil else { throw TeacherSessionError.notConnected }
-            return try summary!.cellChanges(studentID: studentID, workID: workID, in: state)
+            return try summary!.cellChanges(studentID: studentID, workID: workID, in: state, defenses: defenses)
         }
     }
 }
