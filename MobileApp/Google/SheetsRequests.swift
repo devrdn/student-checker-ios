@@ -34,17 +34,22 @@ nonisolated enum SheetsRequests {
                     requests.append(SheetsJSON.Request(insertDimension: SheetsJSON.InsertDimension(
                         range: range(sheetId, dimension, index), inheritFromBefore: index > 0)))
                 }
-                // A new row or column inherits its neighbour's hidden flag and format; it starts plain instead, but keeps
-                // the number format, so a text column stays text. An appended one has no neighbour to inherit from:
-                // it copies the format of the one before first.
-                if appended, index > 0 {
+                // A new row or column inherits its neighbour's hidden flag and format; it starts plain instead. A new row
+                // keeps the number format, so a text column stays text in rows the app adds; an appended row has no
+                // neighbour to inherit from, so it copies the format of the row before first (PASTE_FORMAT also carries
+                // that row's data validation, as insertDimension's inheritFromBefore already does). A column resets all
+                // of it: the first Work column of the Summary sits right after the text Group column, and grades typed
+                // there must stay numbers.
+                let keepsNumberFormat = if case .rows = dimension { true } else { false }
+                if appended, index > 0, keepsNumberFormat {
                     requests.append(SheetsJSON.Request(copyPaste: SheetsJSON.CopyPaste(
                         source: gridRange(sheetId, dimension, index - 1), destination: gridRange(sheetId, dimension, index),
                         pasteType: "PASTE_FORMAT")))
                 }
                 requests.append(hiddenByUser(false, range(sheetId, dimension, index)))
                 requests.append(SheetsJSON.Request(repeatCell: SheetsJSON.RepeatCell(
-                    range: gridRange(sheetId, dimension, index), cell: SheetsJSON.CellData(), fields: formatResetFields)))
+                    range: gridRange(sheetId, dimension, index), cell: SheetsJSON.CellData(),
+                    fields: keepsNumberFormat ? formatResetFields : "userEnteredFormat")))
                 grid.resize(dimension, by: 1)
             case .delete(let dimension, let index, _):
                 requests.append(SheetsJSON.Request(deleteDimension: SheetsJSON.DeleteDimension(range: range(sheetId, dimension, index))))
