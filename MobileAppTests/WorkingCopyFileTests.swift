@@ -51,4 +51,18 @@ struct WorkingCopyFileTests {
         #expect(WorkingCopyError.savedByNewerVersion(2).localizedDescription
             == "This data was saved by a newer version of the app. Update the app to open it.")
     }
+
+    /// A newer app may change the shape of nested items: here the Subject's required `name` is gone. The version must
+    /// be read before the shape, or the refusal never comes.
+    @Test func fileFromANewerVersionWithAnUnknownShapeIsRefused() throws {
+        let newer = """
+        {"version": 2, "subjects": [{"subject": {"id": "\(subjectID.uuidString)", "title": "Programming"}}]}
+        """
+        let url = try write(newer)
+
+        #expect(throws: WorkingCopyError.savedByNewerVersion(2)) {
+            try TestWorld(store: FileWorkingCopyStore(url: url))
+        }
+        #expect(try String(contentsOf: url, encoding: .utf8) == newer)
+    }
 }

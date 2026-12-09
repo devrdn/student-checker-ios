@@ -38,9 +38,10 @@ nonisolated struct SubjectState: Codable, Equatable, Sendable {
 
 /// Everything the app keeps on the phone. Sendable, so it can be saved off the main thread.
 ///
-/// Evolving the file: a new field is optional, or has a default and is read with `decodeIfPresent`, so a file saved
-/// by an older version still opens. `currentVersion` goes up only for a change an older app cannot read (a field
-/// renamed, removed or given another meaning); a file with a higher version is refused, never overwritten.
+/// Evolving the file: a field the first release already wrote (`subjects`) is required and read with `decode`. A field
+/// added later is optional, or has a default and is read with `decodeIfPresent`, so a file saved by an older version
+/// still opens. `currentVersion` goes up only for a change an older app cannot read (a field renamed, removed or given
+/// another meaning); a file with a higher version is refused, never overwritten.
 nonisolated struct WorkingCopy: Codable, Equatable, Sendable {
     static let currentVersion = 1
 
@@ -56,7 +57,7 @@ nonisolated struct WorkingCopy: Codable, Equatable, Sendable {
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
-        subjects = try container.decodeIfPresent([SubjectState].self, forKey: .subjects) ?? []
+        subjects = try container.decode([SubjectState].self, forKey: .subjects)
         pair = try container.decodeIfPresent(Pair.self, forKey: .pair)
         lastHousekeeping = try container.decodeIfPresent(Date.self, forKey: .lastHousekeeping)
     }
@@ -65,9 +66,12 @@ nonisolated struct WorkingCopy: Codable, Equatable, Sendable {
 enum WorkingCopyError: LocalizedError, Equatable {
     case savedByNewerVersion(Int)
 
-    var errorDescription: String? {
+    /// What the app shows at launch; it explains the problem on its own.
+    var message: LocalizedStringResource {
         switch self {
-        case .savedByNewerVersion: String(localized: "This data was saved by a newer version of the app. Update the app to open it.")
+        case .savedByNewerVersion: "This data was saved by a newer version of the app. Update the app to open it."
         }
     }
+
+    var errorDescription: String? { String(localized: message) }
 }

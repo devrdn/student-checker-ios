@@ -45,6 +45,9 @@ final class AppModel {
         do {
             session = try TeacherSession(gateway: gateway, store: store)
             startupError = nil
+        } catch let error as WorkingCopyError {
+            session = nil
+            startupError = error.message
         } catch {
             session = nil
             startupError = "The saved data could not be read: \(error.localizedDescription)"
