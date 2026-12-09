@@ -24,14 +24,17 @@ final class TeacherSession {
     /// Each Subject's Students as last sorted by surname, so search does not sort them again on every keystroke.
     @ObservationIgnored private var studentsBySurname: [UUID: (unsorted: [Student], sorted: [Student])] = [:]
     /// The failure that stopped the last sync, or nil after a sync that succeeded. Set only by the sync loop, by
-    /// `syncNow()` and by the push after a change (TeacherSession+AutoSync.swift, Push.swift).
+    /// `syncNow()` and by the push after a change (TeacherSession+AutoSync.swift, Push.swift). A cancelled sync leaves
+    /// it as it was, and so does the failure of a Subject removed, or no longer connected to the spreadsheet the sync
+    /// or push worked on.
     var lastSyncError: (any Error)?
     /// Each Subject's sync failure: that of its last push or sync, removed after one that succeeded and when the
-    /// Subject is disconnected or removed. Set only through `setSyncError(_:subjectID:)`, by `refreshSubject(_:)` (the
-    /// sync loop, `syncNow()`, pull to refresh, connecting) and by the push after a change (Push.swift).
+    /// Subject is disconnected or removed. Set only through `setSyncError(_:subjectID:syncedConnection:)`, by
+    /// `refreshSubject(_:)` (the sync loop, `syncNow()`, pull to refresh, connecting) and by the push after a change
+    /// (Push.swift).
     private(set) var subjectSyncErrors: [UUID: any Error] = [:]
     /// The pushes started by changes that have not ended yet (Push.swift).
-    @ObservationIgnored var backgroundPushes = BackgroundPushes()
+    let backgroundPushes = BackgroundPushes()
     /// Waits between sync retries; throws when its task is cancelled.
     let sleep: (Duration) async throws -> Void
     /// The sync loop's bookkeeping (TeacherSession+AutoSync.swift).
@@ -114,22 +117,27 @@ final class TeacherSession {
     }
 
     /// Syncs every connected Subject. Goes on with the other Subjects when one fails, then rethrows the first failure.
-    /// Updates `lastSyncError` as the sync loop does.
+    /// Updates `lastSyncError` as the sync loop does. When cancelled, throws `CancellationError` and leaves
+    /// `lastSyncError` as it was.
     func syncNow() async throws {
-        let failures = await syncEverySubject()
+        let failures = try await syncEverySubject()
         lastSyncError = Self.shownFailure(of: failures)
         if let firstFailure = failures.first { throw firstFailure }
     }
 
     /// Syncs every connected Subject, going on with the other Subjects when one fails, and keeps each Subject's
-    /// outcome as its `syncError` (`refreshSubject(_:)`). Every failure, in Subject order.
-    func syncEverySubject() async -> [any Error] {
+    /// outcome as its `syncError` (`refreshSubject(_:)`). Every failure, in Subject order, except those of Subjects
+    /// removed or connected elsewhere meanwhile. Stops at a cancellation and throws `CancellationError` instead.
+    func syncEverySubject() async throws(CancellationError) -> [any Error] {
         var failures: [any Error] = []
         for subjectID in copy.subjects.map(\.subject.id) {
+            guard !Task.isCancelled else { throw CancellationError() }
+            let connection = (try? subjectState(subjectID))?.subject.connection
             do {
                 try await refreshSubject(subjectID)
             } catch {
-                failures.append(error)
+                if Self.isCancellation(error) { throw CancellationError() }
+                if isSubject(subjectID, connectedTo: connection) { failures.append(error) }
             }
         }
         return failures
@@ -141,10 +149,11 @@ final class TeacherSession {
     }
 
     /// Keeps `error` as the Subject's sync failure, or forgets it when nil. A failure is kept only while the Subject
-    /// is on the phone, so a push that ends after its Subject was removed leaves nothing behind.
-    func setSyncError(_ error: (any Error)?, subjectID: UUID) {
+    /// is on the phone and still connected to `syncedConnection`, the spreadsheet the failed sync or push worked on,
+    /// so one that ends after its Subject was removed, disconnected or connected elsewhere leaves nothing behind.
+    func setSyncError(_ error: (any Error)?, subjectID: UUID, syncedConnection: SpreadsheetConnection? = nil) {
         if let error {
-            guard copy.subjects.contains(where: { $0.subject.id == subjectID }) else { return }
+            guard isSubject(subjectID, connectedTo: syncedConnection) else { return }
             subjectSyncErrors[subjectID] = error
         } else if subjectSyncErrors[subjectID] != nil {
             // Checked first, so a success with nothing to clear does not count as a change for observers.
@@ -152,14 +161,24 @@ final class TeacherSession {
         }
     }
 
+    /// The Subject is on the phone and connected to `connection`, or not connected when it is nil.
+    func isSubject(_ subjectID: UUID, connectedTo connection: SpreadsheetConnection?) -> Bool {
+        guard let state = try? subjectState(subjectID) else { return false }
+        return state.subject.connection == connection
+    }
+
     /// Syncs one Subject (pull to refresh, connecting) and keeps the outcome as its `syncError`; rethrows a failure.
-    /// Waits for the sync gate, so it must never run inside work the gate already runs.
+    /// A cancelled sync rethrows without touching the `syncError`. Waits for the sync gate, so it must never run
+    /// inside work the gate already runs.
     func refreshSubject(_ subjectID: UUID) async throws {
+        let connection = (try? subjectState(subjectID))?.subject.connection
         do {
             try await syncSubject(subjectID)
             setSyncError(nil, subjectID: subjectID)
         } catch {
-            setSyncError(error, subjectID: subjectID)
+            if !Self.isCancellation(error) {
+                setSyncError(error, subjectID: subjectID, syncedConnection: connection)
+            }
             throw error
         }
     }
