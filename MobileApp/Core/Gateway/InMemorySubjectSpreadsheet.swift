@@ -135,11 +135,13 @@ private struct FakeSheet {
         switch dimension {
         case .rows:
             guard (0..<rowCount).contains(index) else { throw GatewayError.indexOutOfRange }
+            guard rowCount > 1 else { throw GatewayError.rejected("You can't delete all the rows on the sheet.") }
             if index < cells.count { cells.remove(at: index) }
             rowCount -= 1
             hiddenRows = Set(hiddenRows.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 })
         case .columns:
             guard (0..<columnCount).contains(index) else { throw GatewayError.indexOutOfRange }
+            guard columnCount > 1 else { throw GatewayError.rejected("You can't delete all the columns on the sheet.") }
             for row in cells.indices where cells[row].count > index {
                 cells[row].remove(at: index)
             }
@@ -185,15 +187,17 @@ private struct FakeSheet {
     }
 }
 
-/// The A1 references in a formula (`C3`, `C3:E3`, `$C$3`), which is all the app writes. Text in quotes, function
-/// names such as `LOG10(` and references to other sheets (`Sheet!A1`) are left alone.
+/// The A1 references and ranges in a formula (`C3`, `C3:E3`, `$C$3`), which is all the app writes. A range is one unit.
+/// Text in quotes, function names such as `LOG10(` and references to other sheets (`Sheet!A1`, `Sheet!A1:B2`, both
+/// ends) are left alone.
 private enum FormulaReference {
     enum Edit {
         case insert(at: Int)
-        /// A reference to the deleted row or column becomes `#REF!`.
+        /// A single reference to the deleted row or column becomes `#REF!`. A range loses it: a deleted start or end
+        /// moves inward, and a range whose every row or column is deleted becomes `#REF!`.
         case delete(at: Int)
         /// A column or row's references follow it to where it lands: what Sheets does, which a delete followed by an
-        /// insert would turn into `#REF!`.
+        /// insert would turn into `#REF!`. Each end of a range follows its own column or row.
         case move(from: Int, to: Int)
 
         func apply(to index: Int) -> Int? {
@@ -207,10 +211,41 @@ private enum FormulaReference {
                 return index
             }
         }
+
+        /// The new indexes of a range's start and end, or nil when nothing of the range is left.
+        func apply(toRange start: Int, _ end: Int) -> (start: Int, end: Int)? {
+            if case .delete(let at) = self {
+                let (first, last) = (min(start, end), max(start, end))
+                if at < first { return (start - 1, end - 1) }
+                if at > last { return (start, end) }
+                if first == last { return nil }
+                // The deleted end moves inward; a deleted inner row or column shortens the range by one.
+                return start <= end ? (start, end - 1) : (start - 1, end)
+            }
+            guard let newStart = apply(to: start), let newEnd = apply(to: end) else { return nil }
+            return (newStart, newEnd)
+        }
+    }
+
+    /// One end of a reference: `$C$3` is ("$", "C", "$", 3).
+    private struct Cell {
+        var columnMark: String, letters: String, rowMark: String, digits: Int
+
+        func index(_ dimension: Dimension) -> Int {
+            dimension == .columns ? FormulaReference.columnIndex(letters) : digits - 1
+        }
+
+        func moved(to index: Int, _ dimension: Dimension) -> Cell {
+            var cell = self
+            if dimension == .columns { cell.letters = FormulaReference.columnLetters(index) } else { cell.digits = index + 1 }
+            return cell
+        }
+
+        var text: String { "\(columnMark)\(letters)\(rowMark)\(digits)" }
     }
 
     private static let pattern = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z0-9_.!$])(\$?)([A-Z]{1,3})(\$?)([0-9]+)(?![A-Za-z0-9_(])"#
+        pattern: #"(?<![A-Za-z0-9_.!$:])(\$?)([A-Z]{1,3})(\$?)([0-9]+)(?::(\$?)([A-Z]{1,3})(\$?)([0-9]+))?(?![A-Za-z0-9_(])"#
     )
 
     static func rewritten(_ formula: String, _ dimension: Dimension, _ edit: Edit) -> String {
@@ -226,15 +261,28 @@ private enum FormulaReference {
         let whole = NSRange(code.startIndex..., in: code)
         for match in pattern.matches(in: code, range: whole).reversed() {
             func part(_ group: Int) -> String { String(code[Range(match.range(at: group), in: code)!]) }
-            let (columnMark, letters, rowMark, digits) = (part(1), part(2), part(3), Int(part(4))!)
+            func cell(from group: Int) -> Cell {
+                Cell(columnMark: part(group), letters: part(group + 1), rowMark: part(group + 2), digits: Int(part(group + 3))!)
+            }
+            let start = cell(from: 1)
             let replacement: String
-            switch dimension {
-            case .columns:
-                guard let column = edit.apply(to: columnIndex(letters)) else { replacement = "#REF!"; break }
-                replacement = "\(columnMark)\(columnLetters(column))\(rowMark)\(digits)"
-            case .rows:
-                guard let row = edit.apply(to: digits - 1) else { replacement = "#REF!"; break }
-                replacement = "\(columnMark)\(letters)\(rowMark)\(row + 1)"
+            if match.range(at: 5).location == NSNotFound {
+                if let new = edit.apply(to: start.index(dimension)) {
+                    replacement = start.moved(to: new, dimension).text
+                } else {
+                    replacement = "#REF!"
+                }
+            } else {
+                let end = cell(from: 5)
+                if let new = edit.apply(toRange: start.index(dimension), end.index(dimension)) {
+                    var ends = [start.moved(to: new.start, dimension), end.moved(to: new.end, dimension)]
+                    // A moved end can land before the other; the range is put back in order. Sheets' exact treatment
+                    // of a moved range end is not verified.
+                    if new.start > new.end { ends.reverse() }
+                    replacement = "\(ends[0].text):\(ends[1].text)"
+                } else {
+                    replacement = "#REF!"
+                }
             }
             result.replaceSubrange(Range(match.range, in: result)!, with: replacement)
         }
@@ -290,6 +338,8 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     func createSpreadsheet(title: String, sheets: [NewSheet]) async throws -> SpreadsheetID {
         var id: SpreadsheetID?
         try await write(in: nil) {
+            // Refused before the spreadsheet exists, so a refused creation leaves nothing behind.
+            if let error = Self.duplicateTitleError(in: sheets.map(\.title)) { throw error }
             let created = makeSpreadsheet(title: title)
             id = created
             try addSheetsNow(sheets, in: created)
@@ -426,6 +476,10 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         try! mutateSheet(sheet, in: spreadsheet) { try $0.delete(.rows, at: row) }
     }
 
+    func teacherMoveColumn(from: Int, to: Int, sheet: String, in spreadsheet: SpreadsheetID) {
+        try! mutateSheet(sheet, in: spreadsheet) { try $0.move(.columns, from: from, to: to) }
+    }
+
     func teacherMoveRow(from: Int, to: Int, sheet: String, in spreadsheet: SpreadsheetID) {
         try! mutateSheet(sheet, in: spreadsheet) { try $0.move(.rows, from: from, to: to) }
     }
@@ -486,13 +540,13 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         return index
     }
 
-    /// All or none: a title that exists already (or repeats within `sheets`) is a caller bug.
+    /// All or none: a title that exists already (or repeats within `sheets`) is rejected, as Sheets rejects it.
     /// A new sheet's grid is exactly its rows by its widest row (at least 1 × 1), unless `minimumGrid` is larger.
     private func addSheetsNow(_ sheets: [NewSheet], in id: SpreadsheetID, minimumGrid: GridSize = GridSize(rows: 1, columns: 1)) throws {
         let index = try spreadsheetIndex(id)
         var copy = spreadsheets[index]
+        if let error = Self.duplicateTitleError(in: copy.sheets.map(\.title) + sheets.map(\.title)) { throw error }
         for new in sheets {
-            precondition(!copy.sheets.contains { $0.title == new.title }, "Sheet '\(new.title)' already exists")
             var sheet = FakeSheet(title: new.title, hiddenRows: new.hiddenRows, hiddenColumns: new.hiddenColumns)
             for (row, values) in new.rows.enumerated() {
                 sheet.setRow(values.map(Self.content), at: row)
@@ -502,6 +556,15 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             copy.sheets.append(sheet)
         }
         spreadsheets[index] = copy
+    }
+
+    /// What Sheets answers when a title appears twice (among the existing titles and the new ones, in that order).
+    private static func duplicateTitleError(in titles: [String]) -> GatewayError? {
+        var seen: Set<String> = []
+        for title in titles where !seen.insert(title).inserted {
+            return .rejected("A sheet with the name \"\(title)\" already exists. Please enter another name.")
+        }
+        return nil
     }
 
     private func withSheet<T>(_ title: String, in id: SpreadsheetID, _ read: (FakeSheet) throws -> T) throws -> T {
