@@ -84,14 +84,17 @@ struct SummarySheet {
         func write(_ content: CellContent, row: Int, column: Int) {
             add(.writeCell(content, note: .keep, whiteBackground: false, row: row, column: column, sheet: sheet))
         }
+        // Each Student's Defenses of each Work, in the order of `state.defenses`, so a refill looks them up.
+        let defenses = Dictionary(grouping: state.defenses) { StudentWork(studentID: $0.studentID, workID: $0.workID) }
         /// Writes the Student's Work cell from the Defenses still on the phone (value and note); the background
         /// stays the sheet's. Nothing when the Student has no Defense of the Work.
         func refill(row: Int, column: Int, studentID: UUID, workID: UUID) {
-            guard let cell = workCell(studentID: studentID, workID: workID, in: state) else { return }
+            guard let cell = workCell(defenses[StudentWork(studentID: studentID, workID: workID)] ?? []) else { return }
             add(.writeCell(cell.value, note: .set(cell.note), whiteBackground: false, row: row, column: column, sheet: sheet))
         }
 
         let target = SummaryTarget(state)
+        let staying = Set(target.students.map(\.id))
         let columnSteps = SummaryLayout.steps(current: model.columnKeys, target: target.columnKeys)
         for step in columnSteps {
             let sheetStep = model.sheetStep(step, .columns)
@@ -101,13 +104,13 @@ struct SummarySheet {
             switch key {
             case .labTotal:
                 // A new Lab Total column holds nothing of the teacher's yet.
+                let labColumns = model.labColumns(labIDs: target.labIDs)
                 for row in model.appRows {
-                    write(.formula(model.labTotalFormula(row: row, labIDs: target.labIDs)), row: row, column: column)
+                    write(.formula(SummaryLayout.labTotalFormula(row: row, labColumns: labColumns)), row: row, column: column)
                 }
             case .work(let workID):
                 // A Work that comes back gets the cells of its Defenses still on the phone. Rows of Students being
                 // added are filled when they are inserted; rows being removed are left alone.
-                let staying = Set(target.students.map(\.id))
                 for row in model.appRows {
                     guard let studentID = model.rowID(row), staying.contains(studentID) else { continue }
                     refill(row: row, column: column, studentID: studentID, workID: workID)
@@ -115,7 +118,9 @@ struct SummarySheet {
             }
         }
 
-        // Column steps are done, so the Lab Total column is where it stays.
+        // Column steps are done, so the Lab Total and Lab columns are where they stay.
+        let labTotalColumn = model.labTotalColumn
+        let labColumns = model.labColumns(labIDs: target.labIDs)
         var insertedStudents: Set<UUID> = []
         for step in SummaryLayout.steps(current: model.rowIDs, target: target.students.map(\.id)) {
             let sheetStep = model.sheetStep(step, .rows)
@@ -123,12 +128,11 @@ struct SummarySheet {
             guard case .insert(let studentID, let row) = sheetStep,
                   let student = target.students.first(where: { $0.id == studentID }) else { continue }
             // One write fills the new (blank) row: ID, Full Name, Group and the Lab Total formula.
-            let labTotalColumn = model.labTotalColumn
             var values = [CellContent](repeating: .empty, count: labTotalColumn + 1)
             values[0] = .id(studentID)
             values[1] = CellContent(text: student.fullName)
             values[2] = CellContent(text: student.group)
-            values[labTotalColumn] = .formula(model.labTotalFormula(row: row, labIDs: target.labIDs))
+            values[labTotalColumn] = .formula(SummaryLayout.labTotalFormula(row: row, labColumns: labColumns))
             add(.writeRow(values, row: row, sheet: sheet))
             insertedStudents.insert(studentID)
 
@@ -147,7 +151,6 @@ struct SummarySheet {
         for (column, header) in zip(model.appColumns, target.headers) {
             update(header, row: 1, column: column)
         }
-        let labTotalColumn = model.labTotalColumn
         for (row, student) in zip(model.appRows, target.students) {
             update(student.fullName, row: row, column: 1)
             update(student.group, row: row, column: 2)
@@ -156,7 +159,7 @@ struct SummarySheet {
             // formula's references when columns are inserted, deleted or moved, so after any column step the text
             // the model holds may no longer be the sheet's, even when it equals the target: every app formula is
             // written again, except in the rows inserted above, which were written after the column steps.
-            let formula = model.labTotalFormula(row: row, labIDs: target.labIDs)
+            let formula = SummaryLayout.labTotalFormula(row: row, labColumns: labColumns)
             let mayBeStale = !columnSteps.isEmpty && !insertedStudents.contains(student.id)
             if case .formula(let existing) = model.content(row: row, column: labTotalColumn),
                SummaryLayout.isAppLabTotalFormula(existing), mayBeStale || existing != formula {
@@ -179,7 +182,8 @@ struct SummarySheet {
         guard let row = model.appRows.first(where: { model.rowID($0) == studentID }),
               let column = model.appColumns.first(where: { model.columnKey($0) == .work(workID) }) else { return [] }
         let sheet = connection.title(of: .summary)
-        let change: SheetChange = if let cell = workCell(studentID: studentID, workID: workID, in: state) {
+        let defenses = state.defenses.filter { $0.studentID == studentID && $0.workID == workID }
+        let change: SheetChange = if let cell = workCell(defenses) {
             .writeCell(cell.value, note: .set(cell.note), whiteBackground: true, row: row, column: column, sheet: sheet)
         } else {
             .writeCell(.empty, note: .clear, whiteBackground: false, row: row, column: column, sheet: sheet)
@@ -189,9 +193,9 @@ struct SummarySheet {
         return [change]
     }
 
-    /// A Student's Work cell from the Defenses on the phone: latest value and the note of every Defense; nil with none.
-    private func workCell(studentID: UUID, workID: UUID, in state: SubjectState) -> (value: CellContent, note: String)? {
-        let defenses = state.defenses.filter { $0.studentID == studentID && $0.workID == workID }
+    /// A Student's Work cell from their Defenses of the Work on the phone, in the phone's order: latest value and the
+    /// note of every Defense; nil with none.
+    private func workCell(_ defenses: [Defense]) -> (value: CellContent, note: String)? {
         let attempts = DefenseRules.attemptNumbers(of: defenses)
         guard let note = DefenseRules.summaryNote(defenses, attempts: attempts, timeZone: timeZone) else { return nil }
         return (DefenseRules.summaryValue(latest: DefenseRules.orderedByRecording(defenses).last), note)
@@ -219,6 +223,12 @@ private struct SummaryLists: Equatable {
     }
 }
 
+/// A Student's Defenses of one Work, as a key.
+private struct StudentWork: Hashable {
+    let studentID: UUID
+    let workID: UUID
+}
+
 /// The Summary block a Subject's lists call for: Labs in Works order, Lab Total, then the Individual Work;
 /// Students by surname.
 private struct SummaryTarget {
@@ -240,13 +250,22 @@ private struct SummaryTarget {
 /// The Summary's cells as read, kept in step with every change planned since. App columns are those from D on
 /// whose row 1 holds a `SummaryColumnKey`; app rows are those from row 3 on with a Student ID in column A. Any other
 /// column or row is the teacher's, wherever it is.
+///
+/// Row 1 and column A are parsed once, when the model is made, and kept in step by `apply(_:)`, which parses again
+/// only a cell it writes there; queries read the parsed keys and IDs.
 private struct SummaryModel {
     /// Rectangular: every row is as wide as the widest.
     private(set) var rows: [[CellContent]]
+    /// Column A of each row by the ID rule; nil for a row without a Student ID.
+    private var idsByRow: [UUID?]
+    /// Row 1 of each column as a key; nil for a column without one.
+    private var keysByColumn: [SummaryColumnKey?]
 
     init(rows: [[CellContent]]) {
         let width = max(rows.map(\.count).max() ?? 0, SummaryLayout.firstWorkColumn)
         self.rows = rows.map { $0 + Array(repeating: .empty, count: width - $0.count) }
+        idsByRow = self.rows.map { Self.id(in: $0[0]) }
+        keysByColumn = self.rows.first.map { $0.map(Self.key(in:)) } ?? []
     }
 
     /// The header guard: the hidden ID row and the header row are where the app put them.
@@ -264,21 +283,21 @@ private struct SummaryModel {
     }
 
     var appColumns: [Int] {
-        (SummaryLayout.firstWorkColumn..<rows[0].count).filter { columnKey($0) != nil }
+        keysByColumn.indices.dropFirst(SummaryLayout.firstWorkColumn).filter { keysByColumn[$0] != nil }
     }
 
     var appRows: [Int] {
-        (SummaryLayout.firstStudentRow..<max(rows.count, SummaryLayout.firstStudentRow)).filter { rowID($0) != nil }
+        idsByRow.indices.dropFirst(SummaryLayout.firstStudentRow).filter { idsByRow[$0] != nil }
     }
 
     /// Row 1 of `column`; nil for the teacher's column.
     func columnKey(_ column: Int) -> SummaryColumnKey? {
-        SummaryColumnKey(sheetCell: text(row: 0, column: column))
+        keysByColumn.indices.contains(column) ? keysByColumn[column] : nil
     }
 
     /// The Student ID in column A of `row` by the ID rule; nil for the teacher's row.
     func rowID(_ row: Int) -> UUID? {
-        UUID(sheetCell: text(row: row, column: 0))
+        idsByRow.indices.contains(row) ? idsByRow[row] : nil
     }
 
     var columnKeys: [SummaryColumnKey] { appColumns.compactMap(columnKey) }
@@ -287,13 +306,13 @@ private struct SummaryModel {
     /// Only valid once the column steps are done; Lab Total is always among the target columns.
     var labTotalColumn: Int { appColumns.first { columnKey($0) == .labTotal }! }
 
-    /// The formula over the Lab columns as they stand now, from the first to the last.
-    func labTotalFormula(row: Int, labIDs: Set<UUID>) -> String {
+    /// The Lab columns as they stand now, from the first to the last; nil when there are none. Column steps move
+    /// them, row steps do not.
+    func labColumns(labIDs: Set<UUID>) -> ClosedRange<Int>? {
         let labColumns = appColumns.filter { column in
             if case .work(let id) = columnKey(column) { labIDs.contains(id) } else { false }
         }
-        let range = labColumns.first.map { $0...labColumns.last! }
-        return SummaryLayout.labTotalFormula(row: row, labColumns: range)
+        return labColumns.first.map { $0...labColumns.last! }
     }
 
     /// Turns a step over the app's keys or IDs into the same step over sheet indices. An insert goes right after the
@@ -312,26 +331,47 @@ private struct SummaryModel {
         }
     }
 
-    /// Updates the cells as the sheet will be once `change` is applied.
+    /// Updates the cells, keys and IDs as the sheet will be once `change` is applied.
     mutating func apply(_ change: SheetChange) {
         switch change {
         case .insert(.columns, let index, _):
             for row in rows.indices { rows[row].insert(.empty, at: index) }
+            keysByColumn.insert(nil, at: index)
         case .insert(.rows, let index, _):
             rows.insert(Array(repeating: .empty, count: rows[0].count), at: index)
+            idsByRow.insert(nil, at: index)
         case .delete(.columns, let index, _):
             for row in rows.indices { rows[row].remove(at: index) }
+            keysByColumn.remove(at: index)
         case .delete(.rows, let index, _):
             rows.remove(at: index)
+            idsByRow.remove(at: index)
         case .move(.columns, let from, let to, _):
             for row in rows.indices { rows[row].insert(rows[row].remove(at: from), at: to) }
+            keysByColumn.insert(keysByColumn.remove(at: from), at: to)
         case .move(.rows, let from, let to, _):
             rows.insert(rows.remove(at: from), at: to)
+            idsByRow.insert(idsByRow.remove(at: from), at: to)
         case .writeRow(let values, let row, _):
-            for (column, content) in values.enumerated() { rows[row][column] = content }
+            for (column, content) in values.enumerated() { set(content, row: row, column: column) }
         case .writeCell(let content, _, _, let row, let column, _):
-            rows[row][column] = content
+            set(content, row: row, column: column)
         }
+    }
+
+    /// Writes one cell, parsing it again when it is in row 1 or column A.
+    private mutating func set(_ content: CellContent, row: Int, column: Int) {
+        rows[row][column] = content
+        if row == 0 { keysByColumn[column] = Self.key(in: content) }
+        if column == 0 { idsByRow[row] = Self.id(in: content) }
+    }
+
+    private static func key(in content: CellContent) -> SummaryColumnKey? {
+        SummaryColumnKey(sheetCell: content.displayedText)
+    }
+
+    private static func id(in content: CellContent) -> UUID? {
+        UUID(sheetCell: content.displayedText)
     }
 }
 

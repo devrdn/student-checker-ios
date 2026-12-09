@@ -59,6 +59,8 @@ extension TeacherSession {
         // The Summary's layout for the new lists goes in one request of its own, before the lists are replaced, so
         // that a failure leaves them as they were and the next pull does the whole job again.
         let proposed = state
+        // Deliberately the state before it is committed, unlike Push's `summarySheet(subjectID:connection:)`, which
+        // reads the working copy: the layout must match the lists about to be committed, not those they replace.
         var summary = SummarySheet(gateway: gateway, connection: connection, timeZone: timeZone) { proposed }
         let layout = try await summary.layOutChanges()
         if !layout.isEmpty {
