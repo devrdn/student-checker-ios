@@ -5,7 +5,7 @@ import Synchronization
 /// Nothing here runs on the main actor: requests are sent and answers decoded on the concurrent pool.
 nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable {
     /// A sheet's ID and grid size as Google last described them.
-    struct SheetGrid: Sendable {
+    struct SheetGrid: Equatable, Sendable {
         var sheetId: Int
         var rowCount: Int
         var columnCount: Int
@@ -23,6 +23,13 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
             case .columns: columnCount += delta
             }
         }
+    }
+
+    /// A sheet's grid as a batch found it in the sheet map and as the batch leaves it.
+    private struct GridChange {
+        var title: String
+        var before: SheetGrid
+        var after: SheetGrid
     }
 
     /// Google refused a request as malformed (HTTP 400). What that means depends on the request, so the caller decides.
@@ -70,7 +77,8 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         } catch let refusal as BadRequest {
             throw GatewayError.rejected(refusal.message)
         }
-        guard let id = response.spreadsheetId else { throw GatewayError.temporarilyUnavailable }
+        // Not retried: the spreadsheet may exist, and a second attempt would make another.
+        guard let id = response.spreadsheetId else { throw GatewayError.rejected("Google's answer has no spreadsheet ID.") }
         let spreadsheet = SpreadsheetID(rawValue: id)
         remember(response.sheets ?? [], in: spreadsheet, listsEverySheet: true)
         return spreadsheet
@@ -169,15 +177,15 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
                 throw GatewayError.rejected(refusal.message)
             }
         }
-        remember(batch.grids, in: spreadsheet, listsEverySheet: false)
+        update(batch.grids, in: spreadsheet)
     }
 
     // MARK: Writes
 
     /// The requests for `changes`, each on the sheet titled in `titles` at the same index, and each named sheet's grid
-    /// as the batch leaves it. Throws `.sheetNotFound` for the first title `grids` does not know.
+    /// as the batch found it and as the batch leaves it. Throws `.sheetNotFound` for the first title `grids` does not know.
     private static func batch(_ changes: [SheetChange], titles: [String],
-                              grids known: [String: SheetGrid]) throws -> (requests: [SheetsJSON.Request], grids: [(title: String, grid: SheetGrid)]) {
+                              grids known: [String: SheetGrid]) throws -> (requests: [SheetsJSON.Request], grids: [GridChange]) {
         if let missing = titles.first(where: { known[$0] == nil }) {
             throw GatewayError.sheetNotFound(missing)
         }
@@ -235,7 +243,7 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
             grids[title] = grid
         }
         var named: Set<String> = []
-        let touched = titles.filter { named.insert($0).inserted }.map { ($0, grids[$0]!) }
+        let touched = titles.filter { named.insert($0).inserted }.map { GridChange(title: $0, before: known[$0]!, after: grids[$0]!) }
         return (requests, touched)
     }
 
@@ -385,6 +393,18 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         }
     }
 
+    /// Stores each grid a batch left, unless something stored a newer grid for that sheet while the batch was on its way:
+    /// that one counts what Google holds after the teacher's own changes, so it stays.
+    private func update(_ changes: [GridChange], in spreadsheet: SpreadsheetID) {
+        sheetMap.withLock { map in
+            guard var grids = map[spreadsheet] else { return }
+            for change in changes where grids[change.title] == change.before {
+                grids[change.title] = change.after
+            }
+            map[spreadsheet] = grids
+        }
+    }
+
     private func knownSheets(in spreadsheet: SpreadsheetID) -> [String: SheetGrid] {
         sheetMap.withLock { $0[spreadsheet] ?? [:] }
     }
@@ -433,7 +453,12 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(body)
+        do {
+            // Only a NaN or an infinity fails to encode, and Google could not store it either.
+            request.httpBody = try JSONEncoder().encode(body)
+        } catch is EncodingError {
+            throw GatewayError.rejected("A number in the change is not finite.")
+        }
         return try await send(request)
     }
 
@@ -454,9 +479,13 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         do {
             return try JSONDecoder().decode(Response.self, from: body)
         } catch {
-            // A 2xx that is not the Sheets JSON comes from something between the phone and Google, such as a
-            // captive portal's page.
-            throw GatewayError.temporarilyUnavailable
+            // A 2xx that is not JSON at all comes from something between the phone and Google, such as a captive
+            // portal's page, and may go away. JSON of another shape is Google's own answer: asking again would get the
+            // same one.
+            guard (try? JSONSerialization.jsonObject(with: body, options: .fragmentsAllowed)) != nil else {
+                throw GatewayError.temporarilyUnavailable
+            }
+            throw GatewayError.rejected("Google's answer could not be read.")
         }
     }
 
@@ -465,7 +494,8 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
     }
 
     /// Sends `request` with a fresh access token and returns the body of a 2xx answer. Every failure is thrown as a
-    /// `GatewayError`, except a 400, thrown as `BadRequest`; errors of the token closure pass through as they are.
+    /// `GatewayError`, except a 400, thrown as `BadRequest`, and a cancelled request, thrown as `CancellationError`;
+    /// errors of the token closure pass through as they are.
     ///
     /// A 401 means Google no longer honours the token although it has not expired (the teacher revoked access, or
     /// Google ended the session), so the request is sent once more with a token refreshed for it. When Google refuses
@@ -492,8 +522,15 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         let body: Data, response: HTTPURLResponse
         do {
             (body, response) = try await transport.send(request)
+        } catch let error as URLError where error.code == .cancelled {
+            // URLSession's way of saying the task that sent the request was cancelled.
+            throw CancellationError()
         } catch let error as URLError {
             throw Self.gatewayError(error)
+        } catch let cancellation as CancellationError {
+            throw cancellation
+        } catch {
+            throw GatewayError.temporarilyUnavailable
         }
         if let error = Self.error(status: response.statusCode, body: body) { throw error }
         return body
