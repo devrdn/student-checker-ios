@@ -2,7 +2,10 @@ import Foundation
 
 enum QuestionSource: Equatable {
     case prepared(UUID)
+    /// Typed during a Defense: also joins the Work's Prepared Questions unless one has the same text.
     case typed(String)
+    /// Recorded by its text only; never adds a Prepared Question. For a saved Defense's own questions.
+    case asked(String)
 }
 
 struct AskedQuestionInput: Equatable {
@@ -14,7 +17,9 @@ struct AskedQuestionInput: Equatable {
 struct DefenseRecord: Identifiable, Equatable {
     let id: UUID
     let studentID: UUID
+    /// Empty when a pull removed the Student (`isStudentListed` is false).
     let studentName: String
+    let isStudentListed: Bool
     let workID: UUID
     /// "YYYY-MM-DD"
     let date: String
@@ -46,14 +51,14 @@ extension TeacherSession {
     func pairDefenses() -> [DefenseRecord] {
         guard let pair, let state = try? subjectState(pair.subjectID) else { return [] }
         let since = state.defenses.filter { $0.workID == pair.workID && $0.recordedAt >= pair.startedAt }
-        return DefenseRules.orderedByRecording(since).reversed().compactMap { record(of: $0, in: state) }
+        return DefenseRules.orderedByRecording(since).reversed().map { record(of: $0, in: state) }
     }
 
     /// Every earlier Defense of the Student on the Work, oldest first.
     func previousDefenses(studentID: UUID, workID: UUID) -> [DefenseRecord] {
         guard let pair, let state = try? subjectState(pair.subjectID) else { return [] }
         let defenses = state.defenses.filter { $0.studentID == studentID && $0.workID == workID }
-        return DefenseRules.orderedByRecording(defenses).compactMap { record(of: $0, in: state) }
+        return DefenseRules.orderedByRecording(defenses).map { record(of: $0, in: state) }
     }
 
     /// Saves a Defense of the Student on the pair's Work and queues its Journal row and Summary cell. Typed
@@ -71,8 +76,7 @@ extension TeacherSession {
             $0.questions += added
             $0.defenses.append(defense)
         }
-        guard let recorded = record(of: defense, in: try subjectState(pair.subjectID)) else { throw TeacherSessionError.unknownStudent }
-        return recorded
+        return record(of: defense, in: try subjectState(pair.subjectID))
     }
 
     /// Replaces a Defense's questions, Grade and Note, keeping its Student, Work and time; checked like
@@ -93,17 +97,21 @@ extension TeacherSession {
             state.questions += added
             if let index = state.defenses.firstIndex(where: { $0.id == id }) { state.defenses[index] = defense }
         }
-        guard let updated = record(of: defense, in: try subjectState(subjectID)) else { throw TeacherSessionError.unknownStudent }
-        return updated
+        return record(of: defense, in: try subjectState(subjectID))
     }
 
     /// Removes a Defense and its Journal row; the Student's other Defenses of the Work are renumbered. Refused,
-    /// like an edit, while the Student or the Work is gone from the lists, since the renumbered Journal rows could
-    /// not be written.
+    /// like an edit, while the Work is gone from the list, since the renumbered Journal rows could not be written.
+    /// A Defense whose Student a pull removed queues only its Journal row's removal: the Student's other Defenses
+    /// cannot be written without the Student, so they are not renumbered.
     func deleteDefense(id: UUID) async throws {
         let (subjectID, defense) = try defenseLocation(id)
         let state = try subjectState(subjectID)
-        try checkStillListed(studentID: defense.studentID, workID: defense.workID, in: state)
+        guard state.works.contains(where: { $0.id == defense.workID }) else { throw TeacherSessionError.unknownWork }
+        guard state.students.contains(where: { $0.id == defense.studentID }) else {
+            commitAndPush(subjectID: subjectID, [.deleteJournal(id)]) { $0.defenses.removeAll { $0.id == id } }
+            return
+        }
         let remaining = state.defenses.filter {
             $0.id != id && $0.studentID == defense.studentID && $0.workID == defense.workID
         }
@@ -118,9 +126,9 @@ extension TeacherSession {
     /// The Journal row of a Defense as it is now, or nil when the Defense, its Student or its Work is gone.
     func journalRow(defenseID: UUID, in state: SubjectState) -> [CellContent]? {
         guard let defense = state.defenses.first(where: { $0.id == defenseID }),
-              let record = record(of: defense, in: state),
               let student = state.students.first(where: { $0.id == defense.studentID }),
               let work = state.works.first(where: { $0.id == defense.workID }) else { return nil }
+        let record = record(of: defense, in: state)
         let questions = DefenseRules.questionLines(defense.askedQuestions)
         let comments = DefenseRules.noteLines(defense.note).map { "• \($0)" }
         return [
@@ -163,6 +171,10 @@ extension TeacherSession {
             case .prepared(let id):
                 guard let question = known.first(where: { $0.id == id }) else { throw TeacherSessionError.unknownQuestion }
                 asked.append(AskedQuestion(text: question.text, result: input.result))
+            case .asked(let raw):
+                let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { throw TeacherSessionError.emptyQuestion }
+                asked.append(AskedQuestion(text: text, result: input.result))
             case .typed(let raw):
                 let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { throw TeacherSessionError.emptyQuestion }
@@ -177,11 +189,11 @@ extension TeacherSession {
         return (asked, added)
     }
 
-    private func record(of defense: Defense, in state: SubjectState) -> DefenseRecord? {
-        guard let student = state.students.first(where: { $0.id == defense.studentID }) else { return nil }
+    private func record(of defense: Defense, in state: SubjectState) -> DefenseRecord {
+        let student = state.students.first { $0.id == defense.studentID }
         let sameStudentAndWork = state.defenses.filter { $0.studentID == defense.studentID && $0.workID == defense.workID }
         return DefenseRecord(
-            id: defense.id, studentID: defense.studentID, studentName: student.fullName, workID: defense.workID,
+            id: defense.id, studentID: defense.studentID, studentName: student?.fullName ?? "", isStudentListed: student != nil, workID: defense.workID,
             date: DefenseRules.day(defense.recordedAt, in: timeZone),
             attempt: DefenseRules.attemptNumbers(of: sameStudentAndWork)[defense.id] ?? 1,
             recordedAt: defense.recordedAt, value: summaryText(of: defense),
@@ -191,6 +203,7 @@ extension TeacherSession {
 
     private func summaryText(of defense: Defense) -> String {
         switch DefenseRules.summaryValue(latest: defense) {
+        // Exact: the Summary number is always whole (a Grade, or `answeredSummary`'s rounded score average).
         case .number(let number): String(Int(number))
         case .text(let text): text
         case .empty, .formula: ""

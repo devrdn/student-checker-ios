@@ -37,11 +37,17 @@ struct DefenseDraft: Equatable {
         self.note = note
     }
 
-    /// A saved Defense, its questions typed with the results it was saved with.
-    init(editing record: DefenseRecord) {
+    /// A saved Defense with the results it was saved with. A question whose text matches a Prepared Question of the
+    /// Work (trimmed, ignoring case) is that Prepared Question; the rest are kept as asked, so saving never adds
+    /// them to the bank.
+    init(editing record: DefenseRecord, preparedQuestions: [PreparedQuestion]) {
         self.init(
             studentID: record.studentID,
-            questions: record.askedQuestions.map { DraftQuestion(source: .typed($0.text), text: $0.text, result: $0.result) },
+            questions: record.askedQuestions.map { asked in
+                let text = asked.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let match = preparedQuestions.first { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(text) == .orderedSame }
+                return DraftQuestion(source: match.map { .prepared($0.id) } ?? .asked(asked.text), text: asked.text, result: asked.result)
+            },
             grade: record.grade,
             note: record.note
         )
@@ -69,8 +75,8 @@ struct DefenseDraft: Equatable {
     }
 
     /// The questions to save, in order; nil while the draft has a problem. `knownPreparedIDs` are the Work's Prepared
-    /// Questions as they are now: one a sync removed while the draft was open is saved by its text, which the core
-    /// matches to a Prepared Question of the same text or adds as a new one.
+    /// Questions as they are now: one a sync removed while the draft was open is saved by its text as an asked
+    /// question, which never rejoins the bank.
     func inputs(knownPreparedIDs: Set<UUID>) -> [AskedQuestionInput]? {
         guard problems.isEmpty else { return nil }
         return questions.compactMap { question in
@@ -80,7 +86,7 @@ struct DefenseDraft: Equatable {
 
     private static func savedSource(of question: DraftQuestion, knownPreparedIDs: Set<UUID>) -> QuestionSource {
         if case .prepared(let id) = question.source, !knownPreparedIDs.contains(id) {
-            return .typed(question.text)
+            return .asked(question.text)
         }
         return question.source
     }

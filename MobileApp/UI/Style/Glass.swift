@@ -69,3 +69,23 @@ struct ConfirmButton<Label: View>: View {
         }
     }
 }
+
+/// The toolbar button that closes a sheet without saving. On iOS 26 and later it takes the close role, which the
+/// toolbar draws as the system's glass xmark; below, a plain "Cancel" button.
+struct CloseButton: View {
+    private let action: () -> Void
+
+    init(action: @escaping () -> Void) {
+        self.action = action
+    }
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Button(role: .close, action: action)
+                .accessibilityLabel("Cancel")
+        } else {
+            Button("Cancel", action: action)
+                .accessibilityLabel("Cancel")
+        }
+    }
+}
