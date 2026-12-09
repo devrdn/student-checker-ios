@@ -863,8 +863,9 @@ import Testing
         #expect(try updatedSheetIDs(requests[3]) == [9])
     }
 
-    @Test func gridCountsAReadStoredDuringTheBatchAreKept() async throws {
-        let gateway = makeGateway()
+    /// Appends a row to Students (sheet 1, 3 rows) with Google's answer held back; while it is held, a read of Students
+    /// answers `rowsSeen` rows.
+    private func appendWhileAReadSees(rowsSeen: Int, gateway: any SubjectSpreadsheetGateway) async throws {
         try await warm(gateway, [("Students", 1, 3, 4)])
         let latch = ReplyLatch()
         transport.enqueue(json: "{}", heldBy: latch)
@@ -873,19 +874,44 @@ import Testing
             try await gateway.batchUpdate([.insert(.rows, at: 3, sheet: "Students")], in: spreadsheet)
         }
         await latch.waitUntilHolding()
-        // While the batch's answer is on its way, a read finds that the teacher has grown the sheet to 10 rows.
-        transport.enqueue(json: #"{"sheets":[{"properties":\#(Self.properties("Students", id: 1, rows: 10, columns: 4)),"data":[{}]}]}"#)
+        transport.enqueue(json: #"{"sheets":[{"properties":\#(Self.properties("Students", id: 1, rows: rowsSeen, columns: 4)),"data":[{}]}]}"#)
         _ = try await gateway.readRows(sheets: ["Students"], in: spreadsheet)
         latch.release()
         try await batch.value
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func gridCountsChangedDuringTheBatchAreReadAgain() async throws {
+        let gateway = makeGateway()
+        // The read saw the teacher's 10 rows before Google applied the append, which makes 11.
+        try await appendWhileAReadSees(rowsSeen: 10, gateway: gateway)
+        transport.enqueue(json: Self.gridsJSON([("Students", 1, 11, 4)]))
         transport.enqueue(json: "{}")
 
         try await gateway.batchUpdate([.insert(.rows, at: 10, sheet: "Students")], in: spreadsheet)
 
         let requests = transport.requests
+        try #require(requests.count == 5)
+        #expect(try batch(requests[1]).first?.kind == "appendDimension")
+        #expect(requests[3].httpMethod == "GET")
+        #expect(query("fields", of: requests[3]) == [Self.infoFields])
+        let sent = try batch(requests[4])
+        #expect(sent.first?.kind == "insertDimension")
+        #expect(sent.first?.value == ["range": Self.range(1, "ROWS", 10), "inheritFromBefore": true])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func gridCountsAReadSawAfterTheBatchAreKept() async throws {
+        let gateway = makeGateway()
+        // The read saw the append already applied: the 4 rows the batch leaves.
+        try await appendWhileAReadSees(rowsSeen: 4, gateway: gateway)
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.insert(.rows, at: 4, sheet: "Students")], in: spreadsheet)
+
+        let requests = transport.requests
         try #require(requests.count == 4)
-        #expect(try self.batch(requests[1]).first?.kind == "appendDimension")
-        #expect(try self.batch(requests[3]).first?.kind == "appendDimension")
+        #expect(try batch(requests[3]).first?.kind == "appendDimension")
     }
 
     @Test func batchRejectedOnceIsResentWithFreshSheetIDs() async throws {
