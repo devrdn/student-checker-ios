@@ -23,7 +23,9 @@ extension TeacherSession {
             change(&$0.subjects[index])
             $0.subjects[index].outbox += operations
         }
-        backgroundPushes.running += 1
+        // The spreadsheet the change goes to: an outcome that ends after the Subject left it is not about the Subject.
+        let connection = (try? subjectState(subjectID))?.subject.connection
+        backgroundPushes.started()
         Task {
             var failure: (any Error)?
             do {
@@ -31,42 +33,33 @@ extension TeacherSession {
             } catch {
                 failure = error
             }
-            backgroundPushEnded(failure, subjectID: subjectID)
+            let outcome = PushOutcome(subjectID: subjectID, connection: connection, failure: failure)
+            for outcome in backgroundPushes.ended(outcome) { applyPushOutcome(outcome) }
         }
     }
 
-    /// Applies the push's outcome at once; while a caller waits in `waitForPushes()`, leaves it for that caller
-    /// instead, and resumes the callers once the last push has ended.
-    private func backgroundPushEnded(_ failure: (any Error)?, subjectID: UUID) {
-        backgroundPushes.running -= 1
-        guard !backgroundPushes.waiters.isEmpty else { return applyPushOutcome(failure, subjectID: subjectID) }
-        backgroundPushes.unapplied.append((subjectID, failure))
-        guard backgroundPushes.running == 0 else { return }
-        for waiter in backgroundPushes.waiters { waiter.resume() }
-        backgroundPushes.waiters = []
-    }
-
+    #if DEBUG
     /// Returns when every push started by a change has ended, at once when none is running. For tests: the app
     /// itself never waits for a push.
     ///
     /// Returns as a change's caller did when changes awaited their push: the outcomes are applied, and a retry loop
     /// they start has not run yet. A task resumed from a wait reaches the main actor only after jobs queued in the
     /// meantime, the retry loop's among them, so pushes that end while a caller waits leave their outcomes for that
-    /// caller to apply as it resumes.
+    /// caller to apply as it resumes (`BackgroundPushes`).
     func waitForPushes() async {
-        guard backgroundPushes.running > 0 else { return }
-        await withCheckedContinuation { backgroundPushes.waiters.append($0) }
-        let outcomes = backgroundPushes.unapplied
-        backgroundPushes.unapplied = []
-        for (subjectID, failure) in outcomes { applyPushOutcome(failure, subjectID: subjectID) }
+        for outcome in await backgroundPushes.waitForAll() { applyPushOutcome(outcome) }
     }
+    #endif
 
     /// The outcome of a push after a change, nil `failure` for one that succeeded: it becomes `lastSyncError` and the
-    /// Subject's sync error, and a retryable failure starts the retries.
-    private func applyPushOutcome(_ failure: (any Error)?, subjectID: UUID) {
-        lastSyncError = failure
-        setSyncError(failure, subjectID: subjectID)
-        if let failure, Self.isRetryable(failure) { startRetrying() }
+    /// Subject's sync error, and a retryable failure starts the retries. Applies nothing when the Subject was removed
+    /// or connected elsewhere since the change, or when the push was cancelled.
+    private func applyPushOutcome(_ outcome: PushOutcome) {
+        guard isSubject(outcome.subjectID, connectedTo: outcome.connection),
+              !(outcome.failure is CancellationError) else { return }
+        lastSyncError = outcome.failure
+        setSyncError(outcome.failure, subjectID: outcome.subjectID, syncedConnection: outcome.connection)
+        if let failure = outcome.failure, Self.isRetryable(failure) { startRetrying() }
     }
 
     /// Pushes one Subject's outbox once no other sync is running.
@@ -179,12 +172,52 @@ extension TeacherSession {
     }
 }
 
-/// The pushes started by changes (`commitAndPush`) that have not ended yet, and the callers of `waitForPushes()`.
-struct BackgroundPushes {
-    var running = 0
-    var waiters: [CheckedContinuation<Void, Never>] = []
-    /// Outcomes of pushes that ended while a caller waited, in the order they ended; that caller applies them.
-    var unapplied: [(subjectID: UUID, failure: (any Error)?)] = []
+/// How a push started by a change ended: `connection` is the Subject's right after the change, `failure` nil for a
+/// push that succeeded.
+struct PushOutcome {
+    let subjectID: UUID
+    let connection: SpreadsheetConnection?
+    let failure: (any Error)?
+}
+
+/// The pushes started by changes (`commitAndPush`) that have not ended yet, and the callers waiting for them all
+/// (`waitForPushes()`). Outcomes are applied in the order the pushes ended: at once while nobody waits, otherwise by
+/// the caller that waited, as it resumes.
+final class BackgroundPushes {
+    private var running = 0
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Outcomes of pushes that ended while a caller waited, or after a waiter was resumed but before it ran, in the
+    /// order they ended; that waiter takes them.
+    private var unapplied: [PushOutcome] = []
+
+    /// Callers suspended in `waitForAll()`.
+    var waiterCount: Int { waiters.count }
+
+    func started() {
+        running += 1
+    }
+
+    /// The outcomes to apply now, in order: the push's own while nobody waits, none while a caller waits or earlier
+    /// outcomes still wait to be applied. Resumes the waiting callers once the last running push has ended.
+    func ended(_ outcome: PushOutcome) -> [PushOutcome] {
+        running -= 1
+        guard !waiters.isEmpty || !unapplied.isEmpty else { return [outcome] }
+        unapplied.append(outcome)
+        if running == 0 {
+            for waiter in waiters { waiter.resume() }
+            waiters = []
+        }
+        return []
+    }
+
+    /// Returns once no push is running (at once when none is), with the outcomes left to apply, in order.
+    func waitForAll() async -> [PushOutcome] {
+        if running > 0 {
+            await withCheckedContinuation { waiters.append($0) }
+        }
+        defer { unapplied = [] }
+        return unapplied
+    }
 }
 
 extension OutboxOperation {

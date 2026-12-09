@@ -403,4 +403,102 @@ import Testing
         #expect(s.session.lastSyncError == nil)
         #expect(s.sleeper.requested.isEmpty)
     }
+
+    @Test func failedPushDuringASyncWaitsBeforeRetrying() async throws {
+        let sleeper = ManualSleeper()
+        let world = try TestWorld(sleep: { try await sleeper.sleep(for: $0) })
+        let session = world.session
+        let a = try await world.connectedSubject("Web development", students: [["", "Shevchenko Taras", "21-1"]], works: [["", "Lab 1", "Lab"]])
+        let b = try await world.connectedSubject("Databases", students: [["", "Antonenko Ivan", "21-2"]], works: [["", "Lab 1", "Lab"]])
+        let student = try #require(session.students(subjectID: b.subject.id).first)
+        let work = try #require(session.works(subjectID: b.subject.id).first)
+        try session.startPair(subjectID: b.subject.id, group: "21-2", subgroup: nil, workID: work.id)
+        // One sync of A, measured on its own.
+        let readsBeforeA = world.sheets.readCount
+        try await session.refreshSubject(a.subject.id)
+        let readsPerSyncOfA = world.sheets.readCount - readsBeforeA
+        #expect(readsPerSyncOfA > 0)
+        // B's spreadsheet is out of reach: its requests fail before they read anything, so every read is A's.
+        world.sheets.requestErrors[b.spreadsheet] = .offline
+
+        let readsBefore = world.sheets.readCount
+        session.requestSync()
+        // In the same turn: the loop's task runs first and takes the sync gate for A, so B's push queues behind A's
+        // sync and fails while the loop is still syncing (before B's own sync, which queues after the push).
+        _ = try await session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+        await Self.until { world.sheets.readCount > readsBefore }
+        await Self.settle(session, sleeper)
+
+        #expect(sleeper.requested == seconds(5))
+        #expect(sleeper.isWaiting)
+        #expect(world.sheets.readCount - readsBefore == readsPerSyncOfA)
+        #expect(session.hasPendingChanges(subjectID: b.subject.id))
+    }
+
+    @Test func requestDuringASyncDoesNotSyncAgainInTheBackground() async throws {
+        let s = try await setUp()
+        let readsBeforeOne = s.sheets.readCount
+        s.session.requestSync()
+        await s.settle()
+        let readsPerSync = s.sheets.readCount - readsBeforeOne
+
+        let readsBefore = s.sheets.readCount
+        s.session.requestSync()
+        await s.until { s.sheets.readCount > readsBefore }
+        s.session.requestSync()
+        s.session.appWentToBackground()
+        await s.settle()
+
+        #expect(s.sheets.readCount - readsBefore == readsPerSync)
+        #expect(!s.session.isSyncLoopRunning)
+        #expect(s.sleeper.requested.isEmpty)
+    }
+
+    @Test func failedSaveInTheBackgroundStartsNoRetry() async throws {
+        let s = try await setUp()
+        s.session.appWentToBackground()
+        s.sheets.isOffline = true
+        try await s.record()
+        await s.settle()
+
+        #expect(s.lastGatewayError == .offline)
+        #expect(s.sleeper.requested.isEmpty)
+        #expect(!s.session.isSyncLoopRunning)
+        #expect(s.pending)
+    }
+
+    @Test func pushRefusedByTheCoreStartsNoRetry() async throws {
+        let s = try await setUp()
+        s.sheets.teacherDeleteRow(at: 1, sheet: s.world.sheet(.summary), in: s.spreadsheet)
+        try await s.record()
+        await s.settle()
+
+        #expect(s.session.lastSyncError as? TeacherSessionError == .summaryLayoutDamaged)
+        #expect(s.sleeper.requested.isEmpty)
+        #expect(!s.session.isSyncLoopRunning)
+        #expect(s.pending)
+    }
+
+    @Test func stopSyncingMidSyncLeavesNoSyncError() async throws {
+        let s = try await setUp()
+        let readsBefore = s.sheets.readCount
+        s.session.requestSync()
+        await s.until { s.sheets.readCount > readsBefore }
+
+        s.session.stopSyncing()
+        let readsAtStop = s.sheets.readCount
+        for _ in 0..<100 { await Task.yield() }
+
+        #expect(s.session.syncError(subjectID: s.subject.id) == nil)
+        #expect(s.session.lastSyncError == nil)
+        #expect(!s.session.isSyncLoopRunning)
+        #expect(s.sheets.readCount == readsAtStop)
+
+        // A later request starts a new loop, which syncs.
+        s.session.requestSync()
+        await s.settle()
+        #expect(s.sheets.readCount > readsAtStop)
+        #expect(s.session.lastSyncError == nil)
+        #expect(!s.session.isSyncLoopRunning)
+    }
 }

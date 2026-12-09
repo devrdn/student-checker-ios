@@ -448,9 +448,11 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     // MARK: Internals
 
     /// Every gateway call starts like a network call: other callers may run, then the connection is checked.
+    /// A request of a cancelled task fails with `CancellationError`, as a network request of a cancelled task fails.
     /// `spreadsheet` is the one the call works on (nil when it creates one).
     private func connect(_ spreadsheet: SpreadsheetID?) async throws {
         await Task.yield()
+        try Task.checkCancellation()
         if isOffline { throw GatewayError.offline }
         if let spreadsheet, let error = requestErrors[spreadsheet] { throw error }
         if let error = nextRequestError {

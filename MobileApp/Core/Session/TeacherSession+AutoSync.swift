@@ -8,6 +8,8 @@ struct SyncLoop {
     var isWaiting = false
     /// A sync was asked for while the loop was syncing: it syncs once more, at once, after the current attempt.
     var syncsAgain = false
+    /// A push failed with a retryable error while the loop was syncing: the loop waits before its next sync.
+    var retriesAfterWait = false
     /// The next wait before a retry.
     var delay = TeacherSession.firstRetryDelay
     /// Retries wait and run only in the foreground.
@@ -47,9 +49,8 @@ extension TeacherSession {
         syncLoop = SyncLoop(isInForeground: false)
     }
 
-    /// Cancels the sync loop, syncing or waiting, and forgets its bookkeeping; a later request starts a new loop.
-    /// A sync already running goes on to its end, keeping each Subject's `syncError`, but leaves `lastSyncError`
-    /// and the loop's state alone.
+    /// Cancels the sync loop, syncing or waiting, and forgets its bookkeeping; a later request starts a new loop. A sync
+    /// it cancels stops at its next request and leaves each Subject's `syncError` and `lastSyncError` as they were.
     func stopSyncing() {
         syncLoop.task?.cancel()
         syncLoop = SyncLoop(isInForeground: syncLoop.isInForeground)
@@ -65,18 +66,24 @@ extension TeacherSession {
     var isSyncLoopRunning: Bool { syncLoop.task != nil }
 
     /// After a push that failed with a retryable error: starts the loop with a wait, since the push has just failed.
-    /// A loop that is waiting already retries after its wait; one that is syncing syncs once more.
+    /// A loop that is waiting already retries after its wait; one that is syncing waits after its sync, then retries.
     func startRetrying() {
         guard syncLoop.isInForeground else { return }
         if syncLoop.task == nil {
             startSyncLoop(waitingFirst: true)
         } else if !syncLoop.isWaiting {
-            syncLoop.syncsAgain = true
+            syncLoop.retriesAfterWait = true
         }
     }
 
     static func isRetryable(_ error: any Error) -> Bool {
         (error as? GatewayError)?.isRetryable == true
+    }
+
+    /// The failure comes from a cancelled sync: a `CancellationError`, or any error once the current task is cancelled
+    /// (its requests may fail in other ways then). A cancelled sync stores no error.
+    static func isCancellation(_ error: any Error) -> Bool {
+        error is CancellationError || Task.isCancelled
     }
 
     /// What `lastSyncError` shows after syncing every Subject: a failure the teacher must fix before one that may go
@@ -101,8 +108,9 @@ extension TeacherSession {
         }
     }
 
-    /// Syncs every Subject, then waits and syncs again while any Subject's failure is retryable and the app is in
-    /// the foreground. Ends quietly when cancelled during a wait.
+    /// Syncs every Subject, then waits and syncs again while any Subject's failure, or a push that failed during the
+    /// sync, is retryable and the app is in the foreground. A request during the sync makes it sync again at once, in
+    /// the foreground only. Ends quietly when cancelled, waiting or syncing.
     private func runSyncLoop(waitingFirst: Bool) async {
         var waits = waitingFirst
         while true {
@@ -121,18 +129,15 @@ extension TeacherSession {
                 syncLoop.isWaiting = false
             }
             syncLoop.syncsAgain = false
-            let failures = await syncEverySubject()
+            syncLoop.retriesAfterWait = false
             // Stopped while syncing: the bookkeeping now belongs to whoever stopped it, or to a loop started since.
-            guard !Task.isCancelled else { return }
+            guard let failures = try? await syncEverySubject(), !Task.isCancelled else { return }
             lastSyncError = Self.shownFailure(of: failures)
-            if failures.isEmpty {
-                syncLoop.delay = Self.firstRetryDelay
-                waits = false
-            } else {
-                // One Subject's permanent failure does not stop the retries for another's retryable one.
-                waits = failures.contains(where: Self.isRetryable) && syncLoop.isInForeground
-            }
-            if syncLoop.syncsAgain {
+            if failures.isEmpty { syncLoop.delay = Self.firstRetryDelay }
+            // One Subject's permanent failure does not stop the retries for another's retryable one.
+            let retries = failures.contains(where: Self.isRetryable) || syncLoop.retriesAfterWait
+            waits = retries && syncLoop.isInForeground
+            if syncLoop.syncsAgain && syncLoop.isInForeground {
                 waits = false
             } else if !waits {
                 return
