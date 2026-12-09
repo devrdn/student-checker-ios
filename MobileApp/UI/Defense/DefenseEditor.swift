@@ -16,7 +16,9 @@ struct DefenseEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var draft: DefenseDraft
-    private let original: DefenseDraft
+    /// The draft as the editor opened; state, like `draft`, so a re-render of PairView (which builds the draft again,
+    /// with new question IDs) does not make an untouched edit look changed.
+    @State private var original: DefenseDraft
     /// Save was tapped while the draft had a problem: the problem shows at the top until it is fixed.
     @State private var showsProblems = false
     @State private var isSaving = false
@@ -42,7 +44,7 @@ struct DefenseEditor: View {
         case .edit(let record):
             DefenseDraft(editing: record, preparedQuestions: subjectID.map { session.preparedQuestions(subjectID: $0, workID: record.workID) } ?? [])
         }
-        original = draft
+        _original = State(initialValue: draft)
         _draft = State(initialValue: draft)
     }
 
