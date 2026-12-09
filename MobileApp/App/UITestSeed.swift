@@ -57,9 +57,9 @@ enum UITestSeed {
         try await session.syncNow()
     }
 
-    /// Launch argument `-UITestEndPairLater`, after `seedPair`: after `delay` seconds the teacher deletes Lab 1 in the
+    /// Launch argument `-UITestEndPairLater`, after `seedPair`: after `delay` seconds (12 by default: time to open the editor) the teacher deletes Lab 1 in the
     /// spreadsheet and the app pulls, which ends the pair (a UI test opens the Defense editor in the meantime).
-    static func endPairLater(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet, delay: Double = 10) async throws {
+    static func endPairLater(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet, delay: Double = 12) async throws {
         guard let spreadsheet = session.subjects.first(where: { $0.name == "Web development" })?.connection?.spreadsheetID else {
             throw TeacherSessionError.notConnected
         }

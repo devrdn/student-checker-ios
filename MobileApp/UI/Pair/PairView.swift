@@ -12,9 +12,28 @@ struct PairView: View {
     @State private var isSyncing = false
     @State private var actionError: (any Error)?
 
+    /// What the editor sheet opens on. The Subject and Work are resolved here, when it opens: the pair may end while
+    /// the editor is open, and the editor keeps its draft, its Student search and its question bank.
     private struct EditorRequest: Identifiable {
         let id = UUID()
         let mode: DefenseEditorMode
+        let subjectID: UUID?
+        let workID: UUID?
+
+        @MainActor
+        init(mode: DefenseEditorMode, session: TeacherSession) {
+            self.mode = mode
+            switch mode {
+            case .new:
+                subjectID = session.pair?.subjectID
+                workID = session.pair?.workID
+            case .edit(let record):
+                workID = record.workID
+                subjectID = session.subjects.first { subject in
+                    session.works(subjectID: subject.id).contains { $0.id == record.workID }
+                }?.id
+            }
+        }
     }
 
     var body: some View {
@@ -25,7 +44,7 @@ struct PairView: View {
         }
         // On the outer view, which stays when the pair ends: a sheet on the pair's content would be dismissed with it.
         .sheet(item: $editor, onDismiss: popIfPairEnded) { request in
-            DefenseEditor(model: model, session: session, mode: request.mode)
+            DefenseEditor(model: model, session: session, mode: request.mode, subjectID: request.subjectID, workID: request.workID)
         }
         // The pair ends here, or when a sync finds its Work gone from the spreadsheet. While an editor is open it keeps
         // its draft on screen; the screen pops when the editor closes.
@@ -74,7 +93,7 @@ struct PairView: View {
         .toolbar { toolbar(for: pair) }
         .safeAreaInset(edge: .bottom) {
             FloatingControls {
-                Button { editor = EditorRequest(mode: .new(focusSearch: true)) } label: {
+                Button { editor = EditorRequest(mode: .new(focusSearch: true), session: session) } label: {
                     Image(systemName: "magnifyingglass")
                         .font(.title3)
                         .frame(minWidth: 44, minHeight: 44)
@@ -82,7 +101,7 @@ struct PairView: View {
                 .buttonStyle(.plain)
                 .floatingBar()
                 .accessibilityLabel("Find Student")
-                Button { editor = EditorRequest(mode: .new(focusSearch: false)) } label: {
+                Button { editor = EditorRequest(mode: .new(focusSearch: false), session: session) } label: {
                     Label("New Defense", systemImage: "plus")
                         .frame(maxWidth: .infinity)
                 }
@@ -113,7 +132,7 @@ struct PairView: View {
     private func row(for defense: DefenseRecord) -> some View {
         let row = DefenseRow(defense: defense, timeZone: session.timeZone)
         if defense.isStudentListed {
-            Button { editor = EditorRequest(mode: .edit(defense)) } label: { row }
+            Button { editor = EditorRequest(mode: .edit(defense), session: session) } label: { row }
                 .buttonStyle(.plain)
         } else {
             row

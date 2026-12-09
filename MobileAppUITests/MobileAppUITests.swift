@@ -8,9 +8,9 @@ final class MobileAppUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(offline: Bool = false) -> XCUIApplication {
+    private func launch(offline: Bool = false, arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-UITestFakeGateway"] + (offline ? ["-UITestOffline"] : [])
+        app.launchArguments = ["-UITestFakeGateway"] + (offline ? ["-UITestOffline"] : []) + arguments
         app.launch()
         return app
     }
@@ -68,6 +68,32 @@ final class MobileAppUITests: XCTestCase {
         // The pending count reads through the Pair header line: the toolbar badge is not exposed to XCUITest.
         let pending = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ changes? waiting to sync")).firstMatch
         XCTAssertTrue(pending.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testRemovedStudentDefenseStaysAndIsNotOpenable() throws {
+        let app = launch(arguments: ["-UITestPairWithDefenses", "-UITestRemovedStudentDefense"])
+        let removed = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Removed Student")).firstMatch
+        let row = removed.exists ? removed : app.staticTexts["Removed Student"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
+        // It is not tappable: no editor opens.
+        XCTAssertFalse(app.buttons["saveDefense"].waitForExistence(timeout: 2))
+    }
+
+    @MainActor
+    func testPairEndingKeepsTheOpenEditor() throws {
+        let app = launch(arguments: ["-UITestPairWithDefenses", "-UITestEndPairLater"])
+        let new = app.buttons["newDefense"]
+        XCTAssertTrue(new.waitForExistence(timeout: 20))
+        new.tap()
+        XCTAssertTrue(app.buttons["saveDefense"].waitForExistence(timeout: 5))
+        // The seed ends the pair twelve seconds in; the editor stays with its draft and says why.
+        let message = app.staticTexts["This pair has ended because its Work is no longer in the spreadsheet."]
+        XCTAssertTrue(message.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["saveDefense"].exists)
+        // The editor keeps its Work: the question bank is still reachable.
+        XCTAssertTrue(app.buttons["Add Question"].exists)
     }
 
     // MARK: Steps

@@ -25,29 +25,18 @@ struct DefenseEditor: View {
     @State private var isConfirmingDiscard = false
     /// A delete is running: Delete and Save wait for it.
     @State private var isDeleting = false
-    /// The Subject the Work belongs to: the pair's for a new Defense, the one holding the saved Defense otherwise.
+    /// The Subject and Work the Defense belongs to, given by whoever opens the editor. PairView builds a new editor
+    /// value whenever it re-renders, so these come from the sheet's request, not from the pair (which a pull may end).
     private let subjectID: UUID?
-    /// The Work: the pair's for a new Defense, the saved Defense's otherwise. Fixed at open, so a draft whose pair
-    /// ended keeps its Work.
     private let workID: UUID?
     @State private var actionError: (any Error)?
 
-    init(model: AppModel, session: TeacherSession, mode: DefenseEditorMode) {
+    init(model: AppModel, session: TeacherSession, mode: DefenseEditorMode, subjectID: UUID?, workID: UUID?) {
         self.model = model
         self.session = session
         self.mode = mode
-        let subjectID: UUID? = switch mode {
-        case .new: session.pair?.subjectID
-        case .edit(let record):
-            session.subjects.first { subject in
-                session.works(subjectID: subject.id).contains { $0.id == record.workID }
-            }?.id
-        }
         self.subjectID = subjectID
-        workID = switch mode {
-        case .new: session.pair?.workID
-        case .edit(let record): record.workID
-        }
+        self.workID = workID
         let draft = switch mode {
         case .new: DefenseDraft()
         case .edit(let record):
