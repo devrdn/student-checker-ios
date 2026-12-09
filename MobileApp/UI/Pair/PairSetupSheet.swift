@@ -6,6 +6,7 @@ struct PairSetupSheet: View {
     let subjectID: UUID
     @Environment(\.dismiss) private var dismiss
     @Environment(AppRouter.self) private var router
+    @Environment(\.openURL) private var openURL
     @State private var group: String
     @State private var subgroup: String?
     @State private var workID: UUID?
@@ -26,7 +27,7 @@ struct PairSetupSheet: View {
         NavigationStack {
             Form {
                 if let startError {
-                    Section { ErrorBanner(message: UserMessage.for(startError)) { _ in } }
+                    Section { ErrorBanner(message: UserMessage.for(startError)) { perform($0) } }
                 }
                 Section {
                     Picker("Group", selection: $group) {
@@ -73,6 +74,15 @@ struct PairSetupSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func perform(_ action: UserMessage.Action) {
+        switch action {
+        case .openSpreadsheet:
+            if let url = session.spreadsheetURL(subjectID: subjectID) { openURL(url) }
+        case .signIn:
+            break // Starting a pair has no sign-in failure; the Subject screen offers sign-in.
+        }
     }
 
     private func start() {

@@ -9,6 +9,7 @@ struct AddStudentSheet: View {
     @State private var group = ""
     @State private var subgroup = ""
     @State private var error: UserMessage?
+    @State private var isAdding = false
     @FocusState private var isNameFocused: Bool
 
     var body: some View {
@@ -38,18 +39,23 @@ struct AddStudentSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add", action: add)
-                        .disabled(fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(isAdding || fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .onChange(of: fullName) { error = nil }
             .onChange(of: group) { error = nil }
             .onChange(of: subgroup) { error = nil }
+            .onChange(of: error?.text) {
+                if let error { AccessibilityNotification.Announcement(String(localized: error.text)).post() }
+            }
             .onAppear { isNameFocused = true }
         }
         .presentationDetents([.medium, .large])
     }
 
     private func add() {
+        guard !isAdding else { return }
+        isAdding = true
         error = nil
         Task {
             do {
@@ -57,6 +63,7 @@ struct AddStudentSheet: View {
                 dismiss()
             } catch {
                 self.error = UserMessage.for(error)
+                isAdding = false
             }
         }
     }

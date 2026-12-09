@@ -49,6 +49,7 @@ struct AddWorkSheet: View {
     }
 
     private func add() {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         error = nil
         Task {
             do {

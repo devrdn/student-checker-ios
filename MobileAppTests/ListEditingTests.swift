@@ -17,6 +17,19 @@ struct ListEditingTests {
         #expect(world.session.students(subjectID: subject.id).contains(student))
     }
 
+    @Test func addingAStudentTwiceAddsThemOnce() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject()
+
+        let first = try await world.session.addStudent(subjectID: subject.id, fullName: "Petrov Ivan", group: "21-1", subgroup: nil)
+        let second = try await world.session.addStudent(subjectID: subject.id, fullName: "petrov ivan", group: "21-1", subgroup: nil)
+        await world.session.waitForPushes()
+
+        #expect(second.id == first.id)
+        #expect(world.session.students(subjectID: subject.id).count == 1)
+        #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).dropFirst().count == 1)
+    }
+
     @Test func listEditsNeedConnection() async throws {
         let world = try TestWorld()
         let subject = try world.session.createSubject(name: "Web development")

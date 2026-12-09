@@ -4,10 +4,15 @@ import Foundation
 /// the phone and queued for the Subject Spreadsheet, then pushed if the spreadsheet can be reached.
 extension TeacherSession {
     func addStudent(subjectID: UUID, fullName: String, group: String, subgroup: String?) async throws -> Student {
-        _ = try connectedState(subjectID)
+        let state = try connectedState(subjectID)
         let name = normalizedName(fullName)
         guard !name.isEmpty else { throw TeacherSessionError.emptyName }
         let student = Student(id: UUID(), fullName: name, group: normalizedName(group), subgroup: normalizedSubgroup(subgroup))
+        if let existing = state.students.first(where: {
+            $0.group == student.group && $0.subgroup == student.subgroup && $0.fullName.caseInsensitiveCompare(name) == .orderedSame
+        }) {
+            return existing
+        }
         commitAndPush(subjectID: subjectID, [.upsertStudent(student.id)]) { $0.students.append(student) }
         return student
     }
