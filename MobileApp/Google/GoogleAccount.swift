@@ -191,6 +191,12 @@ import UIKit
             signOut()
             throw GoogleAccountError.sheetsAccessNotGranted
         }
+        // Decision 6: a Debug build traps at every sign-in and restore, not only at a 401, when an update of Google
+        // Sign-In stops handing out the session `refreshedToken(of:)` relies on.
+        assert(
+            user.fetcherAuthorizer is AuthSession,
+            "Google Sign-In no longer hands out a GTMAppAuth AuthSession; check refreshedToken(of:)"
+        )
         state = .signedIn(email: user.profile?.email ?? "")
     }
 
@@ -208,7 +214,7 @@ import UIKit
     /// Google Sign-In 10.1 has no public forced refresh, so this reaches into AppAuth and GTMAppAuth, modules that come
     /// with Google Sign-In rather than direct dependencies of the app. They stay transitive on purpose (plan 4,
     /// Decision 6): adding them directly means editing the project file by hand, and Google Sign-In pins the versions
-    /// it works with. In exchange a Debug build traps when the fallback below runs, and whoever updates Google Sign-In
+    /// it works with. In exchange a Debug build traps at every sign-in (`adopt(_:)`) and when the fallback below runs, and whoever updates Google Sign-In
     /// must check this path again by hand: that `fetcherAuthorizer` is still an `AuthSession` and that the user still
     /// follows its auth state. If a Release build falls back, a 401 refreshes nothing and the teacher is signed out once.
     private static func refreshedToken(of user: GIDGoogleUser) async throws -> String {

@@ -45,7 +45,7 @@ Run these on a phone or a simulator on iOS 26 or later (the glass look), with a 
 - **Pull to refresh and sign out.** Pull to refresh on the Subject screen and let go at once, and sign out during a sync: no "Google Sheets is busy" banner appears.
 - **Sign in during a 401.** Sign in again while a sync that gets a 401 is running: you stay signed in.
 - **Launch restore.** At launch the account menu shows the person icon, not progress, while the sign-in is restored.
-- **After updating Google Sign-In.** Run the 401 unit tests and a Debug build once: `refreshedToken(of:)` must not trap.
+- **After updating Google Sign-In.** Sign in once on a Debug build: it must not trap at sign-in (the check in `adopt(_:)`).
 - **Sheets Check sheet.** In a Debug build the account menu has "Google Sheets Check"; it opens the check screen in a sheet and the sheet closes again.
 - **Add Student sheet and swipe to delete.** On Students tap "+", add a Student with a Group and a Subgroup; it appears in its Group. On a Lab's Prepared Questions, add a question, then swipe it and tap "Remove": the app asks "Remove this question from the Work?" first, and after you confirm the question disappears and the Questions sheet no longer has it.
 - **Defense editor.**
