@@ -76,12 +76,18 @@ struct StudentsView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The Students split by Group in `groupOrder`; Students with a blank Group go last. Keeps the Students' order.
+    /// The Students split by Group in `groupOrder`, Students with a blank Group last. Inside a Group they are ordered
+    /// by Subgroup, Students without one last, and keep the given order within a Subgroup.
     static func sections(of students: [Student], groupOrder: [String]) -> [(group: String, students: [Student])] {
         let named = groupOrder.filter { !$0.isEmpty } + [""]
         return named.compactMap { group in
             let inGroup = students.filter { $0.group == group }
-            return inGroup.isEmpty ? nil : (group, inGroup)
+            guard !inGroup.isEmpty else { return nil }
+            let subgroups = Set(inGroup.compactMap(\.subgroup)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            let ordered = (subgroups.map { Optional($0) } + [nil]).flatMap { subgroup in
+                inGroup.filter { $0.subgroup == subgroup }
+            }
+            return (group, ordered)
         }
     }
 }

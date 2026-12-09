@@ -26,6 +26,7 @@ struct ConnectExistingSheet: View {
                     }
                 }
             }
+            .onChange(of: text) { error = nil }
             .navigationTitle("Use Existing Spreadsheet")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

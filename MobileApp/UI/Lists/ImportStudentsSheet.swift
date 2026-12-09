@@ -46,6 +46,12 @@ struct ImportStudentsSheet: View {
             .onChange(of: names) { if !names.isEmpty { clearResult() } }
             .onChange(of: group) { clearResult() }
             .onChange(of: subgroup) { clearResult() }
+            .onChange(of: error?.text) {
+                if let error { AccessibilityNotification.Announcement(String(localized: error.text)).post() }
+            }
+            .onChange(of: addedCount) {
+                if let addedCount { AccessibilityNotification.Announcement(String(localized: Self.resultText(addedCount))).post() }
+            }
         }
         .presentationDetents([.large])
     }
@@ -56,11 +62,15 @@ struct ImportStudentsSheet: View {
             Text(error.text)
                 .foregroundStyle(.red)
         } else if let addedCount {
-            switch addedCount {
-            case 0: Text("No new Students. Names already in this Group are skipped.")
-            case 1: Text("Added 1 Student")
-            default: Text("Added \(addedCount) Students")
-            }
+            Text(Self.resultText(addedCount))
+        }
+    }
+
+    private static func resultText(_ count: Int) -> LocalizedStringResource {
+        switch count {
+        case 0: "No new Students. Names already in this Group are skipped."
+        case 1: "Added 1 Student"
+        default: "Added \(count) Students"
         }
     }
 

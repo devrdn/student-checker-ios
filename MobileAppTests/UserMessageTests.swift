@@ -108,6 +108,15 @@ struct UserMessageTests {
         #expect(action(CocoaError(.fileReadCorruptFile)) == nil)
     }
 
+    @Test(arguments: [
+        TeacherSessionError.noPair, .invalidGrade, .invalidScore, .unknownQuestion, .unknownDefense, .unknownSubject,
+        .hasPendingChanges,
+    ])
+    func excludedSessionErrorsGetTheGenericMessage(error: TeacherSessionError) {
+        #expect(text(error) == Self.generic)
+        #expect(action(error) == nil)
+    }
+
     /// The mapping switches over `TeacherSessionError` without a default, so a new case cannot compile without a
     /// message; this list keeps the test in step with it.
     @Test func everyTeacherSessionErrorHasAMessage() {

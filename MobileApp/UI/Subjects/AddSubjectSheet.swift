@@ -35,12 +35,14 @@ struct AddSubjectSheet: View {
                         .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            .onChange(of: name) { error = nil }
             .onAppear { isNameFocused = true }
         }
         .presentationDetents([.medium])
     }
 
     private func create() {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
             try session.createSubject(name: name)
             dismiss()
