@@ -55,7 +55,8 @@ struct SyncStatusLine: View {
                 Image(systemName: SyncStatus.symbol(error: error, syncsAutomatically: syncsAutomatically))
             }
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            // Not the hierarchical `.secondary`: in a list header, which is secondary already, it would dim twice.
+            .foregroundStyle(Color.secondary)
         }
     }
 }

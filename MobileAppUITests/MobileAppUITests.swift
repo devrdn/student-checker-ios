@@ -49,6 +49,29 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertTrue(offline.waitForExistence(timeout: 10))
     }
 
+    /// A Student added offline to a Subject without Labs: "Add a Lab" stands in for the roster, and the quiet sync line
+    /// still says the change waits on the iPhone.
+    @MainActor
+    func testEmptyRosterStillShowsChangesSavedOffline() throws {
+        let app = launch(offline: true, arguments: ["-UITestOpen", "emptySubject"])
+        let addStudent = app.buttons["Add Student"]
+        XCTAssertTrue(addStudent.waitForExistence(timeout: 20))
+        addStudent.tap()
+
+        let name = app.textFields["Full Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Shevchenko Taras")
+        let group = app.textFields["Group"]
+        group.tap()
+        group.typeText("21-1")
+        app.buttons["Add"].tap()
+
+        XCTAssertTrue(app.staticTexts["Add a Lab"].waitForExistence(timeout: 5))
+        let offline = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Offline · [0-9]+ changes? saved on iPhone")).firstMatch
+        XCTAssertTrue(offline.waitForExistence(timeout: 10))
+    }
+
     /// Review Focus 1: at the largest text size every chip wraps onto the screen and stays tappable; nothing scrolls
     /// sideways.
     @MainActor

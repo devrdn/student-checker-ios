@@ -104,12 +104,25 @@ struct SubjectView: View {
                             openWork: { editor = EditorRequest(mode: .new(studentID: row.student.id, workID: $0.id)) }
                         )
                     }
+                    if rows.isEmpty, !query.isEmpty {
+                        ContentUnavailableView.search(text: query)
+                            .listRowBackground(Color.clear)
+                    }
                 } header: {
                     rosterHeader(choices: choices, choice: choice)
                 }
+            } else {
+                // The missing step stands in for the rows, under the same sync line: changes made meanwhile (Students
+                // added offline) or a pull that failed must still show.
+                Section {
+                    missingStep(hasStudents: hasStudents)
+                        .listRowBackground(Color.clear)
+                } header: {
+                    syncStatusLine
+                        .textCase(nil)
+                }
             }
         }
-        .overlay { rosterPlaceholder(hasStudents: hasStudents, hasWorks: hasWorks, isEmpty: rows.isEmpty) }
         .searchable(text: $query, prompt: Text("Search Students"))
         .refreshable {
             actionError = nil
@@ -164,19 +177,25 @@ struct SubjectView: View {
                 .accessibilityValue(Text(verbatim: choice.label))
                 .accessibilityIdentifier("groupMenu")
             }
-            SyncStatusLine(
-                error: session.syncError(subjectID: subjectID),
-                pending: session.pendingChangeCount(subjectID: subjectID),
-                syncsAutomatically: session.syncsAutomatically
-            )
+            syncStatusLine
         }
         .textCase(nil)
         .padding(.bottom, 4)
     }
 
-    /// What stands in for the rows: the missing step, or a search that found no one.
+    /// The quiet line: offline, Google busy, sync off, or changes waiting; nothing when all is synced.
+    private var syncStatusLine: some View {
+        SyncStatusLine(
+            error: session.syncError(subjectID: subjectID),
+            pending: session.pendingChangeCount(subjectID: subjectID),
+            syncsAutomatically: session.syncsAutomatically
+        )
+    }
+
+    /// What stands in for the rows while the Subject has no Students or no Works. Each button has an explicit style,
+    /// so in a list row it takes only its own taps.
     @ViewBuilder
-    private func rosterPlaceholder(hasStudents: Bool, hasWorks: Bool, isEmpty: Bool) -> some View {
+    private func missingStep(hasStudents: Bool) -> some View {
         if !hasStudents {
             ContentUnavailableView {
                 Label("Add Students", systemImage: "person.2")
@@ -186,8 +205,9 @@ struct SubjectView: View {
                 Button("Add Student") { isAddingStudent = true }
                     .buttonStyle(.bordered)
                 Button("Import List") { isImporting = true }
+                    .buttonStyle(.borderless)
             }
-        } else if !hasWorks {
+        } else {
             ContentUnavailableView {
                 Label("Add a Lab", systemImage: "list.bullet.clipboard")
             } description: {
@@ -196,8 +216,6 @@ struct SubjectView: View {
                 Button("Add Lab") { isAddingWork = true }
                     .buttonStyle(.bordered)
             }
-        } else if isEmpty, !query.isEmpty {
-            ContentUnavailableView.search(text: query)
         }
     }
 

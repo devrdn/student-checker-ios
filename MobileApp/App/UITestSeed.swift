@@ -5,6 +5,8 @@ import Foundation
 enum UITestScreen: String {
     /// The roster of "Web development".
     case roster
+    /// The roster of "Databases", a connected Subject with no Students and no Works (`UITestSeed.seedEmptySubject`).
+    case emptySubject
 }
 
 /// The data the UI tests start from (launch argument `-UITestFakeGateway`, Debug builds only).
@@ -47,12 +49,21 @@ enum UITestSeed {
         _ = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: ivan.id, questions: [], grade: 6, note: "")
     }
 
+    /// For `UITestScreen.emptySubject`, after `seed` and before going offline (connecting needs the spreadsheet): a
+    /// second Subject "Databases", connected, with nothing in its lists.
+    static func seedEmptySubject(_ session: TeacherSession) async throws {
+        let subject = try session.createSubject(name: "Databases")
+        try await session.connectToNewSpreadsheet(subjectID: subject.id)
+    }
+
     /// The navigation stack that shows `screen`.
     static func path(for screen: UITestScreen, session: TeacherSession) -> [Route] {
-        guard let subject = session.subjects.first(where: { $0.name == "Web development" }) else { return [] }
-        switch screen {
-        case .roster: return [.subject(subject.id)]
+        let name = switch screen {
+        case .roster: "Web development"
+        case .emptySubject: "Databases"
         }
+        guard let subject = session.subjects.first(where: { $0.name == name }) else { return [] }
+        return [.subject(subject.id)]
     }
 
     /// After `seed`: the teacher deletes Petrov Ivan's row in the spreadsheet and the app pulls, so the Defenses of
