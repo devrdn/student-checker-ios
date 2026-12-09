@@ -174,4 +174,93 @@ struct InMemorySpreadsheetTests {
         sheets.teacherDeleteRow(at: 0, sheet: "F", in: id)
         #expect(sheets.cell("F", "E5", in: id).content == .formula("=SUM($B1:C4)"))
     }
+
+    // MARK: Ranges, other sheets, moves, and what Sheets refuses
+
+    /// A sheet "F" holding `formula` in G1, in a spreadsheet that also has a sheet "Other".
+    private func formulaSheet(_ formula: String) -> (sheets: InMemorySubjectSpreadsheet, id: SpreadsheetID) {
+        let (sheets, id) = spreadsheet()
+        sheets.addTeacherSheet("F", rows: [], in: id)
+        sheets.addTeacherSheet("Other", rows: [], in: id)
+        sheets.teacherSetCell(.formula(formula), "G1", sheet: "F", in: id)
+        return (sheets, id)
+    }
+
+    @Test func deletingTheLastColumnOfARangeShrinksIt() async throws {
+        let (sheets, id) = formulaSheet("=SUM(C3:E3)")
+        try await sheets.batchUpdate([.delete(.columns, at: 4, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "F1", in: id).content == .formula("=SUM(C3:D3)"))
+    }
+
+    @Test func deletingTheFirstColumnOfARangeShrinksIt() async throws {
+        let (sheets, id) = formulaSheet("=SUM(C3:E3)")
+        try await sheets.batchUpdate([.delete(.columns, at: 2, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "F1", in: id).content == .formula("=SUM(C3:D3)"))
+    }
+
+    @Test func deletingTheOnlyColumnOfARangeGivesRef() async throws {
+        let (sheets, id) = formulaSheet("=SUM(C3:C3)")
+        try await sheets.batchUpdate([.delete(.columns, at: 2, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "F1", in: id).content == .formula("=SUM(#REF!)"))
+    }
+
+    @Test func deletingARowOfARangeShrinksIt() async throws {
+        let (sheets, id) = formulaSheet("=SUM(B2:B5)")
+        try await sheets.batchUpdate([.delete(.rows, at: 3, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "G1", in: id).content == .formula("=SUM(B2:B4)"))
+    }
+
+    @Test func referencesToAnotherSheetAreLeftAlone() async throws {
+        let (sheets, id) = formulaSheet("=SUM(Other!A1:B2)+B2")
+        try await sheets.batchUpdate([.insert(.columns, at: 0, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "H1", in: id).content == .formula("=SUM(Other!A1:B2)+C2"))
+    }
+
+    @Test func movingAColumnMovesItsReferences() async throws {
+        let (sheets, id) = formulaSheet("=D3+F3")
+        try await sheets.batchUpdate([.move(.columns, from: 3, to: 6, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "F1", in: id).content == .formula("=G3+E3"))
+    }
+
+    @Test func movedRangeStaysInOrder() async throws {
+        let (sheets, id) = formulaSheet("=SUM(D3:E3)")
+        try await sheets.batchUpdate([.move(.columns, from: 4, to: 2, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "G1", in: id).content == .formula("=SUM(C3:E3)"))
+    }
+
+    @Test func deletingEveryRowIsRejected() async throws {
+        let sheets = InMemorySubjectSpreadsheet()
+        let id = try await sheets.createSpreadsheet(title: "T", sheets: [NewSheet(title: "S", rows: [["a"]], hiddenRows: [], hiddenColumns: [])])
+        await #expect(throws: GatewayError.rejected("You can't delete all the rows on the sheet.")) {
+            try await sheets.batchUpdate([.delete(.rows, at: 0, sheet: "S")], in: id)
+        }
+        #expect(sheets.rows("S", in: id) == [["a"]])
+        #expect(sheets.gridSize("S", in: id) == GridSize(rows: 1, columns: 1))
+        #expect(sheets.writeBatchCount == 1)  // only the creation
+    }
+
+    @Test func deletingEveryColumnIsRejected() async throws {
+        let sheets = InMemorySubjectSpreadsheet()
+        let id = try await sheets.createSpreadsheet(title: "T", sheets: [NewSheet(title: "S", rows: [["a"]], hiddenRows: [], hiddenColumns: [])])
+        await #expect(throws: GatewayError.rejected("You can't delete all the columns on the sheet.")) {
+            try await sheets.batchUpdate([.delete(.columns, at: 0, sheet: "S")], in: id)
+        }
+        #expect(sheets.rows("S", in: id) == [["a"]])
+        #expect(sheets.gridSize("S", in: id) == GridSize(rows: 1, columns: 1))
+    }
+
+    @Test func addingASheetWhoseTitleExistsIsRejected() async throws {
+        let (sheets, id) = spreadsheet()
+        let writes = sheets.writeBatchCount
+        let duplicate = NewSheet(title: "S", rows: [], hiddenRows: [], hiddenColumns: [])
+        let other = NewSheet(title: "N", rows: [], hiddenRows: [], hiddenColumns: [])
+        let message = "A sheet with the name \"S\" already exists. Please enter another name."
+        await #expect(throws: GatewayError.rejected(message)) { try await sheets.addSheets([other, duplicate], in: id) }
+        await #expect(throws: GatewayError.rejected(message)) {
+            _ = try await sheets.createSpreadsheet(title: "X", sheets: [duplicate, duplicate])
+        }
+        #expect(sheets.sheetTitles(of: id) == ["S"])
+        #expect(sheets.spreadsheetTitles == ["T"])
+        #expect(sheets.writeBatchCount == writes)
+    }
 }
