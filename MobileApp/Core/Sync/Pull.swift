@@ -62,7 +62,8 @@ extension TeacherSession {
         let proposed = state
         // Deliberately the state before it is committed, unlike Push's `summarySheet(subjectID:connection:)`, which
         // reads the working copy: the layout must match the lists about to be committed, not those they replace.
-        var summary = SummarySheet(gateway: gateway, connection: connection, timeZone: timeZone) { proposed }
+        var summary = SummarySheet(gateway: gateway, connection: connection, timeZone: timeZone,
+                                   sortedBySurname: surnameSort(subjectID: subjectID)) { proposed }
         var index = StudentWorkIndex()
         let layout = try await summary.layOutChanges(index: &index)
         if !layout.isEmpty {

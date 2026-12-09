@@ -254,6 +254,12 @@ final class TeacherSession {
     /// The Subject's Students by surname; sorted again only when they changed.
     func students(subjectID: UUID) -> [Student] {
         guard let students = (try? subjectState(subjectID))?.students else { return [] }
+        return sortedBySurname(students, subjectID: subjectID)
+    }
+
+    /// `students`, a list of the Subject's Students, by surname: the last sort for the Subject when it was of the same
+    /// list, otherwise sorted now and kept as the Subject's (a push and a pull lay out the Summary from it too).
+    func sortedBySurname(_ students: [Student], subjectID: UUID) -> [Student] {
         if let cached = studentsBySurname[subjectID], cached.unsorted == students { return cached.sorted }
         let sorted = students.sortedBySurname()
         studentsBySurname[subjectID] = (students, sorted)

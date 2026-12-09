@@ -35,6 +35,8 @@ struct SummarySheet {
     let connection: SpreadsheetConnection
     private let gateway: any SubjectSpreadsheetGateway
     private let timeZone: TimeZone
+    /// Sorts the Students by surname, reusing an earlier sort of the same list.
+    private let sortedBySurname: ([Student]) -> [Student]
     private let currentState: () -> SubjectState?
     /// The sheet as read, with every change planned since; nil until the first read.
     private var model: SummaryModel?
@@ -42,10 +44,11 @@ struct SummarySheet {
     private var plannedFor: SummaryLists?
 
     init(gateway: any SubjectSpreadsheetGateway, connection: SpreadsheetConnection, timeZone: TimeZone,
-         currentState: @escaping () -> SubjectState?) {
+         sortedBySurname: @escaping ([Student]) -> [Student], currentState: @escaping () -> SubjectState?) {
         self.gateway = gateway
         self.connection = connection
         self.timeZone = timeZone
+        self.sortedBySurname = sortedBySurname
         self.currentState = currentState
     }
 
@@ -93,7 +96,7 @@ struct SummarySheet {
             add(.writeCell(cell.value, note: .set(cell.note), whiteBackground: false, row: row, column: column, sheet: sheet))
         }
 
-        let target = SummaryTarget(state)
+        let target = SummaryTarget(state, students: sortedBySurname(state.students))
         let staying = Set(target.students.map(\.id))
         let columnSteps = SummaryLayout.steps(current: model.columnKeys, target: target.columnKeys)
         for step in columnSteps {
@@ -207,10 +210,16 @@ struct SummarySheet {
 extension TeacherSession {
     /// `currentState` gives the Subject's state only while it is still connected to `connection`.
     func summarySheet(subjectID: UUID, connection: SpreadsheetConnection) -> SummarySheet {
-        SummarySheet(gateway: gateway, connection: connection, timeZone: timeZone) { [weak self] in
+        SummarySheet(gateway: gateway, connection: connection, timeZone: timeZone, sortedBySurname: surnameSort(subjectID: subjectID)) { [weak self] in
             guard let state = try? self?.subjectState(subjectID), state.subject.connection == connection else { return nil }
             return state
         }
+    }
+
+    /// Sorts a list of the Subject's Students by surname through `sortedBySurname(_:subjectID:)`, so a push or a pull
+    /// does not sort again the Students the roster has sorted, nor the roster those a pull has.
+    func surnameSort(subjectID: UUID) -> ([Student]) -> [Student] {
+        { [weak self] students in self?.sortedBySurname(students, subjectID: subjectID) ?? students.sortedBySurname() }
     }
 }
 
@@ -233,13 +242,14 @@ private struct SummaryTarget {
     let labIDs: Set<UUID>
     let students: [Student]
 
-    init(_ state: SubjectState) {
+    /// `students` are `state.students` sorted by surname.
+    init(_ state: SubjectState, students: [Student]) {
         let labs = state.works.filter { $0.kind == .lab }
         let individual = state.works.first { $0.kind == .individual }
         columnKeys = labs.map { .work($0.id) } + [.labTotal] + (individual.map { [.work($0.id)] } ?? [])
         headers = labs.map(\.name) + [SummaryLayout.labTotalHeader] + (individual.map { [$0.name] } ?? [])
         labIDs = Set(labs.map(\.id))
-        students = state.students.sortedBySurname()
+        self.students = students
     }
 }
 
