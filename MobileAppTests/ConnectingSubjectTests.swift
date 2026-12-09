@@ -50,6 +50,30 @@ struct ConnectingSubjectTests {
         #expect(world.session.spreadsheetURL(subjectID: subject.id) == world.sheets.url(of: id))
     }
 
+    @Test func createdSheetsKeepGroupAndSubgroupAsText() async throws {
+        let world = try TestWorld()
+        let subject = try world.session.createSubject(name: "Web development")
+        try await world.session.connectToNewSpreadsheet(subjectID: subject.id)
+
+        let id = try #require(world.session.subjects[0].connection?.spreadsheetID)
+        let expected: [String: Set<Int>] = ["Students": [2, 3], "Works": [], "Questions": [], "Journal": [4, 5], "Summary": [2]]
+        for (sheet, columns) in expected {
+            let text = (0..<12).filter { world.sheets.isTextColumn($0, sheet: sheet, in: id) }
+            #expect(Set(text) == columns, "\(sheet)")
+        }
+    }
+
+    @Test func sheetsAddedToASharedSpreadsheetKeepGroupAndSubgroupAsText() async throws {
+        let world = try TestWorld()
+        let id = world.sheets.makeSpreadsheet(title: "Teaching")
+        let subject = try world.session.createSubject(name: "Web development")
+        try await world.session.connectToExistingSpreadsheet(subjectID: subject.id, spreadsheetID: id)
+
+        #expect(world.sheets.isTextColumn(2, sheet: "Web development - Students", in: id))
+        #expect(world.sheets.isTextColumn(3, sheet: "Web development - Students", in: id))
+        #expect(!world.sheets.isTextColumn(1, sheet: "Web development - Students", in: id))
+    }
+
     @Test func twoSubjectsShareExistingSpreadsheet() async throws {
         let world = try TestWorld()
         let id = world.sheets.makeSpreadsheet(title: "Teaching")

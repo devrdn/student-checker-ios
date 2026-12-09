@@ -99,6 +99,23 @@ struct InMemorySpreadsheetTests {
         #expect(sheets.reads == [""])
     }
 
+    @Test func textColumnsShiftWithColumnInsertsDeletesAndMoves() async throws {
+        let sheets = InMemorySubjectSpreadsheet()
+        let id = try await sheets.createSpreadsheet(title: "T", sheets: [
+            NewSheet(title: "A", rows: [["a", "b", "c", "d"]], hiddenRows: [], hiddenColumns: [], textColumns: [2]),
+        ])
+        func textColumns() -> [Int] { (0..<6).filter { sheets.isTextColumn($0, sheet: "A", in: id) } }
+        #expect(textColumns() == [2])
+        try await sheets.batchUpdate([.insert(.columns, at: 0, sheet: "A")], in: id)
+        #expect(textColumns() == [3])
+        try await sheets.batchUpdate([.move(.columns, from: 3, to: 1, sheet: "A")], in: id)
+        #expect(textColumns() == [1])
+        try await sheets.batchUpdate([.delete(.columns, at: 0, sheet: "A")], in: id)
+        #expect(textColumns() == [0])
+        try await sheets.batchUpdate([.delete(.columns, at: 0, sheet: "A")], in: id)
+        #expect(textColumns() == [])
+    }
+
     @Test func writingBelowTheGridIsRejectedUntilARowIsInserted() async throws {
         let (sheets, id) = spreadsheet()
         try await sheets.addSheets([NewSheet(title: "H", rows: [["h"]], hiddenRows: [], hiddenColumns: [])], in: id)

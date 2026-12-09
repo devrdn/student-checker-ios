@@ -75,12 +75,14 @@ enum SheetChange: Equatable, Sendable {
     }
 }
 
-/// A sheet to create: its title, its rows of text, and which rows and columns are hidden.
+/// A sheet to create: its title, its rows of text, which rows and columns are hidden, and which columns stay plain
+/// text (so "21-1" is never read as a date).
 nonisolated struct NewSheet: Equatable, Sendable {
     var title: String
     var rows: [[String]]
     var hiddenRows: Set<Int>
     var hiddenColumns: Set<Int>
+    var textColumns: Set<Int> = []
 }
 
 nonisolated struct SpreadsheetInfo: Equatable, Sendable {

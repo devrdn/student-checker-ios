@@ -4,6 +4,14 @@ nonisolated enum SheetsRequests {
     typealias SheetGrid = GoogleSheetsGateway.SheetGrid
     typealias GridChange = GoogleSheetsGateway.GridChange
 
+    /// Every `userEnteredFormat` field but `numberFormat`.
+    private static let formatResetFields = [
+        "backgroundColor", "backgroundColorStyle", "borders", "padding", "horizontalAlignment", "verticalAlignment",
+        "wrapStrategy", "textDirection", "textFormat", "hyperlinkDisplayType", "textRotation",
+    ].map { "userEnteredFormat.\($0)" }.joined(separator: ",")
+
+    private static let textFormat = SheetsJSON.CellFormat(numberFormat: SheetsJSON.NumberFormat(type: "TEXT"))
+
     /// The requests for `changes`, each on the sheet titled in `titles` at the same index, and each named sheet's grid
     /// as the batch found it and as the batch leaves it. Throws `.sheetNotFound` for the first title `grids` does not know.
     static func batch(_ changes: [SheetChange], titles: [String],
@@ -18,17 +26,25 @@ nonisolated enum SheetsRequests {
             let sheetId = grid.sheetId
             switch change {
             case .insert(let dimension, let index, _):
-                if index == grid.count(of: dimension) {
+                let appended = index == grid.count(of: dimension)
+                if appended {
                     requests.append(SheetsJSON.Request(appendDimension: SheetsJSON.AppendDimension(
                         sheetId: sheetId, dimension: name(of: dimension), length: 1)))
                 } else {
                     requests.append(SheetsJSON.Request(insertDimension: SheetsJSON.InsertDimension(
                         range: range(sheetId, dimension, index), inheritFromBefore: index > 0)))
                 }
-                // A new row or column inherits its neighbour's hidden flag and format; it starts plain instead.
+                // A new row or column inherits its neighbour's hidden flag and format; it starts plain instead, but keeps
+                // the number format, so a text column stays text. An appended one has no neighbour to inherit from:
+                // it copies the format of the one before first.
+                if appended, index > 0 {
+                    requests.append(SheetsJSON.Request(copyPaste: SheetsJSON.CopyPaste(
+                        source: gridRange(sheetId, dimension, index - 1), destination: gridRange(sheetId, dimension, index),
+                        pasteType: "PASTE_FORMAT")))
+                }
                 requests.append(hiddenByUser(false, range(sheetId, dimension, index)))
                 requests.append(SheetsJSON.Request(repeatCell: SheetsJSON.RepeatCell(
-                    range: gridRange(sheetId, dimension, index), cell: SheetsJSON.CellData(), fields: "userEnteredFormat")))
+                    range: gridRange(sheetId, dimension, index), cell: SheetsJSON.CellData(), fields: formatResetFields)))
                 grid.resize(dimension, by: 1)
             case .delete(let dimension, let index, _):
                 requests.append(SheetsJSON.Request(deleteDimension: SheetsJSON.DeleteDimension(range: range(sheetId, dimension, index))))
@@ -136,6 +152,11 @@ nonisolated enum SheetsRequests {
         for column in sheet.hiddenColumns.sorted() where column < size.columns {
             requests.append(hiddenByUser(true, range(sheetId, .columns, column)))
         }
+        for column in sheet.textColumns.sorted() where column < size.columns {
+            requests.append(SheetsJSON.Request(repeatCell: SheetsJSON.RepeatCell(
+                range: gridRange(sheetId, .columns, column), cell: SheetsJSON.CellData(userEnteredFormat: textFormat),
+                fields: "userEnteredFormat.numberFormat")))
+        }
         return (requests, SheetGrid(sheetId: sheetId, rowCount: size.rows, columnCount: size.columns))
     }
 
@@ -143,7 +164,7 @@ nonisolated enum SheetsRequests {
     static func sheetWithGrid(_ sheet: NewSheet) -> SheetsJSON.SheetWithGrid {
         let size = gridSize(of: sheet)
         let grid = SheetsJSON.StartingGrid(
-            rowData: rowData(sheet.rows),
+            rowData: rowData(sheet.rows, textColumns: sheet.textColumns.filter { $0 < size.columns }),
             rowMetadata: (0..<size.rows).map { SheetsJSON.DimensionProperties(hiddenByUser: sheet.hiddenRows.contains($0)) },
             columnMetadata: (0..<size.columns).map { SheetsJSON.DimensionProperties(hiddenByUser: sheet.hiddenColumns.contains($0)) })
         return SheetsJSON.SheetWithGrid(properties: properties(of: sheet, sheetId: nil), data: [grid])
@@ -160,12 +181,17 @@ nonisolated enum SheetsRequests {
         (max(sheet.rows.count, 1), max(sheet.rows.map(\.count).max() ?? 0, 1))
     }
 
-    /// Rows of text; an empty string sends no value.
-    static func rowData(_ rows: [[String]]) -> [SheetsJSON.RowData] {
-        rows.map { row in
-            SheetsJSON.RowData(values: row.map { text in
-                SheetsJSON.CellData(userEnteredValue: text.isEmpty ? nil : SheetsJSON.ExtendedValue(stringValue: text))
-            })
+    /// Rows of text; an empty string sends no value. A cell of a column in `textColumns` is formatted as text, and a
+    /// row too short to reach such a column gets empty cells up to it.
+    static func rowData(_ rows: [[String]], textColumns: Set<Int> = []) -> [SheetsJSON.RowData] {
+        let width = (textColumns.max() ?? -1) + 1
+        return rows.map { row in
+            let cells = (0..<max(row.count, width)).map { column in
+                SheetsJSON.CellData(
+                    userEnteredValue: column < row.count && !row[column].isEmpty ? SheetsJSON.ExtendedValue(stringValue: row[column]) : nil,
+                    userEnteredFormat: textColumns.contains(column) ? textFormat : nil)
+            }
+            return SheetsJSON.RowData(values: cells)
         }
     }
 }

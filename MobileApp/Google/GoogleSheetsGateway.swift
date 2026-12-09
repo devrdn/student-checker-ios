@@ -176,7 +176,7 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
     /// One `spreadsheets.get` with `ranges`, one range per title in `titles`. Returns each range's rows of cells, in
     /// the order of `titles`, with only `cellField` of each cell asked for.
     private func readGrids(_ titles: [String], ranges: [String], cellField: String,
-                           in spreadsheet: SpreadsheetID) async throws -> [[[SheetsJSON.CellData]]] {
+                           in spreadsheet: SpreadsheetID) async throws -> [[[SheetsJSON.ReadCellData]]] {
         // Without ranges Google would send every cell of every sheet.
         guard !titles.isEmpty else { return [] }
         let fields = "sheets(properties(\(Self.sheetProperties)),data(rowData(values(\(cellField)))))"
