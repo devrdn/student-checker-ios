@@ -31,7 +31,7 @@ struct RecordingDefenseTests {
         return Fixture(world: world, subject: subject, spreadsheet: spreadsheet, student: student, lab1: lab1, lab2: lab2, closure: closure)
     }
 
-    @Test func recordingNeedsNoPair() async throws {
+    @Test func recordingAnyWorkWritesItsJournalRow() async throws {
         let f = try await fixture()
         _ = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab2.id, studentID: f.student.id, questions: [], grade: 5, note: "")
         await f.session.waitForPushes()
