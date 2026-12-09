@@ -334,6 +334,9 @@ private struct FakeSpreadsheet {
 final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     /// Every gateway call throws `.offline`.
     var isOffline = false
+    /// The phone's network is in Low Data Mode: a deferrable request (`DeferrableRequest`) throws
+    /// `DeferredInLowDataMode` before it applies or reads anything; the others answer as usual.
+    var isInLowDataMode = false
     /// The next mutating request throws `.offline` without applying anything, then resets.
     var failNextBatchBeforeApplying = false
     /// The next mutating request applies, then throws `.offline` and resets (a lost response).
@@ -568,6 +571,7 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         await Task.yield()
         if Task.isCancelled { throw failsCancelledRequestsWith ?? CancellationError() }
         if let spreadsheet, cancelsRequests.contains(spreadsheet) { throw CancellationError() }
+        if isInLowDataMode && DeferrableRequest.isDeferrable.get() { throw DeferredInLowDataMode() }
         if isOffline { throw GatewayError.offline }
         if let spreadsheet, let error = requestErrors[spreadsheet] { throw error }
         if let error = nextRequestError {

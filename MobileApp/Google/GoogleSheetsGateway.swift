@@ -341,8 +341,9 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
     }
 
     /// Sends `request` with a fresh access token and returns the body of a 2xx answer. Every failure is thrown as a
-    /// `GatewayError`, except a 400, thrown as `BadRequest`, and a cancelled request, thrown as `CancellationError`;
-    /// errors of the token closure pass through as they are.
+    /// `GatewayError`, except a 400, thrown as `BadRequest`, a cancelled request, thrown as `CancellationError`, and a
+    /// deferrable request refused in Low Data Mode, thrown as `DeferredInLowDataMode`; errors of the token closure
+    /// pass through as they are.
     ///
     /// A 401 means Google no longer honours the token although it has not expired (the teacher revoked access, or
     /// Google ended the session), so the request is sent once more with a token refreshed for it. When Google refuses
@@ -367,9 +368,13 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         var request = request
         let token = try await accessToken(forceRefresh)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.allowsConstrainedNetworkAccess = !DeferrableRequest.isDeferrable.get()
         let body: Data, response: HTTPURLResponse
         do {
             (body, response) = try await transport.send(request)
+        } catch let error as URLError where error.networkUnavailableReason == .constrained {
+            // Low Data Mode, and the request may wait for another network.
+            throw DeferredInLowDataMode()
         } catch let error as URLError where error.code == .cancelled {
             // URLSession's way of saying the task that sent the request was cancelled.
             throw CancellationError()

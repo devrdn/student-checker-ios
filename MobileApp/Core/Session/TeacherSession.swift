@@ -16,9 +16,10 @@ enum TeacherSessionError: Error, Equatable {
     case emptyGroup
 }
 
-/// Which Subjects a sync pulls. A pull runs only once nothing is left pending (it never overwrites a change).
+/// Which Subjects a sync pulls. A pull runs only once nothing is left pending (it never overwrites a change). A pull
+/// the app makes on its own is skipped in Low Data Mode (`DeferrableRequest`); pushes always go.
 enum PullPolicy {
-    /// The teacher asked (Sync, pull to refresh, connecting): every Subject.
+    /// The teacher asked (Sync, pull to refresh, connecting): every Subject, over any network.
     case onDemand
     /// The app on its own, after `requestSync()` (a sign-in, the switch turned on): every Subject.
     case automatic
@@ -205,7 +206,8 @@ final class TeacherSession {
     }
 
     /// Once no other sync is running: pushes the Subject's pending changes, then pulls its lists if nothing is
-    /// left pending and `pulls` calls for it. Does nothing for a Subject that is not connected.
+    /// left pending and `pulls` calls for it. A pull the app makes on its own waits out Low Data Mode: it sends
+    /// nothing then, and is no failure. Does nothing for a Subject that is not connected.
     func syncSubject(_ subjectID: UUID, pulling pulls: PullPolicy = .onDemand) async throws {
         try await syncGate.run {
             guard let state = try? subjectState(subjectID), state.subject.connection != nil else { return }
@@ -214,7 +216,15 @@ final class TeacherSession {
                 || isLastPullOld(subjectID)
             try await pushOutbox(subjectID: subjectID)
             guard isPullDue, (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
-            try await pullLists(subjectID: subjectID)
+            guard pulls != .onDemand else {
+                try await pullLists(subjectID: subjectID)
+                return
+            }
+            do {
+                try await DeferrableRequest.isDeferrable.withValue(true) { try await pullLists(subjectID: subjectID) }
+            } catch is DeferredInLowDataMode {
+                // The lists wait for the teacher's Sync, or for a due pull on a network without Low Data Mode.
+            }
         }
     }
 

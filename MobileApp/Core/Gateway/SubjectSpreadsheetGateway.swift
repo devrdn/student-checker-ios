@@ -55,6 +55,16 @@ nonisolated enum GatewayError: Error, Equatable, Sendable {
     }
 }
 
+/// Requests the app can do without for now: those of a pull the app makes on its own. A gateway sends a request made
+/// while `isDeferrable` is true only over a network that is not in Low Data Mode (not constrained); otherwise it
+/// throws `DeferredInLowDataMode`, having sent nothing.
+nonisolated enum DeferrableRequest {
+    static let isDeferrable = TaskLocal(wrappedValue: false)
+}
+
+/// A deferrable request (`DeferrableRequest`) was not sent: the network is in Low Data Mode.
+nonisolated struct DeferredInLowDataMode: Error, Equatable, Sendable {}
+
 /// One change in a batch; rows and columns are 0-based and refer to the sheet as the earlier changes left it.
 enum SheetChange: Equatable, Sendable {
     case insert(Dimension, at: Int, sheet: String)

@@ -363,6 +363,37 @@ import Testing
         }
     }
 
+    @Test func deferrableRequestsAreNotSentInLowDataMode() async throws {
+        let gateway = makeGateway()
+        let reply = #"{"sheets":[{"properties":\#(Self.properties("Students", id: 1)),"data":[{}]}]}"#
+        transport.enqueue(json: reply)
+        transport.enqueue(json: reply)
+
+        _ = try await DeferrableRequest.isDeferrable.withValue(true) {
+            try await gateway.readRows(sheets: ["Students"], in: spreadsheet)
+        }
+        _ = try await gateway.readRows(sheets: ["Students"], in: spreadsheet)
+
+        let requests = transport.requests
+        try #require(requests.count == 2)
+        #expect(!requests[0].allowsConstrainedNetworkAccess)
+        #expect(requests[1].allowsConstrainedNetworkAccess)
+    }
+
+    @Test func lowDataModeRefusalOfADeferrableRequestIsADeferral() async throws {
+        let gateway = makeGateway()
+        // How URLSession refuses a request that may not use a constrained network.
+        transport.enqueue(URLError(.notConnectedToInternet, userInfo: [
+            NSURLErrorNetworkUnavailableReasonKey: URLError.NetworkUnavailableReason.constrained.rawValue,
+        ]))
+
+        await #expect(throws: DeferredInLowDataMode()) {
+            try await DeferrableRequest.isDeferrable.withValue(true) {
+                try await gateway.readRows(sheets: ["Students"], in: spreadsheet)
+            }
+        }
+    }
+
     @Test func forbiddenForExhaustedQuotaMapsToRateLimited() async throws {
         transport.enqueue(status: 403, json: Self.errorJSON(403, "RESOURCE_EXHAUSTED", "Quota exceeded"))
 

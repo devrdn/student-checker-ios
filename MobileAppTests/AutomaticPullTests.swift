@@ -118,6 +118,50 @@ import Testing
         #expect(s.lists("Antonenko Ivan"))
     }
 
+    // MARK: Low Data Mode
+
+    @Test func automaticPullWaitsOutLowDataModeQuietly() async throws {
+        let s = try await setUp()
+        s.sheets.isInLowDataMode = true
+        s.teacherAddsStudent("Antonenko Ivan")
+        s.minutesPass(10)
+
+        s.session.appBecameActive()
+        await s.settle()
+
+        #expect(!s.lists("Antonenko Ivan"))
+        #expect(s.session.syncError(subjectID: s.subject.id) == nil)
+        #expect(s.session.lastSyncError == nil)
+        #expect(s.sleeper.requested.isEmpty)
+        #expect(!s.session.isSyncLoopRunning)
+    }
+
+    @Test func lowDataModeStillPushesChanges() async throws {
+        let s = try await setUp()
+        s.sheets.isInLowDataMode = true
+        let student = try #require(s.session.students(subjectID: s.subject.id).first)
+        let work = try #require(s.session.works(subjectID: s.subject.id).first)
+
+        _ = try await s.session.recordDefense(subjectID: s.subject.id, workID: work.id, studentID: student.id, questions: [], grade: 7, note: "")
+        await s.session.waitForPushes()
+
+        #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
+        #expect(s.sheets.rows(s.world.sheet(.journal), in: s.spreadsheet).count == 2)
+        #expect(s.session.lastSyncError == nil)
+    }
+
+    @Test func teachersSyncPullsInLowDataMode() async throws {
+        let s = try await setUp()
+        s.sheets.isInLowDataMode = true
+        s.teacherAddsStudent("Antonenko Ivan")
+
+        try await s.session.syncNow()
+
+        #expect(s.lists("Antonenko Ivan"))
+    }
+
+    // MARK: Network and foreground
+
     @Test func networkReturnInTheBackgroundDoesNothing() async throws {
         let s = try await setUp()
         s.minutesPass(10)
