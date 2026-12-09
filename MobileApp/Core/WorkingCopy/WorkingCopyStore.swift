@@ -33,8 +33,14 @@ final class FileWorkingCopyStore: WorkingCopyStore {
 
     func load() throws -> WorkingCopy? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let copy = try JSONDecoder().decode(WorkingCopy.self, from: Data(contentsOf: url))
-        guard copy.version <= WorkingCopy.currentVersion else { throw WorkingCopyError.savedByNewerVersion(copy.version) }
+        let data = try Data(contentsOf: url)
+        // The version comes first: a newer app may have changed the shape of anything else in the file.
+        if let version = try JSONDecoder().decode(VersionHeader.self, from: data).version,
+           version > WorkingCopy.currentVersion {
+            throw WorkingCopyError.savedByNewerVersion(version)
+        }
+        var copy = try JSONDecoder().decode(WorkingCopy.self, from: data)
+        copy.version = WorkingCopy.currentVersion
         return copy
     }
 
@@ -62,6 +68,11 @@ final class FileWorkingCopyStore: WorkingCopyStore {
             }
         }
         writer = nil
+    }
+
+    /// Only the version of a saved file; it reads whatever shape the rest of the file has.
+    private nonisolated struct VersionHeader: Decodable {
+        var version: Int?
     }
 
     @concurrent
