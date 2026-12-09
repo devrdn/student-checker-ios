@@ -12,6 +12,8 @@ enum DefenseEditorMode {
 struct EditorRequest: Identifiable {
     let id = UUID()
     let mode: DefenseEditorMode
+    /// The editor opens with its question bank already open (the DEBUG launch path `-UITestOpen bank`).
+    var opensQuestionBank = false
 }
 
 /// Records a new Defense of a Student on a Work, or edits a saved one: the Asked Questions and how they were
@@ -25,6 +27,7 @@ struct DefenseEditor: View {
     private let workID: UUID
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var draft: DefenseDraft
     /// The draft as the editor opened; state, like `draft`, so a re-render of the presenting screen (which builds the
     /// draft again, with new question IDs) does not make an untouched edit look changed.
@@ -44,11 +47,12 @@ struct DefenseEditor: View {
     @State private var isDeleting = false
     @State private var actionError: (any Error)?
 
-    init(model: AppModel, session: TeacherSession, subjectID: UUID, mode: DefenseEditorMode) {
+    init(model: AppModel, session: TeacherSession, subjectID: UUID, mode: DefenseEditorMode, opensQuestionBank: Bool = false) {
         self.model = model
         self.session = session
         self.subjectID = subjectID
         self.mode = mode
+        _isShowingBank = State(initialValue: opensQuestionBank)
         let studentID: UUID, workID: UUID, draft: DefenseDraft, savedName: String?
         switch mode {
         case .new(let student, let work):
@@ -80,11 +84,12 @@ struct DefenseEditor: View {
                 }
                 Section {
                     ForEach($draft.questions) { $question in
-                        QuestionRow(question: $question, flagsUnmarked: showsProblems)
+                        QuestionRow(question: $question, flagsUnmarked: showsProblems) { removeQuestion(question.id) }
                             .disabled(isReadOnly)
                             .swipeActions {
-                                Button("Remove", role: .destructive) {
-                                    draft.questions.removeAll { $0.id == question.id }
+                                // A disabled row still swipes: a read-only draft offers nothing to remove.
+                                if !isReadOnly {
+                                    Button("Remove", role: .destructive) { removeQuestion(question.id) }
                                 }
                             }
                     }
@@ -92,7 +97,7 @@ struct DefenseEditor: View {
                     Text("Questions")
                 } footer: {
                     if draft.questions.isEmpty {
-                        Text("Add the questions you ask with + Question below.")
+                        Text("Add the questions you ask with + Question below, or just give a Defense Grade.")
                     }
                 }
                 Section("Defense Grade") {
@@ -122,7 +127,7 @@ struct DefenseEditor: View {
             }
             .sheet(isPresented: $isShowingBank) {
                 QuestionBankSheet(
-                    session: session, subjectID: subjectID, workID: workID, askedIDs: askedPreparedIDs,
+                    session: session, subjectID: subjectID, workID: workID, asked: draft.questions,
                     add: { draft.questions.append($0) }, perform: perform
                 )
             }
@@ -200,11 +205,14 @@ struct DefenseEditor: View {
             Button { isShowingBank = true } label: {
                 HStack {
                     Label("Question", systemImage: "plus")
-                    if prepared > 0 {
+                    // At accessibility sizes the count would wrap mid-word; VoiceOver still hears it.
+                    if prepared > 0, !typeSize.isAccessibilitySize {
                         Text("· \(prepared) prepared")
                     }
                 }
                 .font(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal)
@@ -249,12 +257,6 @@ struct DefenseEditor: View {
         session.works(subjectID: subjectID).contains { $0.id == workID }
     }
 
-    private var askedPreparedIDs: Set<UUID> {
-        Set(draft.questions.compactMap { question in
-            if case .prepared(let id) = question.source { id } else { nil }
-        })
-    }
-
     /// The Work's Prepared Questions as they are now: a sync may have removed one the draft asked.
     private var knownPreparedIDs: Set<UUID> {
         Set(session.preparedQuestions(subjectID: subjectID, workID: workID).map(\.id))
@@ -265,6 +267,11 @@ struct DefenseEditor: View {
     }
 
     // MARK: Actions
+
+    private func removeQuestion(_ id: UUID) {
+        guard !isReadOnly else { return }
+        draft.questions.removeAll { $0.id == id }
+    }
 
     private func cancel() {
         if hasChanges {

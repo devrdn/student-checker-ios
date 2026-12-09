@@ -1,41 +1,48 @@
 import SwiftUI
 
-/// One Asked Question in the editor: its text and how the student answered it. Nothing is selected until the teacher
-/// marks it; "1–10" then asks for the score.
+/// One Asked Question in the editor: its text, a remove button, and how the student answered it. Answered / Half / No
+/// and the score chips 1–10 are both always on screen, so a score is one tap; choosing one clears the other. Nothing
+/// is selected until the teacher marks it.
 struct QuestionRow: View {
     @Binding var question: DraftQuestion
     /// Points out an unmarked question once the teacher has tried to save.
     let flagsUnmarked: Bool
-    /// "1–10" is chosen but no score is picked yet; the question stays unmarked meanwhile.
-    @State private var wantsScore = false
+    let remove: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private enum Choice: Hashable {
-        case answered, half, notAnswered, score
+        case answered, half, notAnswered
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(question.text)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(question.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: remove) {
+                    Image(systemName: "minus.circle.fill")
+                        .foregroundStyle(.red)
+                        .imageScale(.large)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Remove Question")
+            }
             Picker("Result", selection: choice) {
-                Text("Answered").tag(Choice?.some(.answered))
-                Text("Half").tag(Choice?.some(.half))
-                Text("No").tag(Choice?.some(.notAnswered))
-                Text("1–10").tag(Choice?.some(.score))
+                if typeSize.isAccessibilitySize {
+                    Image(systemName: "checkmark.circle").accessibilityLabel("Answered").tag(Choice?.some(.answered))
+                    Image(systemName: "circle.lefthalf.filled").accessibilityLabel("Half").tag(Choice?.some(.half))
+                    Image(systemName: "xmark.circle").accessibilityLabel("Not answered").tag(Choice?.some(.notAnswered))
+                } else {
+                    Text("Answered").tag(Choice?.some(.answered))
+                    Text("Half").tag(Choice?.some(.half))
+                    Text("No").tag(Choice?.some(.notAnswered))
+                }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            if choice.wrappedValue == .score {
-                HStack {
-                    Text("Score")
-                    Spacer()
-                    Picker("Score", selection: score) {
-                        Text("Choose").tag(Int?.none)
-                        ForEach(1...10, id: \.self) { Text("\($0)").tag(Int?.some($0)) }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                }
-            }
+            ScoreChips(score: score)
             if flagsUnmarked, question.result == nil {
                 Label("Not marked", systemImage: "exclamationmark.circle")
                     .font(.footnote)
@@ -51,16 +58,13 @@ struct QuestionRow: View {
             case .answered: .answered
             case .half: .half
             case .notAnswered: .notAnswered
-            case .score: .score
-            case nil: wantsScore ? .score : nil
+            case .score, nil: nil
             }
         } set: { choice in
-            wantsScore = choice == .score
             switch choice {
             case .answered: question.result = .answered
             case .half: question.result = .half
             case .notAnswered: question.result = .notAnswered
-            case .score: if case .score = question.result {} else { question.result = nil }
             case nil: question.result = nil
             }
         }
@@ -70,7 +74,6 @@ struct QuestionRow: View {
         Binding {
             if case .score(let value) = question.result { value } else { nil }
         } set: { value in
-            wantsScore = true
             question.result = value.map(AnswerResult.score)
         }
     }
@@ -80,7 +83,7 @@ struct QuestionRow: View {
     @Previewable @State var marked = DraftQuestion(source: .typed("Why?"), text: "Why?", result: .score(7))
     @Previewable @State var unmarked = DraftQuestion(source: .typed("What does a PHP session store?"), text: "What does a PHP session store?")
     Form {
-        QuestionRow(question: $marked, flagsUnmarked: true)
-        QuestionRow(question: $unmarked, flagsUnmarked: true)
+        QuestionRow(question: $marked, flagsUnmarked: true) {}
+        QuestionRow(question: $unmarked, flagsUnmarked: true) {}
     }
 }

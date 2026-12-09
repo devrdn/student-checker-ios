@@ -35,6 +35,7 @@ final class MobileAppUITests: XCTestCase {
         let question = app.buttons["What does a PHP session store?"]
         XCTAssertTrue(question.waitForExistence(timeout: 5))
         question.tap()
+        app.buttons["Done"].tap()
 
         // The new Asked Question starts unmarked; Save needs it marked.
         let answered = app.buttons["Answered"]
@@ -145,6 +146,55 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["This Student is no longer in the spreadsheet."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["saveDefense"].exists)
         XCTAssertFalse(app.buttons["Add Question"].exists)
+    }
+
+    // MARK: Editor
+
+    @MainActor
+    func testQuestionBankStaysOpen() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "bank"])
+        let prepared = app.buttons["What does a PHP session store?"]
+        XCTAssertTrue(prepared.waitForExistence(timeout: 20))
+        prepared.tap()
+        XCTAssertTrue(app.images["Asked"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Add Question"].exists)
+
+        let field = app.textFields["Type a new question"]
+        field.tap()
+        field.typeText("What is a cookie?")
+        app.buttons["Add"].tap()
+        XCTAssertEqual(field.value as? String, "Type a new question")
+        XCTAssertTrue(app.staticTexts["What is a cookie?"].exists)
+
+        // The keyboard has a "Done" key too; the sheet's own is in its navigation bar.
+        app.navigationBars["Add Question"].buttons["Done"].tap()
+        XCTAssertTrue(app.staticTexts["What is a cookie?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["What does a PHP session store?"].exists)
+    }
+
+    @MainActor
+    func testScoreInOneTap() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "bank"])
+        let prepared = app.buttons["What does a PHP session store?"]
+        XCTAssertTrue(prepared.waitForExistence(timeout: 20))
+        prepared.tap()
+        app.buttons["Done"].tap()
+        let score = app.buttons["Score 7"]
+        XCTAssertTrue(score.waitForExistence(timeout: 5))
+        score.tap()
+        XCTAssertEqual(app.buttons["saveDefense"].label, "Save")
+    }
+
+    @MainActor
+    func testGradeOnlyDefenseSaves() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "editor"])
+        let grade = app.buttons["Grade 9"]
+        XCTAssertTrue(grade.waitForExistence(timeout: 20))
+        grade.tap()
+        app.buttons["saveDefense"].tap()
+        XCTAssertTrue(app.buttons["saveDefense"].waitForNonExistence(timeout: 5))
+        let attempt = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Attempt 1", "grade 9")).firstMatch
+        XCTAssertTrue(attempt.waitForExistence(timeout: 5))
     }
 
     // MARK: Steps

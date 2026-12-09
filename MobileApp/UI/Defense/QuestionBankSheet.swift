@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// Adds an Asked Question to the Defense: one of the Work's Prepared Questions, or a new one typed here (it joins the
-/// Work's questions when the Defense is saved). Swiping a Prepared Question away removes it from the Work.
+/// Adds Asked Questions to the Defense: Work's Prepared Questions, or new ones typed here (they join the Work's
+/// questions when the Defense is saved). The sheet stays open while the teacher picks several; Done closes it.
+/// Swiping a Prepared Question away removes it from the Work.
 struct QuestionBankSheet: View {
     let session: TeacherSession
     let subjectID: UUID
     let workID: UUID
-    /// The Prepared Questions already in the Defense: shown ticked, and kept in the bank while the draft uses them.
-    let askedIDs: Set<UUID>
+    /// The questions already in the Defense: Prepared ones are shown ticked, typed ones are listed under "Added".
+    let asked: [DraftQuestion]
     let add: (DraftQuestion) -> Void
     let perform: (UserMessage.Action) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -35,6 +36,17 @@ struct QuestionBankSheet: View {
                             .disabled(trimmed(newQuestion).isEmpty)
                     }
                 }
+                if !added.isEmpty {
+                    Section("Added") {
+                        ForEach(added) { question in
+                            HStack {
+                                Text(question.text)
+                                Spacer()
+                                tick
+                            }
+                        }
+                    }
+                }
                 Section("Prepared") {
                     ForEach(questions) { question in
                         let isAsked = askedIDs.contains(question.id)
@@ -43,11 +55,7 @@ struct QuestionBankSheet: View {
                                 Text(question.text)
                                     .foregroundStyle(Color.primary)
                                 Spacer()
-                                if isAsked {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(.tint)
-                                        .accessibilityLabel("Asked")
-                                }
+                                if isAsked { tick }
                             }
                         }
                         .disabled(isAsked)
@@ -67,9 +75,8 @@ struct QuestionBankSheet: View {
             .navigationTitle("Add Question")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Cancel")
+                ToolbarItem(placement: .confirmationAction) {
+                    ConfirmButton(action: { dismiss() }) { Text("Done") }
                 }
             }
             .onChange(of: newQuestion) { actionError = nil }
@@ -80,6 +87,23 @@ struct QuestionBankSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private var tick: some View {
+        Image(systemName: "checkmark")
+            .foregroundStyle(.tint)
+            .accessibilityLabel("Asked")
+    }
+
+    private var askedIDs: Set<UUID> {
+        Set(asked.compactMap { question in
+            if case .prepared(let id) = question.source { id } else { nil }
+        })
+    }
+
+    /// Questions typed into the Defense, in the order they were added.
+    private var added: [DraftQuestion] {
+        asked.filter { if case .typed = $0.source { true } else { false } }
     }
 
     private var shown: [PreparedQuestion] {
@@ -99,14 +123,13 @@ struct QuestionBankSheet: View {
 
     private func addPrepared(_ question: PreparedQuestion) {
         add(DraftQuestion(source: .prepared(question.id), text: question.text))
-        dismiss()
     }
 
     private func addTyped() {
         let text = trimmed(newQuestion)
         guard !text.isEmpty else { return }
         add(DraftQuestion(source: .typed(text), text: text))
-        dismiss()
+        newQuestion = ""
     }
 
     private func remove(_ question: PreparedQuestion) {

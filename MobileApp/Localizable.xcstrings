@@ -77,9 +77,6 @@
     "1 question" : {
 
     },
-    "1–10" : {
-
-    },
     "A change refers to a Student or Work that's no longer in the spreadsheet." : {
 
     },
@@ -107,7 +104,7 @@
     "Add a Lab to start recording defenses." : {
 
     },
-    "Add a question" : {
+    "Add a question or a grade" : {
 
     },
     "Add a Student or import a list." : {
@@ -131,13 +128,16 @@
     "Add Subject" : {
 
     },
-    "Add the questions you ask with + Question below." : {
+    "Add the questions you ask with + Question below, or just give a Defense Grade." : {
 
     },
     "Add Work" : {
 
     },
     "Add your first Subject" : {
+
+    },
+    "Added" : {
 
     },
     "Added %lld Students" : {
@@ -202,12 +202,6 @@
 
     },
     "Cancel" : {
-
-    },
-    "Choose" : {
-
-    },
-    "Choose a Student" : {
 
     },
     "Connect" : {
@@ -369,6 +363,9 @@
     "None" : {
 
     },
+    "Not answered" : {
+
+    },
     "Not connected" : {
 
     },
@@ -441,6 +438,9 @@
     "Remove from This iPhone" : {
 
     },
+    "Remove Question" : {
+
+    },
     "Remove Student" : {
 
     },
@@ -465,7 +465,7 @@
     "Save" : {
 
     },
-    "Score" : {
+    "Score %lld" : {
 
     },
     "Search questions" : {

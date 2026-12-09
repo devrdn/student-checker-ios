@@ -11,6 +11,9 @@ struct StudentView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var editor: EditorRequest?
+    #if DEBUG
+    @State private var didOpenDebugEditor = false
+    #endif
     @State private var defenseToDelete: DefenseRecord?
     @State private var studentToRemove: Student?
     @State private var actionError: (any Error)?
@@ -85,8 +88,17 @@ struct StudentView: View {
             if isGone { dismiss() }
         }
         .sheet(item: $editor) { request in
-            DefenseEditor(model: model, session: session, subjectID: subjectID, mode: request.mode)
+            DefenseEditor(model: model, session: session, subjectID: subjectID, mode: request.mode, opensQuestionBank: request.opensQuestionBank)
         }
+        #if DEBUG
+        // `-UITestOpen editor` / `bank`: a new Defense on Lab 2, once.
+        .task {
+            guard !didOpenDebugEditor, let screen = model.debugScreen, screen == .editor || screen == .bank,
+                  let work = session.works(subjectID: subjectID).first(where: { $0.name == "Lab 2" }) else { return }
+            didOpenDebugEditor = true
+            editor = EditorRequest(mode: .new(studentID: studentID, workID: work.id), opensQuestionBank: screen == .bank)
+        }
+        #endif
         .confirmationDialog("Delete this Defense?", isPresented: Binding(get: { defenseToDelete != nil }, set: { if !$0 { defenseToDelete = nil } }),
                             titleVisibility: .visible, presenting: defenseToDelete) { record in
             Button("Delete Defense", role: .destructive) { delete(record) }

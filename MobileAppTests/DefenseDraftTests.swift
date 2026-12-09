@@ -8,17 +8,16 @@ struct DefenseDraftTests {
         String(localized: draft.saveLabel)
     }
 
-    @Test func emptyDraftNeedsAStudentFirst() {
-        let draft = DefenseDraft()
-        #expect(draft.problems == [.noStudent, .noQuestions])
-        #expect(draft.inputs(knownPreparedIDs: []) == nil)
-        #expect(label(draft) == "Choose a Student")
+    @Test func emptyDraftNeedsAQuestionOrAGrade() {
+        let draft = DefenseDraft(studentID: UUID())
+        #expect(draft.problems == [.noQuestionOrGrade])
+        #expect(label(draft) == "Add a question or a grade")
     }
 
-    @Test func studentWithoutQuestionsNeedsAQuestion() {
-        let draft = DefenseDraft(studentID: UUID())
-        #expect(draft.problems == [.noQuestions])
-        #expect(label(draft) == "Add a question")
+    @Test func gradeAloneCanBeSaved() {
+        let draft = DefenseDraft(studentID: UUID(), grade: 8)
+        #expect(draft.problems.isEmpty)
+        #expect(draft.inputs(knownPreparedIDs: []) == [])
     }
 
     @Test func unmarkedQuestionBlocksSaving() {
@@ -94,17 +93,31 @@ struct DefenseDraftTests {
         ])
     }
 
-    @Test func editingMatchesPreparedQuestionsByText() {
-        let sessionID = UUID()
-        let workID = UUID()
-        let record = DefenseRecord(
+    private func record(_ texts: [String], workID: UUID = UUID()) -> DefenseRecord {
+        DefenseRecord(
             id: UUID(), studentID: UUID(), studentName: "Petrov Ivan", isStudentListed: true, workID: workID, date: "2026-09-15",
             attempt: 1, recordedAt: Date(), value: "1/2",
-            askedQuestions: [AskedQuestion(text: "What is a session?", result: .answered), AskedQuestion(text: "Gone", result: .half)],
-            grade: nil, note: ""
+            askedQuestions: texts.map { AskedQuestion(text: $0, result: .answered) }, grade: nil, note: ""
         )
-        let bank = [PreparedQuestion(id: sessionID, workID: workID, text: " what is a SESSION? ")]
-        let draft = DefenseDraft(editing: record, preparedQuestions: bank)
-        #expect(draft.questions.map(\.source) == [.prepared(sessionID), .asked("Gone")])
+    }
+
+    @Test func editingMatchesPreparedQuestionsExactly() {
+        let workID = UUID()
+        let sessionID = UUID()
+        let goneID = UUID()
+        let bank = [
+            PreparedQuestion(id: sessionID, workID: workID, text: "what is a session?"),
+            PreparedQuestion(id: goneID, workID: workID, text: "Gone?"),
+        ]
+        let draft = DefenseDraft(editing: record(["What is a session?", " Gone? "], workID: workID), preparedQuestions: bank)
+        #expect(draft.questions.map(\.source) == [.asked("What is a session?"), .prepared(goneID)])
+    }
+
+    @Test func editingMatchesOnePreparedQuestionOnce() {
+        let workID = UUID()
+        let id = UUID()
+        let bank = [PreparedQuestion(id: id, workID: workID, text: "Why?")]
+        let draft = DefenseDraft(editing: record(["Why?", "Why?"], workID: workID), preparedQuestions: bank)
+        #expect(draft.questions.map(\.source) == [.prepared(id), .asked("Why?")])
     }
 }

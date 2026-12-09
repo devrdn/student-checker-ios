@@ -18,34 +18,36 @@ struct DraftQuestion: Identifiable, Equatable {
 
 /// What still keeps a draft from being saved, in the order the teacher fixes it.
 enum DraftProblem: Equatable {
-    case noStudent
-    case noQuestions
+    /// No question and no Grade: a Defense needs at least one of them.
+    case noQuestionOrGrade
     case unmarked(count: Int)
 }
 
 /// The Defense editor's state: a Defense that may not be complete yet.
 struct DefenseDraft: Equatable {
-    var studentID: UUID?
+    var studentID: UUID
     var questions: [DraftQuestion]
     var grade: Int?
     var note: String
 
-    init(studentID: UUID? = nil, questions: [DraftQuestion] = [], grade: Int? = nil, note: String = "") {
+    init(studentID: UUID, questions: [DraftQuestion] = [], grade: Int? = nil, note: String = "") {
         self.studentID = studentID
         self.questions = questions
         self.grade = grade
         self.note = note
     }
 
-    /// A saved Defense with the results it was saved with. A question whose text matches a Prepared Question of the
-    /// Work (trimmed, ignoring case) is that Prepared Question; the rest are kept as asked, so saving never adds
-    /// them to the bank.
+    /// A saved Defense with the results it was saved with. A question whose text, trimmed, equals a Prepared
+    /// Question's text exactly (case included) is that Prepared Question, once: a second record of the same text is
+    /// kept as asked. The rest are kept as asked, so saving never adds them to the bank.
     init(editing record: DefenseRecord, preparedQuestions: [PreparedQuestion]) {
+        var unused = preparedQuestions
         self.init(
             studentID: record.studentID,
             questions: record.askedQuestions.map { asked in
                 let text = asked.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                let match = preparedQuestions.first { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(text) == .orderedSame }
+                let index = unused.firstIndex { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text }
+                let match = index.map { unused.remove(at: $0) }
                 return DraftQuestion(source: match.map { .prepared($0.id) } ?? .asked(asked.text), text: asked.text, result: asked.result)
             },
             grade: record.grade,
@@ -53,11 +55,10 @@ struct DefenseDraft: Equatable {
         )
     }
 
-    /// Empty when the draft can be saved. A Grade and a Note are optional.
+    /// Empty when the draft can be saved: a question or a Grade, every question marked. A Note is optional.
     var problems: [DraftProblem] {
         var problems: [DraftProblem] = []
-        if studentID == nil { problems.append(.noStudent) }
-        if questions.isEmpty { problems.append(.noQuestions) }
+        if questions.isEmpty, grade == nil { problems.append(.noQuestionOrGrade) }
         let unmarked = questions.count { $0.result == nil }
         if unmarked > 0 { problems.append(.unmarked(count: unmarked)) }
         return problems
@@ -67,8 +68,7 @@ struct DefenseDraft: Equatable {
     var saveLabel: LocalizedStringResource {
         switch problems.first {
         case nil: "Save"
-        case .noStudent: "Choose a Student"
-        case .noQuestions: "Add a question"
+        case .noQuestionOrGrade: "Add a question or a grade"
         case .unmarked(count: 1): "Mark 1 question"
         case .unmarked(let count): "Mark \(count) questions"
         }
