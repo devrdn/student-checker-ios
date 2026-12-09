@@ -68,7 +68,7 @@ struct AccountMenu: View {
         Binding(get: { signInError != nil }, set: { if !$0 { signInError = nil } })
     }
 
-    /// Signing out stopped the sync loop, so a successful sign-in starts it again.
+    /// Signing out stopped the sync loop, so a successful sign-in starts it again while automatic sync is on.
     private func signIn() async {
         signInError = nil
         do {

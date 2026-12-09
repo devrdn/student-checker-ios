@@ -47,6 +47,18 @@ struct WorkingCopyFileTests {
         #expect(world.session.removedStudents(subjectID: subjectID).isEmpty)
     }
 
+    /// A version-2 file saved before the "Sync Automatically" switch existed has no key for it: the switch is on.
+    @Test func version2FileWithoutTheSyncSwitchOpensWithAutomaticSyncOn() throws {
+        let url = try write("""
+        {"version": 2, "subjects": [{"subject": {"id": "\(subjectID.uuidString)", "name": "Programming"},
+         "students": [], "works": [], "questions": [], "defenses": []}]}
+        """)
+        let world = try TestWorld(store: FileWorkingCopyStore(url: url))
+
+        #expect(world.session.subjects.map(\.id) == [subjectID])
+        #expect(world.session.syncsAutomatically)
+    }
+
     @Test func savedFileCarriesItsVersion() async throws {
         let url = try write(oldFile())
         let store = FileWorkingCopyStore(url: url)
