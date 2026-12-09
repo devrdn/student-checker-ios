@@ -6,8 +6,12 @@ nonisolated struct SpreadsheetConnection: Codable, Equatable, Sendable {
     var sheetPrefix: String?
 
     func title(of kind: SheetKind) -> String {
-        guard let sheetPrefix else { return kind.rawValue }
-        return "\(sheetPrefix) - \(kind.rawValue)"
+        Self.title(of: kind, prefix: sheetPrefix)
+    }
+
+    static func title(of kind: SheetKind, prefix: String?) -> String {
+        guard let prefix else { return kind.rawValue }
+        return "\(prefix) - \(kind.rawValue)"
     }
 }
 

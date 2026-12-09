@@ -90,9 +90,20 @@ import Testing
         ["range": range, "properties": ["hiddenByUser": hidden], "fields": "hiddenByUser"]
     }
 
-    /// The `repeatCell` that resets the format of one row or column.
+    /// Every `userEnteredFormat` field but `numberFormat`, so an inserted row or column keeps the number format.
+    private static let formatResetFields = [
+        "backgroundColor", "backgroundColorStyle", "borders", "padding", "horizontalAlignment", "verticalAlignment",
+        "wrapStrategy", "textDirection", "textFormat", "hyperlinkDisplayType", "textRotation",
+    ].map { "userEnteredFormat.\($0)" }.joined(separator: ",")
+
+    /// The `repeatCell` that resets the format of one row or column, except its number format.
     private static func formatReset(_ gridRange: NSDictionary) -> NSDictionary {
-        ["range": gridRange, "cell": NSDictionary(), "fields": "userEnteredFormat"]
+        ["range": gridRange, "cell": NSDictionary(), "fields": formatResetFields]
+    }
+
+    /// The `copyPaste` that gives an appended row or column the format of the one before it.
+    private static func formatCopy(from source: NSDictionary, to destination: NSDictionary) -> NSDictionary {
+        ["source": source, "destination": destination, "pasteType": "PASTE_FORMAT"]
     }
 
     private static func start(_ sheetId: Int, row: Int, column: Int) -> NSDictionary {
@@ -490,7 +501,8 @@ import Testing
         try #require(summaryRows.count == 2)
         let id0: NSDictionary = ["userEnteredValue": ["stringValue": "ID"]]
         let marker: NSDictionary = ["userEnteredValue": ["stringValue": SummaryLayout.labTotalMarker]]
-        #expect(summaryRows[0]["values"] as? [NSDictionary] == [id0, NSDictionary(), NSDictionary(), marker])
+        let textOnly: NSDictionary = ["userEnteredFormat": ["numberFormat": ["type": "TEXT"]]]
+        #expect(summaryRows[0]["values"] as? [NSDictionary] == [id0, NSDictionary(), textOnly, marker])
 
         #expect(sent[3]["properties"] as? NSDictionary == ["title": "Journal", "gridProperties": ["rowCount": 1, "columnCount": 12]])
         let journal = try #require((sent[3]["data"] as? [NSDictionary])?.first)
@@ -501,6 +513,60 @@ import Testing
         // The response seeded the sheet map: the batch on "Journal" goes out at once, with Journal's sheet ID.
         let write = try batch(requests[1], in: id)
         #expect((write.first?.value["start"] as? NSDictionary)?["sheetId"] as? Int == 103)
+    }
+
+    @Test func createSpreadsheetFormatsGroupAndSubgroupAsText() async throws {
+        let gateway = makeGateway()
+        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil) }
+        transport.enqueue(json: #"{"spreadsheetId":"new-id","sheets":[]}"#)
+
+        _ = try await gateway.createSpreadsheet(title: "Web development", sheets: sheets)
+
+        let create = try #require(transport.requests.first)
+        let sent = try #require(try body(of: create)["sheets"] as? [NSDictionary])
+        try #require(sent.count == 5)
+        let text: NSDictionary = ["numberFormat": ["type": "TEXT"]]
+        func formats(_ sheet: Int) throws -> [[NSDictionary?]] {
+            let data = try #require((sent[sheet]["data"] as? [NSDictionary])?.first)
+            let rows = try #require(data["rowData"] as? [NSDictionary])
+            return try rows.map { row in
+                try #require(row["values"] as? [NSDictionary]).map { $0["userEnteredFormat"] as? NSDictionary }
+            }
+        }
+        // Students: C and D are text, A and B are not.
+        let students = try formats(0)
+        #expect(students.first?.count == 4)
+        #expect(students.first?.map { $0 == text } == [false, false, true, true])
+        #expect(students.first?[1] == nil)
+        // Journal: Group and Subgroup (E and F); Summary: Group (C).
+        #expect(try formats(3).first?.enumerated().filter { $0.element == text }.map(\.offset) == [4, 5])
+        #expect(try formats(4).flatMap { $0.enumerated().filter { $0.element == text }.map(\.offset) } == [2, 2])
+        #expect(try formats(1).flatMap { $0 }.allSatisfy { $0 == nil })
+        // A text cell keeps its value next to the format.
+        let group = try #require(((sent[0]["data"] as? [NSDictionary])?.first?["rowData"] as? [NSDictionary])?.first?["values"] as? [NSDictionary])[2]
+        #expect(group == ["userEnteredValue": ["stringValue": "Group"], "userEnteredFormat": text])
+    }
+
+    @Test func addSheetsFormatsGroupAndSubgroupAsText() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.addSheets([SheetKind.journal.newSheet(prefix: "Algebra"), SheetKind.works.newSheet(prefix: "Algebra")],
+                                    in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        let journalID = try #require((sent[0].value["properties"] as? NSDictionary)?["sheetId"] as? Int)
+        let worksID = try #require((sent.first { $0.kind == "addSheet" && ($0.value["properties"] as? NSDictionary)?["title"] as? String == "Algebra - Works" }?
+            .value["properties"] as? NSDictionary)?["sheetId"] as? Int)
+        let textFormat: NSDictionary = ["numberFormat": ["type": "TEXT"]]
+        let formats = sent.filter { $0.kind == "repeatCell" }.map(\.value)
+        let expected = [4, 5].map { column -> NSDictionary in
+            ["range": ["sheetId": journalID, "startColumnIndex": column, "endColumnIndex": column + 1],
+             "cell": ["userEnteredFormat": textFormat], "fields": "userEnteredFormat.numberFormat"]
+        }
+        #expect(formats == expected)
+        #expect(!formats.contains { ($0["range"] as? NSDictionary)?["sheetId"] as? Int == worksID })
     }
 
     @Test func createdGridIsTheRowsByTheWidestRowAndAtLeastOneCell() async throws {
@@ -544,11 +610,13 @@ import Testing
         try #require(requests.count == 3)
         let sent = try batch(requests[1])
         #expect(sent.map(\.kind) == ["addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties",
-                                     "addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties"])
-        try #require(sent.count == 8)
+                                     "repeatCell", "repeatCell",
+                                     "addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties",
+                                     "repeatCell"])
+        try #require(sent.count == 11)
         let journalProperties = try #require(sent[0].value["properties"] as? NSDictionary)
         let journalID = try #require(journalProperties["sheetId"] as? Int)
-        let summaryProperties = try #require(sent[4].value["properties"] as? NSDictionary)
+        let summaryProperties = try #require(sent[6].value["properties"] as? NSDictionary)
         let summaryID = try #require(summaryProperties["sheetId"] as? Int)
         for chosen in [journalID, summaryID] {
             #expect((1...Int(Int32.max)).contains(chosen))
@@ -565,11 +633,11 @@ import Testing
         #expect(sent[2].value == Self.hidden(true, Self.range(journalID, "COLUMNS", 0)))
         #expect(sent[3].value == Self.hidden(true, Self.range(journalID, "COLUMNS", 2)))
 
-        #expect(sent[5].value["start"] as? NSDictionary == Self.start(summaryID, row: 0, column: 0))
-        let summaryRows = try #require(sent[5].value["rows"] as? [NSDictionary])
+        #expect(sent[7].value["start"] as? NSDictionary == Self.start(summaryID, row: 0, column: 0))
+        let summaryRows = try #require(sent[7].value["rows"] as? [NSDictionary])
         #expect((summaryRows.first?["values"] as? [NSDictionary])?[1] == NSDictionary())
-        #expect(sent[6].value == Self.hidden(true, Self.range(summaryID, "ROWS", 0)))
-        #expect(sent[7].value == Self.hidden(true, Self.range(summaryID, "COLUMNS", 0)))
+        #expect(sent[8].value == Self.hidden(true, Self.range(summaryID, "ROWS", 0)))
+        #expect(sent[9].value == Self.hidden(true, Self.range(summaryID, "COLUMNS", 0)))
 
         #expect(try updatedSheetIDs(requests[2]) == [journalID])
     }
@@ -633,18 +701,66 @@ import Testing
         ], in: spreadsheet)
 
         let sent = try batch(try #require(transport.requests.last))
-        #expect(sent.map(\.kind) == ["appendDimension", "updateDimensionProperties", "repeatCell",
-                                     "appendDimension", "updateDimensionProperties", "repeatCell",
-                                     "appendDimension", "updateDimensionProperties", "repeatCell"])
-        try #require(sent.count == 9)
+        #expect(sent.map(\.kind) == ["appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell",
+                                     "appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell",
+                                     "appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell"])
+        try #require(sent.count == 12)
         #expect(sent[0].value == ["sheetId": 1, "dimension": "ROWS", "length": 1])
-        #expect(sent[1].value == Self.hidden(false, Self.range(1, "ROWS", 3)))
-        #expect(sent[2].value == Self.formatReset(["sheetId": 1, "startRowIndex": 3, "endRowIndex": 4]))
-        #expect(sent[3].value == ["sheetId": 1, "dimension": "ROWS", "length": 1])
-        #expect(sent[4].value == Self.hidden(false, Self.range(1, "ROWS", 4)))
-        #expect(sent[6].value == ["sheetId": 1, "dimension": "COLUMNS", "length": 1])
-        #expect(sent[7].value == Self.hidden(false, Self.range(1, "COLUMNS", 4)))
-        #expect(sent[8].value == Self.formatReset(["sheetId": 1, "startColumnIndex": 4, "endColumnIndex": 5]))
+        #expect(sent[2].value == Self.hidden(false, Self.range(1, "ROWS", 3)))
+        #expect(sent[3].value == Self.formatReset(["sheetId": 1, "startRowIndex": 3, "endRowIndex": 4]))
+        #expect(sent[4].value == ["sheetId": 1, "dimension": "ROWS", "length": 1])
+        #expect(sent[6].value == Self.hidden(false, Self.range(1, "ROWS", 4)))
+        #expect(sent[8].value == ["sheetId": 1, "dimension": "COLUMNS", "length": 1])
+        #expect(sent[10].value == Self.hidden(false, Self.range(1, "COLUMNS", 4)))
+        #expect(sent[11].value == Self.formatReset(["sheetId": 1, "startColumnIndex": 4, "endColumnIndex": 5]))
+    }
+
+    @Test func insertKeepsTheNumberFormat() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.insert(.rows, at: 1, sheet: "Students"), .insert(.columns, at: 2, sheet: "Students")],
+                                      in: spreadsheet)
+
+        let resets = try batch(try #require(transport.requests.last)).filter { $0.kind == "repeatCell" }
+        try #require(resets.count == 2)
+        for reset in resets {
+            let fields = try #require(reset.value["fields"] as? String).split(separator: ",").map(String.init)
+            #expect(fields.count == 11)
+            #expect(fields.allSatisfy { $0.hasPrefix("userEnteredFormat.") })
+            #expect(!fields.contains("userEnteredFormat.numberFormat"))
+            #expect(fields.contains("userEnteredFormat.backgroundColor"))
+            #expect(fields.contains("userEnteredFormat.textFormat"))
+        }
+    }
+
+    @Test func appendedRowCopiesTheFormatOfTheRowBefore() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.insert(.rows, at: 3, sheet: "Students"), .insert(.columns, at: 4, sheet: "Students")],
+                                      in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        #expect(sent.map(\.kind) == ["appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell",
+                                     "appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell"])
+        try #require(sent.count == 8)
+        #expect(sent[1].value == Self.formatCopy(from: ["sheetId": 1, "startRowIndex": 2, "endRowIndex": 3],
+                                                 to: ["sheetId": 1, "startRowIndex": 3, "endRowIndex": 4]))
+        #expect(sent[5].value == Self.formatCopy(from: ["sheetId": 1, "startColumnIndex": 3, "endColumnIndex": 4],
+                                                 to: ["sheetId": 1, "startColumnIndex": 4, "endColumnIndex": 5]))
+    }
+
+    @Test func appendedFirstRowHasNoRowToCopyFrom() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 0, 4)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.insert(.rows, at: 0, sheet: "Students")], in: spreadsheet)
+
+        #expect(try batch(try #require(transport.requests.last)).map(\.kind) == ["appendDimension", "updateDimensionProperties", "repeatCell"])
     }
 
     @Test func gridCountsFollowDeletesAndCarryToTheNextBatch() async throws {
@@ -665,13 +781,13 @@ import Testing
         let requests = transport.requests
         try #require(requests.count == 3)
         let first = try batch(requests[1])
-        #expect(first.map(\.kind) == ["appendDimension", "updateDimensionProperties", "repeatCell",
-                                      "appendDimension", "updateDimensionProperties", "repeatCell",
+        #expect(first.map(\.kind) == ["appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell",
+                                      "appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell",
                                       "deleteDimension",
                                       "insertDimension", "updateDimensionProperties", "repeatCell"])
-        try #require(first.count == 10)
-        #expect(first[6].value == ["range": Self.range(1, "ROWS", 0)])
-        #expect(first[7].value == ["range": Self.range(1, "ROWS", 3), "inheritFromBefore": true])
+        try #require(first.count == 12)
+        #expect(first[8].value == ["range": Self.range(1, "ROWS", 0)])
+        #expect(first[9].value == ["range": Self.range(1, "ROWS", 3), "inheritFromBefore": true])
         // The next batch starts from the 5 rows this one left.
         #expect(try batch(requests[2]).first?.kind == "appendDimension")
     }
@@ -928,11 +1044,11 @@ import Testing
 
         let requests = Array(transport.requests.dropFirst())
         try #require(requests.count == 3)
-        #expect(try updatedSheetIDs(requests[0]) == [7, nil, nil, nil])
+        #expect(try updatedSheetIDs(requests[0]) == [7, nil, nil, nil, nil])
         #expect(query("fields", of: requests[1]) == [Self.infoFields])
         let resent = try batch(requests[2])
-        #expect(resent.map(\.kind) == ["updateCells", "appendDimension", "updateDimensionProperties", "repeatCell"])
-        #expect(try updatedSheetIDs(requests[2]) == [9, nil, nil, nil])
+        #expect(resent.map(\.kind) == ["updateCells", "appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell"])
+        #expect(try updatedSheetIDs(requests[2]) == [9, nil, nil, nil, nil])
         #expect(resent.dropFirst().first?.value == ["sheetId": 9, "dimension": "ROWS", "length": 1])
     }
 

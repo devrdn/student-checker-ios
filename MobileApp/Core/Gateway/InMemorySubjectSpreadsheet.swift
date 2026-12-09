@@ -31,6 +31,8 @@ private struct FakeSheet {
     var columnCount = 1
     var hiddenRows: Set<Int> = []
     var hiddenColumns: Set<Int> = []
+    /// Columns that hold plain text: they shift with the columns like the hidden flags.
+    var textColumns: Set<Int> = []
 
     var gridSize: GridSize { GridSize(rows: rowCount, columns: columnCount) }
 
@@ -127,6 +129,7 @@ private struct FakeSheet {
             }
             columnCount += 1
             hiddenColumns = Set(hiddenColumns.map { $0 >= index ? $0 + 1 : $0 })
+            textColumns = Set(textColumns.map { $0 >= index ? $0 + 1 : $0 })
         }
         followReferences(dimension, .insert(at: index))
     }
@@ -147,6 +150,7 @@ private struct FakeSheet {
             }
             columnCount -= 1
             hiddenColumns = Set(hiddenColumns.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 })
+            textColumns = Set(textColumns.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 })
         }
         followReferences(dimension, .delete(at: index))
     }
@@ -165,6 +169,7 @@ private struct FakeSheet {
                 cells[row].insert(cells[row].remove(at: from), at: to)
             }
             hiddenColumns = Self.moved(hiddenColumns, count: columnCount, from: from, to: to)
+            textColumns = Self.moved(textColumns, count: columnCount, from: from, to: to)
         }
         followReferences(dimension, .move(from: from, to: to))
     }
@@ -448,6 +453,10 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         try! withSheet(sheet, in: spreadsheet) { $0.hiddenColumns.contains(column) }
     }
 
+    func isTextColumn(_ column: Int, sheet: String, in spreadsheet: SpreadsheetID) -> Bool {
+        try! withSheet(sheet, in: spreadsheet) { $0.textColumns.contains(column) }
+    }
+
     func teacherRenameSheet(_ sheet: String, to title: String, in spreadsheet: SpreadsheetID) {
         try! mutateSheet(sheet, in: spreadsheet) { $0.title = title }
     }
@@ -547,7 +556,8 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         var copy = spreadsheets[index]
         if let error = Self.duplicateTitleError(in: copy.sheets.map(\.title) + sheets.map(\.title)) { throw error }
         for new in sheets {
-            var sheet = FakeSheet(title: new.title, hiddenRows: new.hiddenRows, hiddenColumns: new.hiddenColumns)
+            var sheet = FakeSheet(title: new.title, hiddenRows: new.hiddenRows, hiddenColumns: new.hiddenColumns,
+                                  textColumns: new.textColumns)
             for (row, values) in new.rows.enumerated() {
                 sheet.setRow(values.map(Self.content), at: row)
             }

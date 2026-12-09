@@ -43,15 +43,25 @@ nonisolated enum SheetsJSON {
 
     struct GridData: Decodable {
         /// Google leaves out trailing empty rows, and sends an empty row as `{}`.
-        var rowData: [RowData]?
+        var rowData: [ReadRowData]?
     }
 
-    struct RowData: Codable {
+    /// A row as Google sends it back; `RowData` is the row the adapter sends.
+    struct ReadRowData: Decodable {
+        var values: [ReadCellData]?
+    }
+
+    /// The parts of a cell a read asks for.
+    struct ReadCellData: Decodable {
+        var formattedValue: String?
+        var userEnteredValue: ExtendedValue?
+    }
+
+    struct RowData: Encodable {
         var values: [CellData]?
     }
 
-    struct CellData: Codable {
-        var formattedValue: String?
+    struct CellData: Encodable {
         var userEnteredValue: ExtendedValue?
         var note: String?
         var userEnteredFormat: CellFormat?
@@ -65,19 +75,25 @@ nonisolated enum SheetsJSON {
         var formulaValue: String?
     }
 
-    struct CellFormat: Codable {
+    struct CellFormat: Encodable {
+        var numberFormat: NumberFormat?
         /// Deprecated by Google, but still read by older clients.
         var backgroundColor: Color?
         /// Wins over `backgroundColor`; the Sheets UI stores a fill here.
         var backgroundColorStyle: ColorStyle?
     }
 
-    struct ColorStyle: Codable {
+    struct NumberFormat: Encodable {
+        /// "TEXT" keeps what is typed as text.
+        var type: String
+    }
+
+    struct ColorStyle: Encodable {
         var rgbColor: Color?
     }
 
     /// Each channel from 0 to 1.
-    struct Color: Codable {
+    struct Color: Encodable {
         var red: Double
         var green: Double
         var blue: Double
@@ -143,6 +159,7 @@ nonisolated enum SheetsJSON {
         var moveDimension: MoveDimension?
         var updateDimensionProperties: UpdateDimensionProperties?
         var repeatCell: RepeatCell?
+        var copyPaste: CopyPaste?
         var updateCells: UpdateCells?
     }
 
@@ -199,6 +216,13 @@ nonisolated enum SheetsJSON {
         var range: GridRange
         var cell: CellData
         var fields: String
+    }
+
+    /// Copies `source` onto `destination`; `pasteType` says what: "PASTE_FORMAT" is the formatting only.
+    struct CopyPaste: Encodable {
+        var source: GridRange
+        var destination: GridRange
+        var pasteType: String
     }
 
     struct GridCoordinate: Encodable {

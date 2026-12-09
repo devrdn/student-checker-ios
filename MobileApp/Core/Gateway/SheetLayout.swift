@@ -27,12 +27,22 @@ enum SheetKind: String, CaseIterable, Codable, Sendable {
     var hiddenColumns: Set<Int> {
         self == .journal ? [0, 2] : [0]
     }
+
+    /// Columns of plain text: the Group and Subgroup columns, where a teacher types "21-1".
+    var textColumns: Set<Int> {
+        switch self {
+        case .students: [2, 3]
+        case .journal: [4, 5]
+        case .summary: [2]
+        case .works, .questions: []
+        }
+    }
 }
 
 extension SheetKind {
     /// The sheet as created; `prefix` is the Subject's name when it shares its spreadsheet ("<prefix> - <Sheet>").
     func newSheet(prefix: String?) -> NewSheet {
-        let title = SpreadsheetConnection(spreadsheetID: SpreadsheetID(rawValue: ""), sheetPrefix: prefix).title(of: self)
-        return NewSheet(title: title, rows: headerRows, hiddenRows: hiddenRows, hiddenColumns: hiddenColumns)
+        NewSheet(title: SpreadsheetConnection.title(of: self, prefix: prefix), rows: headerRows,
+                 hiddenRows: hiddenRows, hiddenColumns: hiddenColumns, textColumns: textColumns)
     }
 }
