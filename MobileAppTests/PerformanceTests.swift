@@ -58,6 +58,25 @@ struct PerformanceTests {
         #expect(time < .milliseconds(100), "recording a Defense took \(time)")
     }
 
+    /// Adding a Lab inserts a Summary column and rewrites every Student's Lab Total, so the layout work runs over
+    /// 500 rows and 30 columns with 3000 Defenses on the phone.
+    @Test func addingALabToTheReferenceSubjectUnder300ms() async throws {
+        let s = try await setUp()
+        s.world.sheets.isOffline = false
+        try await s.session.syncNow()
+        let spreadsheet = try #require(s.session.subjects.first?.connection?.spreadsheetID)
+        var added = 0
+        let time = try await medianOfFiveRuns {
+            added += 1
+            _ = try await s.session.addWork(subjectID: s.data.subject.id, name: "Extra \(added)", kind: .lab)
+            await s.session.waitForPushes()
+        }
+        let headers = s.world.sheets.rows(s.world.sheet(.summary), in: spreadsheet)[1]
+        #expect((1...5).allSatisfy { headers.contains("Extra \($0)") })
+        #expect(!s.session.hasPendingChanges(subjectID: s.data.subject.id))
+        #expect(time < .milliseconds(300), "adding a Lab took \(time)")
+    }
+
     @Test func loadingTheWorkingCopyUnder1s() async throws {
         let s = try await setUp()
         try await s.world.store.flush()
