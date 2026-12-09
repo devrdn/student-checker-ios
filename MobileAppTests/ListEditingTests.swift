@@ -30,6 +30,28 @@ struct ListEditingTests {
         #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).dropFirst().count == 1)
     }
 
+    @Test func importingWithoutAGroupIsRefused() async throws {
+        let world = try TestWorld()
+        let (subject, _) = try await world.connectedSubject()
+
+        await #expect(throws: TeacherSessionError.emptyGroup) {
+            try await world.session.importStudents(subjectID: subject.id, fullNames: "Bondar Oksana", group: "  ", subgroup: nil)
+        }
+        #expect(world.session.students(subjectID: subject.id).isEmpty)
+        #expect(world.session.pendingStudentIDs(subjectID: subject.id).isEmpty)
+    }
+
+    @Test func addingAStudentWithoutAGroupIsRefused() async throws {
+        let world = try TestWorld()
+        let (subject, _) = try await world.connectedSubject()
+
+        await #expect(throws: TeacherSessionError.emptyGroup) {
+            try await world.session.addStudent(subjectID: subject.id, fullName: "Bondar Oksana", group: "   ", subgroup: nil)
+        }
+        #expect(world.session.students(subjectID: subject.id).isEmpty)
+        #expect(world.session.pendingStudentIDs(subjectID: subject.id).isEmpty)
+    }
+
     @Test func listEditsNeedConnection() async throws {
         let world = try TestWorld()
         let subject = try world.session.createSubject(name: "Web development")

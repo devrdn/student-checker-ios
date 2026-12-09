@@ -39,7 +39,7 @@ struct ImportStudentsSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Import", action: importList)
-                        .disabled(names.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(names.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isGroupBlank)
                 }
             }
             // Emptying the names after an import must keep its result on screen.
@@ -56,9 +56,15 @@ struct ImportStudentsSheet: View {
         .presentationDetents([.large])
     }
 
+    private var isGroupBlank: Bool {
+        group.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     @ViewBuilder
     private var footer: some View {
-        if let error {
+        if isGroupBlank && addedCount == nil && error == nil {
+            Text("Enter a Group first.")
+        } else if let error {
             Text(error.text)
                 .foregroundStyle(.red)
         } else if let addedCount {

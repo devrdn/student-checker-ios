@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The questions the teacher prepared for one Work: add one at the top, swipe to remove (after a confirmation).
+/// The questions the teacher prepared for one Work: add one at the top, remove with a swipe, a context menu or Edit mode (after a confirmation).
 struct PreparedQuestionsView: View {
     let model: AppModel
     let session: TeacherSession
@@ -34,6 +34,12 @@ struct PreparedQuestionsView: View {
                         .swipeActions {
                             Button("Remove", role: .destructive) { removing = question }
                         }
+                        .contextMenu {
+                            Button("Remove", systemImage: "trash", role: .destructive) { removing = question }
+                        }
+                }
+                .onDelete { offsets in
+                    removing = offsets.first.map { questions[$0] }
                 }
             } footer: {
                 if questions.isEmpty {
@@ -43,6 +49,11 @@ struct PreparedQuestionsView: View {
         }
         .navigationTitle(session.works(subjectID: subjectID).first { $0.id == workID }?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !questions.isEmpty {
+                ToolbarItem(placement: .primaryAction) { EditButton() }
+            }
+        }
         .onChange(of: newQuestion) { actionError = nil }
         .confirmationDialog("Remove this question from the Work?", isPresented: isConfirmingRemoval, titleVisibility: .visible, presenting: removing) { question in
             Button("Remove", role: .destructive) { remove(question) }

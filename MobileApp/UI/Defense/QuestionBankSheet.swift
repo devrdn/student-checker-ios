@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Adds Asked Questions to the Defense: Work's Prepared Questions, or new ones typed here (they join the Work's
 /// questions when the Defense is saved). The sheet stays open while the teacher picks several; Done closes it.
-/// Swiping a Prepared Question away removes it from the Work.
+/// A Prepared Question not yet asked can be removed from the Work by swipe, context menu or Edit mode.
 struct QuestionBankSheet: View {
     let session: TeacherSession
     let subjectID: UUID
@@ -64,6 +64,15 @@ struct QuestionBankSheet: View {
                                 Button("Remove", role: .destructive) { removing = question }
                             }
                         }
+                        .contextMenu {
+                            if !isAsked {
+                                Button("Remove", systemImage: "trash", role: .destructive) { removing = question }
+                            }
+                        }
+                        .deleteDisabled(isAsked)
+                    }
+                    .onDelete { offsets in
+                        removing = offsets.first.map { questions[$0] }
                     }
                     if questions.isEmpty {
                         Text(search.isEmpty ? "No prepared questions for this Work yet." : "No questions match “\(search)”")
@@ -75,6 +84,9 @@ struct QuestionBankSheet: View {
             .navigationTitle("Add Question")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if !questions.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) { EditButton() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     ConfirmButton(action: { dismiss() }) { Text("Done") }
                 }

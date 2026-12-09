@@ -9,6 +9,8 @@ struct AddStudentSheet: View {
     @State private var group = ""
     @State private var subgroup = ""
     @State private var error: UserMessage?
+    /// The error is about the Group, so it shows under the Group fields rather than under the name.
+    @State private var errorIsAboutGroup = false
     @State private var isAdding = false
     @FocusState private var isNameFocused: Bool
 
@@ -20,7 +22,7 @@ struct AddStudentSheet: View {
                         .focused($isNameFocused)
                         .textInputAutocapitalization(.words)
                 } footer: {
-                    if let error {
+                    if let error, !errorIsAboutGroup {
                         Text(error.text)
                             .foregroundStyle(.red)
                     }
@@ -29,6 +31,11 @@ struct AddStudentSheet: View {
                     GroupFields(group: $group, existingGroups: session.groups(subjectID: subjectID))
                     TextField("Subgroup (optional)", text: $subgroup)
                         .autocorrectionDisabled()
+                } footer: {
+                    if let error, errorIsAboutGroup {
+                        Text(error.text)
+                            .foregroundStyle(.red)
+                    }
                 }
             }
             .navigationTitle("Add Student")
@@ -63,6 +70,7 @@ struct AddStudentSheet: View {
                 dismiss()
             } catch {
                 self.error = UserMessage.for(error)
+                errorIsAboutGroup = (error as? TeacherSessionError) == .emptyGroup
                 isAdding = false
             }
         }

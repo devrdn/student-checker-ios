@@ -12,6 +12,8 @@ enum TeacherSessionError: Error, Equatable {
     /// Removing the Student would stall the changes about them that have not reached the spreadsheet yet: their
     /// Journal rows are written from the listed Student.
     case studentHasPendingChanges
+    /// A Student needs a Group: the roster is grouped by it.
+    case emptyGroup
 }
 
 /// The one entry point the UI (and the tests) use: the teacher's Subjects, their lists and Defenses.

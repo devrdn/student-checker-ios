@@ -17,6 +17,8 @@ enum UITestScreen: String {
     case editor
     /// The same, with the editor's question bank open.
     case bank
+    /// The prepared questions of Lab 1 in "Web development".
+    case questions
 }
 
 /// The data the UI tests start from (launch argument `-UITestFakeGateway`, Debug builds only).
@@ -77,7 +79,7 @@ enum UITestSeed {
         let name = switch screen {
         case .roster: "Web development"
         case .emptySubject: "Databases"
-        case .student, .students, .editor, .bank: "Web development"
+        case .student, .students, .editor, .bank, .questions: "Web development"
         case .studentNoWorks: "Databases"
         }
         guard let subject = session.subjects.first(where: { $0.name == name }) else { return [] }
@@ -87,6 +89,9 @@ enum UITestSeed {
             return [.subject(subject.id), .student(subjectID: subject.id, studentID: petrov.id)]
         case .students:
             return [.subject(subject.id), .students(subject.id)]
+        case .questions:
+            guard let lab1 = session.works(subjectID: subject.id).first(where: { $0.name == "Lab 1" }) else { return [.subject(subject.id), .works(subject.id)] }
+            return [.subject(subject.id), .works(subject.id), .questions(subjectID: subject.id, workID: lab1.id)]
         case .studentNoWorks:
             guard let student = session.students(subjectID: subject.id).first else { return [.subject(subject.id)] }
             return [.subject(subject.id), .student(subjectID: subject.id, studentID: student.id)]

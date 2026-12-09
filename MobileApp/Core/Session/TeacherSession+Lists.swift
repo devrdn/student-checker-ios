@@ -7,7 +7,9 @@ extension TeacherSession {
         let state = try connectedState(subjectID)
         let name = normalizedName(fullName)
         guard !name.isEmpty else { throw TeacherSessionError.emptyName }
-        let student = Student(id: UUID(), fullName: name, group: normalizedName(group), subgroup: normalizedSubgroup(subgroup))
+        let group = normalizedName(group)
+        guard !group.isEmpty else { throw TeacherSessionError.emptyGroup }
+        let student = Student(id: UUID(), fullName: name, group: group, subgroup: normalizedSubgroup(subgroup))
         if let existing = state.students.first(where: {
             $0.group == student.group && $0.subgroup == student.subgroup && $0.fullName.caseInsensitiveCompare(name) == .orderedSame
         }) {
@@ -18,10 +20,11 @@ extension TeacherSession {
     }
 
     /// Adds a Student for every line of `fullNames`, skipping blank lines and names already in the same
-    /// Group and Subgroup (ignoring case). Returns only the Students added.
+    /// Group and Subgroup (ignoring case). Returns only the Students added. A blank Group is refused.
     func importStudents(subjectID: UUID, fullNames: String, group: String, subgroup: String?) async throws -> [Student] {
         let state = try connectedState(subjectID)
         let group = normalizedName(group)
+        guard !group.isEmpty else { throw TeacherSessionError.emptyGroup }
         let subgroup = normalizedSubgroup(subgroup)
         var names = state.students.filter { $0.group == group && $0.subgroup == subgroup }.map(\.fullName)
         var added: [Student] = []

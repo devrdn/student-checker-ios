@@ -151,6 +151,75 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Remove Question"].exists)
     }
 
+    // MARK: Lists
+
+    @MainActor
+    func testRemoveAPreparedQuestionInEditMode() throws {
+        let app = launch(arguments: ["-UITestOpen", "questions"])
+        let question = app.staticTexts["What does a PHP session store?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 20))
+        app.buttons["Edit"].tap()
+        let control = app.images["minus.circle.fill"].firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        control.tap()
+        // The control reveals the row's own Remove button; it opens the same confirmation as a swipe.
+        let reveal = app.buttons["Remove"]
+        XCTAssertTrue(reveal.waitForExistence(timeout: 5))
+        reveal.tap()
+        let confirm = app.buttons["Remove"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Remove this question from the Work?"].exists)
+        confirm.tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testBlankNamesAddNothing() throws {
+        let app = launch()
+        let subject = app.staticTexts["Web development"]
+        XCTAssertTrue(subject.waitForExistence(timeout: 20))
+        let subjectsBefore = app.buttons.matching(identifier: "subjectRow").count
+
+        app.buttons["Add Subject"].firstMatch.tap()
+        let subjectName = app.textFields["Name"]
+        XCTAssertTrue(subjectName.waitForExistence(timeout: 5))
+        subjectName.typeText("   \n")
+        XCTAssertTrue(app.navigationBars["New Subject"].exists)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["New Subject"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "subjectRow").count, subjectsBefore)
+
+        app.terminate()
+        let works = launch(arguments: ["-UITestOpen", "questions"])
+        XCTAssertTrue(works.buttons["BackButton"].waitForExistence(timeout: 20))
+        works.buttons["BackButton"].tap()
+        XCTAssertTrue(works.navigationBars["Works"].waitForExistence(timeout: 5))
+        let worksBefore = works.cells.count
+        works.buttons["Add Work"].tap()
+        let workName = works.textFields["Name"]
+        XCTAssertTrue(workName.waitForExistence(timeout: 5))
+        workName.typeText("   \n")
+        XCTAssertTrue(works.navigationBars["Add Work"].exists)
+        works.buttons["Cancel"].tap()
+        XCTAssertTrue(works.navigationBars["Add Work"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(works.cells.count, worksBefore)
+    }
+
+    @MainActor
+    func testImportNeedsAGroup() throws {
+        let app = launch(arguments: ["-UITestOpen", "students"])
+        let add = app.buttons["Add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 20))
+        add.tap()
+        app.buttons["Import List"].tap()
+        let names = app.textViews["Full names"]
+        XCTAssertTrue(names.waitForExistence(timeout: 5))
+        names.tap()
+        names.typeText("Bondar Oksana")
+        XCTAssertFalse(app.buttons["Import"].isEnabled)
+        XCTAssertTrue(app.staticTexts["Enter a Group first."].exists)
+    }
+
     // MARK: Editor
 
     @MainActor

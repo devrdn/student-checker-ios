@@ -101,6 +101,11 @@ struct UserMessageTests {
         #expect(action(TeacherSessionError.studentHasPendingChanges) == nil)
     }
 
+    @Test func missingGroupAsksForOne() {
+        #expect(text(TeacherSessionError.emptyGroup) == "Enter a Group.")
+        #expect(action(TeacherSessionError.emptyGroup) == nil)
+    }
+
     // MARK: Account and other errors
 
     @Test func refusedSheetsAccessOffersSignIn() {
@@ -129,7 +134,7 @@ struct UserMessageTests {
             .emptyName, .duplicateSubjectName, .unknownSubject, .notConnected, .alreadyConnected,
             .secondIndividualWork, .unknownWork, .unknownStudent, .unknownQuestion, .unknownDefense,
             .invalidGrade, .invalidScore, .emptyQuestion, .summaryLayoutDamaged, .hasPendingChanges,
-            .studentHasPendingChanges,
+            .studentHasPendingChanges, .emptyGroup,
         ]
         // The screens prevent these or handle them themselves.
         let handledByScreens: [TeacherSessionError] = [
