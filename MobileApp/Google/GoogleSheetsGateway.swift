@@ -240,16 +240,14 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
 
     /// Stores each grid a batch left. When a read stored another grid for that sheet while the batch was on its way, the
     /// read may have counted the sheet before Google applied the batch, so the counts are no longer known: the sheet is
-    /// forgotten and the next batch on it asks Google first. Only a grid that already equals the batch's result stays.
+    /// forgotten and the next batch on it asks Google first, even when that grid equals the batch's result: the read
+    /// cannot be told apart from one that saw the batch already applied. Only a map that still holds the grid the batch
+    /// was built from takes the result.
     private func update(_ changes: [GridChange], in spreadsheet: SpreadsheetID) {
         sheetMap.withLock { map in
             guard var grids = map[spreadsheet] else { return }
             for change in changes {
-                switch grids[change.title] {
-                case change.before: grids[change.title] = change.after
-                case change.after: break
-                default: grids[change.title] = nil
-                }
+                grids[change.title] = grids[change.title] == change.before ? change.after : nil
             }
             map[spreadsheet] = grids
         }

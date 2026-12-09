@@ -374,6 +374,14 @@ import Testing
         }
     }
 
+    @Test func transportCancellationErrorThrowsCancellation() async throws {
+        transport.enqueue(CancellationError())
+
+        await #expect(throws: CancellationError.self) {
+            try await makeGateway().info(of: spreadsheet)
+        }
+    }
+
     @Test func otherTransportErrorsMapToTemporarilyUnavailable() async throws {
         transport.enqueue(CocoaError(.fileReadUnknown))
 
@@ -1056,17 +1064,52 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func gridCountsAReadSawAfterTheBatchAreKept() async throws {
+    func readDuringTheBatchThatEqualsItsResultIsForgotten() async throws {
         let gateway = makeGateway()
-        // The read saw the append already applied: the 4 rows the batch leaves.
+        // The read saw 4 rows, the batch's result, but it cannot be told whether Google had applied the append, so the
+        // counts are asked again.
         try await appendWhileAReadSees(rowsSeen: 4, gateway: gateway)
+        transport.enqueue(json: Self.gridsJSON([("Students", 1, 4, 4)]))
         transport.enqueue(json: "{}")
 
         try await gateway.batchUpdate([.insert(.rows, at: 4, sheet: "Students")], in: spreadsheet)
 
         let requests = transport.requests
-        try #require(requests.count == 4)
-        #expect(try batch(requests[3]).first?.kind == "appendDimension")
+        try #require(requests.count == 5)
+        #expect(requests[3].httpMethod == "GET")
+        #expect(query("fields", of: requests[3]) == [Self.infoFields])
+        #expect(try batch(requests[4]).first?.kind == "appendDimension")
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func batchOverAForgottenSheetMapLeavesItForgotten() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Students", 1, 3, 4)])
+        let latch = ReplyLatch()
+        transport.enqueue(json: "{}", heldBy: latch)
+        let held = Task {
+            try await gateway.batchUpdate([.insert(.rows, at: 3, sheet: "Students")], in: spreadsheet)
+        }
+        await latch.waitUntilHolding()
+        // Meanwhile a batch is refused, forgets the map, and fails to ask Google for it again.
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "No grid with id: 1"))
+        transport.enqueue(URLError(.notConnectedToInternet))
+        await #expect(throws: GatewayError.offline) {
+            try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "Students")], in: spreadsheet)
+        }
+        latch.release()
+        try await held.value
+        transport.enqueue(json: Self.gridsJSON([("Students", 1, 4, 4)]))
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.insert(.rows, at: 4, sheet: "Students")], in: spreadsheet)
+
+        let requests = transport.requests
+        // Warm-up, the held batch, the refused batch and its failed ask, then the next batch's ask and send.
+        try #require(requests.count == 6)
+        #expect(requests[4].httpMethod == "GET")
+        #expect(query("fields", of: requests[4]) == [Self.infoFields])
+        #expect(try batch(requests[5]).first?.kind == "appendDimension")
     }
 
     @Test func batchRejectedOnceIsResentWithFreshSheetIDs() async throws {
@@ -1089,6 +1132,12 @@ import Testing
         #expect(resent.map(\.kind) == ["updateCells", "appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell"])
         #expect(try updatedSheetIDs(requests[2]) == [9, nil, nil, nil, nil])
         #expect(resent.dropFirst().first?.value == ["sheetId": 9, "dimension": "ROWS", "length": 1])
+        // Every request that names a sheet names the new one.
+        func sheetID(_ value: NSDictionary, _ key: String) -> Int? { (value[key] as? NSDictionary)?["sheetId"] as? Int }
+        #expect(sheetID(resent[2].value, "source") == 9)
+        #expect(sheetID(resent[2].value, "destination") == 9)
+        #expect(sheetID(resent[3].value, "range") == 9)
+        #expect(sheetID(resent[4].value, "range") == 9)
     }
 
     @Test func batchRejectedTwiceThrowsGooglesMessage() async throws {

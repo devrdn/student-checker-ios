@@ -4,8 +4,10 @@ nonisolated enum SheetsRequests {
     typealias SheetGrid = GoogleSheetsGateway.SheetGrid
     typealias GridChange = GoogleSheetsGateway.GridChange
 
-    /// Every `userEnteredFormat` field but `numberFormat`.
-    private static let formatResetFields = [
+    /// Every `userEnteredFormat` field but `numberFormat`, as the Sheets API v4 `CellFormat` reference lists them
+    /// (https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets/cells#CellFormat): a field Google adds
+    /// there is not reset until it is added here.
+    static let formatResetFields = [
         "backgroundColor", "backgroundColorStyle", "borders", "padding", "horizontalAlignment", "verticalAlignment",
         "wrapStrategy", "textDirection", "textFormat", "hyperlinkDisplayType", "textRotation",
     ].map { "userEnteredFormat.\($0)" }.joined(separator: ",")
@@ -99,32 +101,32 @@ nonisolated enum SheetsRequests {
     }
 
     /// One row of `cells` from (`row`, `column`); the parts of each cell in `fields` are written or cleared.
-    static func updateCells(_ sheetId: Int, row: Int, column: Int, cells: [SheetsJSON.CellData],
+    private static func updateCells(_ sheetId: Int, row: Int, column: Int, cells: [SheetsJSON.CellData],
                                     fields: [String]) -> SheetsJSON.Request {
         SheetsJSON.Request(updateCells: SheetsJSON.UpdateCells(
             start: SheetsJSON.GridCoordinate(sheetId: sheetId, rowIndex: row, columnIndex: column),
             rows: [SheetsJSON.RowData(values: cells)], fields: fields.joined(separator: ",")))
     }
 
-    static func hiddenByUser(_ hidden: Bool, _ range: SheetsJSON.DimensionRange) -> SheetsJSON.Request {
+    private static func hiddenByUser(_ hidden: Bool, _ range: SheetsJSON.DimensionRange) -> SheetsJSON.Request {
         SheetsJSON.Request(updateDimensionProperties: SheetsJSON.UpdateDimensionProperties(
             range: range, properties: SheetsJSON.DimensionProperties(hiddenByUser: hidden), fields: "hiddenByUser"))
     }
 
     /// Row or column `index` alone.
-    static func range(_ sheetId: Int, _ dimension: Dimension, _ index: Int) -> SheetsJSON.DimensionRange {
+    private static func range(_ sheetId: Int, _ dimension: Dimension, _ index: Int) -> SheetsJSON.DimensionRange {
         SheetsJSON.DimensionRange(sheetId: sheetId, dimension: name(of: dimension), startIndex: index, endIndex: index + 1)
     }
 
     /// Every cell of row or column `index`.
-    static func gridRange(_ sheetId: Int, _ dimension: Dimension, _ index: Int) -> SheetsJSON.GridRange {
+    private static func gridRange(_ sheetId: Int, _ dimension: Dimension, _ index: Int) -> SheetsJSON.GridRange {
         switch dimension {
         case .rows: SheetsJSON.GridRange(sheetId: sheetId, startRowIndex: index, endRowIndex: index + 1)
         case .columns: SheetsJSON.GridRange(sheetId: sheetId, startColumnIndex: index, endColumnIndex: index + 1)
         }
     }
 
-    static func name(of dimension: Dimension) -> String {
+    private static func name(of dimension: Dimension) -> String {
         switch dimension {
         case .rows: "ROWS"
         case .columns: "COLUMNS"
@@ -133,7 +135,7 @@ nonisolated enum SheetsRequests {
 
     /// Text always goes as a string, so Sheets never reads "21-1" or "1/3" as a date. Empty sends nothing, which
     /// clears the cell when "userEnteredValue" is in the field mask.
-    static func value(of content: CellContent) -> SheetsJSON.ExtendedValue? {
+    private static func value(of content: CellContent) -> SheetsJSON.ExtendedValue? {
         switch content {
         case .empty: nil
         case .text(let text): SheetsJSON.ExtendedValue(stringValue: text)
@@ -175,20 +177,20 @@ nonisolated enum SheetsRequests {
         return SheetsJSON.SheetWithGrid(properties: properties(of: sheet, sheetId: nil), data: [grid])
     }
 
-    static func properties(of sheet: NewSheet, sheetId: Int?) -> SheetsJSON.NewSheetProperties {
+    private static func properties(of sheet: NewSheet, sheetId: Int?) -> SheetsJSON.NewSheetProperties {
         let size = gridSize(of: sheet)
         return SheetsJSON.NewSheetProperties(sheetId: sheetId, title: sheet.title,
                                              gridProperties: SheetsJSON.GridProperties(rowCount: size.rows, columnCount: size.columns))
     }
 
     /// Exactly the sheet's rows by its widest row, and at least one cell, as Google allows no smaller grid.
-    static func gridSize(of sheet: NewSheet) -> (rows: Int, columns: Int) {
+    private static func gridSize(of sheet: NewSheet) -> (rows: Int, columns: Int) {
         (max(sheet.rows.count, 1), max(sheet.rows.map(\.count).max() ?? 0, 1))
     }
 
     /// Rows of text; an empty string sends no value. A cell of a column in `textColumns` is formatted as text, and a
     /// row too short to reach such a column gets empty cells up to it.
-    static func rowData(_ rows: [[String]], textColumns: Set<Int> = []) -> [SheetsJSON.RowData] {
+    private static func rowData(_ rows: [[String]], textColumns: Set<Int> = []) -> [SheetsJSON.RowData] {
         let width = (textColumns.max() ?? -1) + 1
         return rows.map { row in
             let cells = (0..<max(row.count, width)).map { column in
