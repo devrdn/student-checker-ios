@@ -130,7 +130,8 @@ final class TeacherSession {
 
     /// Syncs every connected Subject, going on with the other Subjects when one fails, and keeps each Subject's
     /// outcome as its `syncError` (`refreshSubject(_:)`). Every failure, in Subject order, except those of Subjects
-    /// removed or connected elsewhere meanwhile. Stops at a cancellation and throws `CancellationError` instead.
+    /// removed or connected elsewhere meanwhile. Stops once the task is cancelled and throws `CancellationError`
+    /// instead; a stray `CancellationError` of one Subject is that Subject's transient failure (`syncFailure(_:)`).
     func syncEverySubject() async throws(CancellationError) -> [any Error] {
         var failures: [any Error] = []
         for subjectID in copy.subjects.map(\.subject.id) {
@@ -139,7 +140,7 @@ final class TeacherSession {
             do {
                 try await refreshSubject(subjectID)
             } catch {
-                if Self.isCancellation(error) { throw CancellationError() }
+                if Task.isCancelled { throw CancellationError() }
                 if isSubject(subjectID, connectedTo: connection) { failures.append(error) }
             }
         }
@@ -170,19 +171,19 @@ final class TeacherSession {
         return state.subject.connection == connection
     }
 
-    /// Syncs one Subject (pull to refresh, connecting) and keeps the outcome as its `syncError`; rethrows a failure.
-    /// A cancelled sync rethrows without touching the `syncError`. Waits for the sync gate, so it must never run
-    /// inside work the gate already runs.
+    /// Syncs one Subject (pull to refresh, connecting) and keeps the outcome as its `syncError`; throws a failure as
+    /// `syncFailure(_:)` gives it, so a stray `CancellationError` is stored and thrown as `.temporarilyUnavailable`.
+    /// A cancelled sync rethrows its error untouched and leaves the `syncError` as it was. Waits for the sync gate, so
+    /// it must never run inside work the gate already runs.
     func refreshSubject(_ subjectID: UUID) async throws {
         let connection = (try? subjectState(subjectID))?.subject.connection
         do {
             try await syncSubject(subjectID)
             setSyncError(nil, subjectID: subjectID)
         } catch {
-            if !Self.isCancellation(error) {
-                setSyncError(error, subjectID: subjectID, syncedConnection: connection)
-            }
-            throw error
+            guard let failure = Self.syncFailure(error) else { throw error }
+            setSyncError(failure, subjectID: subjectID, syncedConnection: connection)
+            throw failure
         }
     }
 

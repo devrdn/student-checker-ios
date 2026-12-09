@@ -33,7 +33,9 @@ extension TeacherSession {
             do {
                 try await push(subjectID: subjectID)
             } catch {
-                failure = error
+                // A stray cancellation is a failure that may go away; a cancelled push stays a `CancellationError`,
+                // which applies nothing.
+                failure = Self.syncFailure(error) ?? CancellationError()
             }
             let outcome = PushOutcome(subjectID: subjectID, connection: connection, failure: failure)
             for outcome in backgroundPushes.ended(outcome) { applyPushOutcome(outcome) }
@@ -55,7 +57,8 @@ extension TeacherSession {
 
     /// The outcome of a push after a change, nil `failure` for one that succeeded: it becomes `lastSyncError` and the
     /// Subject's sync error, and a retryable failure starts the retries. Applies nothing when the Subject was removed
-    /// or connected elsewhere since the change, or when the push was cancelled.
+    /// or connected elsewhere since the change, or when the push was cancelled (`failure` is a `CancellationError`
+    /// only then: a stray one arrives as `.temporarilyUnavailable`, `syncFailure(_:)`).
     private func applyPushOutcome(_ outcome: PushOutcome) {
         guard isSubject(outcome.subjectID, connectedTo: outcome.connection),
               !(outcome.failure is CancellationError) else { return }

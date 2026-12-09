@@ -31,15 +31,6 @@ struct BackgroundPushTests {
         Array(world.sheets.rows(world.sheet(.journal), in: classroom.spreadsheet).dropFirst())
     }
 
-    /// Yields to the session's tasks until `condition` holds; records an issue if it never does.
-    private func until(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
-        for _ in 0..<10_000 {
-            if condition() { return }
-            await Task.yield()
-        }
-        Issue.record("The condition never held", sourceLocation: sourceLocation)
-    }
-
     @Test func recordDefenseReturnsBeforeThePushFinishes() async throws {
         let world = try TestWorld()
         let session = world.session
@@ -98,7 +89,7 @@ struct BackgroundPushTests {
         let readsBefore = world.sheets.readCount
         try await record(in: a, session)
         // Removed once the push has started reading, so the push fails on the Subject it no longer finds.
-        await until { world.sheets.readCount > readsBefore }
+        await yieldUntil { world.sheets.readCount > readsBefore }
         try session.removeSubject(subjectID: a.subject.id, discardingPendingChanges: true)
         await session.waitForPushes()
 
@@ -181,11 +172,28 @@ struct BackgroundPushTests {
 
         let readsBefore = world.sheets.readCount
         let task = Task { try await session.refreshSubject(a.subject.id) }
-        await until { world.sheets.readCount > readsBefore }
+        await yieldUntil { world.sheets.readCount > readsBefore }
         task.cancel()
         let result = await task.result
 
         #expect(throws: CancellationError.self) { try result.get() }
+        #expect(session.syncError(subjectID: a.subject.id) == nil)
+    }
+
+    @Test func cancelledRefreshFailingWithAnotherErrorLeavesNoSyncError() async throws {
+        let world = try TestWorld()
+        let session = world.session
+        let a = try await classroom(world)
+        // Once the refresh is cancelled, its requests fail as if the network had gone, not with a cancellation.
+        world.sheets.failsCancelledRequestsWith = .offline
+
+        let readsBefore = world.sheets.readCount
+        let task = Task { try await session.refreshSubject(a.subject.id) }
+        await yieldUntil { world.sheets.readCount > readsBefore }
+        task.cancel()
+        let result = await task.result
+
+        #expect(throws: (any Error).self) { try result.get() }
         #expect(session.syncError(subjectID: a.subject.id) == nil)
     }
 
@@ -196,7 +204,7 @@ struct BackgroundPushTests {
 
         let readsBefore = world.sheets.readCount
         let task = Task { try await session.refreshSubject(a.subject.id) }
-        await until { world.sheets.readCount > readsBefore }
+        await yieldUntil { world.sheets.readCount > readsBefore }
         // In the same turn: the refresh's next request fails, after the Subject was disconnected.
         try session.disconnect(subjectID: a.subject.id)
         world.sheets.requestErrors[a.spreadsheet] = .permissionDenied

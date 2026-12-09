@@ -34,6 +34,9 @@ import UIKit
     /// token work runs one call at a time and a forced refresh never overlaps Google Sign-In's own
     /// `refreshTokensIfNeeded`, which keeps a queue of its own that the forced refresh does not join.
     @ObservationIgnored private var lastTokenWork: Task<String, any Error>?
+    /// The forced refresh queued or running, shared by every forced call made meanwhile: several requests refused with
+    /// a 401 at once need one new token, not one refresh each. No single caller cancels it.
+    @ObservationIgnored private var forcedRefresh: Task<String, any Error>?
     /// How many times the teacher signed out. A restore keeps the user it restored only if this did not change while
     /// it ran, so a Sign Out during a restore is not undone by it.
     @ObservationIgnored private var signOuts = 0
@@ -78,20 +81,37 @@ import UIKit
         state = .signedOut
     }
 
-    /// A valid access token, refreshed if needed, or with `forceRefresh` even if it has not expired. Throws only
-    /// `GatewayError`: `.notSignedIn` when signed out or when Google says the sign-in is dead (the teacher is then
-    /// signed out), `.offline` when Google cannot be reached, `.temporarilyUnavailable` for any other failure.
+    /// A valid access token, refreshed if needed, or with `forceRefresh` even if it has not expired. Throws
+    /// `CancellationError` when the caller was cancelled before its work started, otherwise only `GatewayError`:
+    /// `.notSignedIn` when signed out or when Google says the sign-in is dead (the teacher is then signed out),
+    /// `.offline` when Google cannot be reached, `.temporarilyUnavailable` for any other failure.
     ///
-    /// Calls run one at a time, each after the previous one has ended, whatever its outcome.
+    /// Calls run one at a time, each after the previous one has ended, whatever its outcome. A caller cancelled while
+    /// its work waits for its turn skips that work; later calls still wait for its turn to pass. A forced call made
+    /// while a forced refresh is queued or running shares that refresh instead of queueing another.
     func accessToken(forceRefresh: Bool = false) async throws -> String {
         guard state != .notConfigured else { throw GatewayError.notSignedIn }
+        if forceRefresh, let forcedRefresh {
+            return try await forcedRefresh.value
+        }
         let earlier = lastTokenWork
         let work = Task {
+            defer { if forceRefresh { self.forcedRefresh = nil } }
             _ = await earlier?.result
+            try Task.checkCancellation()
             return try await self.currentToken(forceRefresh: forceRefresh)
         }
         lastTokenWork = work
-        return try await work.value
+        if forceRefresh {
+            // Shared from now until it ends, so it is not cancelled with the caller that started it.
+            forcedRefresh = work
+            return try await work.value
+        }
+        return try await withTaskCancellationHandler {
+            try await work.value
+        } onCancel: {
+            work.cancel()
+        }
     }
 
     /// Signs the teacher out when `token`, an access token Google Sheets refused although it was just refreshed for

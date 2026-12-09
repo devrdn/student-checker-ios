@@ -328,6 +328,12 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     /// Every gateway call on a spreadsheet listed here throws its error before it applies or reads anything; the
     /// other spreadsheets answer as usual.
     var requestErrors: [SpreadsheetID: GatewayError] = [:]
+    /// Every gateway call on a spreadsheet listed here throws `CancellationError` before it applies or reads anything,
+    /// though the calling task is not cancelled (a stray cancellation, such as a `URLError.cancelled` of its own).
+    var cancelsRequests: Set<SpreadsheetID> = []
+    /// When set, a request of a cancelled task throws this instead of `CancellationError` (a request that fails in
+    /// another way once its task is cancelled).
+    var failsCancelledRequestsWith: GatewayError?
     /// One entry per reading request, in order: the titles of the sheets it read joined with ", " (`""` for `info`).
     private(set) var reads: [String] = []
     /// For each mutating request that applied, the titles of the sheets it changed.
@@ -515,11 +521,12 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     // MARK: Internals
 
     /// Every gateway call starts like a network call: other callers may run, then the connection is checked.
-    /// A request of a cancelled task fails with `CancellationError`, as a network request of a cancelled task fails.
-    /// `spreadsheet` is the one the call works on (nil when it creates one).
+    /// A request of a cancelled task fails with `CancellationError` (or `failsCancelledRequestsWith`), as a network
+    /// request of a cancelled task fails. `spreadsheet` is the one the call works on (nil when it creates one).
     private func connect(_ spreadsheet: SpreadsheetID?) async throws {
         await Task.yield()
-        try Task.checkCancellation()
+        if Task.isCancelled { throw failsCancelledRequestsWith ?? CancellationError() }
+        if let spreadsheet, cancelsRequests.contains(spreadsheet) { throw CancellationError() }
         if isOffline { throw GatewayError.offline }
         if let spreadsheet, let error = requestErrors[spreadsheet] { throw error }
         if let error = nextRequestError {

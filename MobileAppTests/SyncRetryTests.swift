@@ -30,22 +30,13 @@ import Testing
         }
 
         func until(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
-            await SyncRetryTests.until(condition, sourceLocation: sourceLocation)
+            await yieldUntil(condition, sourceLocation: sourceLocation)
         }
     }
 
     /// Lets the session's sync loop run until it waits in the sleeper or has stopped.
     private static func settle(_ session: TeacherSession, _ sleeper: ManualSleeper) async {
-        await until { !session.isSyncLoopRunning || sleeper.isWaiting }
-    }
-
-    /// Yields to the loop until `condition` holds; records an issue if it never does.
-    private static func until(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
-        for _ in 0..<10_000 {
-            if condition() { return }
-            await Task.yield()
-        }
-        Issue.record("The condition never held", sourceLocation: sourceLocation)
+        await yieldUntil { !session.isSyncLoopRunning || sleeper.isWaiting }
     }
 
     private func setUp() async throws -> Setup {
@@ -424,13 +415,65 @@ import Testing
         // In the same turn: the loop's task runs first and takes the sync gate for A, so B's push queues behind A's
         // sync and fails while the loop is still syncing (before B's own sync, which queues after the push).
         _ = try await session.recordDefense(subjectID: b.subject.id, workID: work.id, studentID: student.id, questions: [], grade: 7, note: "")
-        await Self.until { world.sheets.readCount > readsBefore }
+        await yieldUntil { world.sheets.readCount > readsBefore }
         await Self.settle(session, sleeper)
 
         #expect(sleeper.requested == seconds(5))
         #expect(sleeper.isWaiting)
         #expect(world.sheets.readCount - readsBefore == readsPerSyncOfA)
         #expect(session.hasPendingChanges(subjectID: b.subject.id))
+    }
+
+    @Test func strayCancellationIsATransientFailure() async throws {
+        let sleeper = ManualSleeper()
+        let world = try TestWorld(sleep: { try await sleeper.sleep(for: $0) })
+        let session = world.session
+        let a = try await world.connectedSubject("Web development", students: [["", "Shevchenko Taras", "21-1"]], works: [["", "Lab 1", "Lab"]])
+        let b = try await world.connectedSubject("Databases", students: [["", "Antonenko Ivan", "21-2"]], works: [["", "Lab 1", "Lab"]])
+        // A's requests fail with a cancellation of their own (a stray `URLError.cancelled`), though nothing cancelled
+        // the sync.
+        world.sheets.cancelsRequests = [a.spreadsheet]
+        world.sheets.teacherAppendRow(["", "Bondarenko Olena", "21-2"], sheet: world.sheet(.students), in: b.spreadsheet)
+
+        session.requestSync()
+        await Self.settle(session, sleeper)
+
+        #expect(session.syncError(subjectID: a.subject.id) as? GatewayError == .temporarilyUnavailable)
+        #expect(session.lastSyncError as? GatewayError == .temporarilyUnavailable)
+        #expect(session.students(subjectID: b.subject.id).map(\.fullName).contains("Bondarenko Olena"))
+        #expect(sleeper.requested == seconds(5))
+    }
+
+    @Test func pushFailingForASyncedSubjectDuringACleanPassStillWaits() async throws {
+        let sleeper = ManualSleeper()
+        let world = try TestWorld(sleep: { try await sleeper.sleep(for: $0) })
+        let session = world.session
+        let a = try await world.connectedSubject("Web development", students: [["", "Shevchenko Taras", "21-1"]], works: [["", "Lab 1", "Lab"]])
+        _ = try await world.connectedSubject("Databases", students: [["", "Antonenko Ivan", "21-2"]], works: [["", "Lab 1", "Lab"]])
+        _ = try await world.connectedSubject("Algorithms", students: [["", "Kovalenko Maria", "21-3"]], works: [["", "Lab 1", "Lab"]])
+        let student = try #require(session.students(subjectID: a.subject.id).first)
+        let work = try #require(session.works(subjectID: a.subject.id).first)
+        // One sync of a Subject, measured on A's own; the three Subjects' syncs read alike.
+        let readsBeforeA = world.sheets.readCount
+        try await session.refreshSubject(a.subject.id)
+        let readsPerSync = world.sheets.readCount - readsBeforeA
+        #expect(readsPerSync > 0)
+
+        let readsBefore = world.sheets.readCount
+        session.requestSync()
+        // A's last read has come back. In that same turn A's sync ended and B's sync took the sync gate and sent its
+        // first request; once that request has come back too, B can end its sync before a push queued now reaches the
+        // gate.
+        await yieldUntil { world.sheets.readCount - readsBefore >= readsPerSync }
+        // A's spreadsheet goes out of reach: the push of A's change queues behind B's sync, ahead of C's, and fails
+        // while the pass goes on. Every Subject's sync in the pass succeeds.
+        world.sheets.requestErrors[a.spreadsheet] = .offline
+        _ = try await session.recordDefense(subjectID: a.subject.id, workID: work.id, studentID: student.id, questions: [], grade: 7, note: "")
+        await Self.settle(session, sleeper)
+
+        #expect(sleeper.requested == seconds(5))
+        #expect(session.lastSyncError == nil)
+        #expect(session.hasPendingChanges(subjectID: a.subject.id))
     }
 
     @Test func requestDuringASyncDoesNotSyncAgainInTheBackground() async throws {

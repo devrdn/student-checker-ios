@@ -103,10 +103,14 @@ extension TeacherSession {
         (error as? GatewayError)?.isRetryable == true
     }
 
-    /// The failure comes from a cancelled sync: a `CancellationError`, or any error once the current task is cancelled
-    /// (its requests may fail in other ways then). A cancelled sync stores no error.
-    static func isCancellation(_ error: any Error) -> Bool {
-        error is CancellationError || Task.isCancelled
+    /// The failure a sync or push that failed with `error` stores and shows: nil once the current task is cancelled,
+    /// whatever the error (its requests may fail in other ways then), since a cancelled sync stores no error. A
+    /// `CancellationError` of a task nobody cancelled (a stray `URLError.cancelled`) may go away by itself, so it
+    /// counts as `GatewayError.temporarilyUnavailable`. Any other error is itself.
+    static func syncFailure(_ error: any Error) -> (any Error)? {
+        if Task.isCancelled { return nil }
+        if error is CancellationError { return GatewayError.temporarilyUnavailable }
+        return error
     }
 
     /// What `lastSyncError` shows after syncing every Subject: a failure the teacher must fix before one that may go

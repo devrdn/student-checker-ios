@@ -15,7 +15,7 @@ struct BackgroundPushesTests {
         pushes.started()
         pushes.started()
         let waiter = Task { await pushes.waitForAll().map(\.subjectID) }
-        for _ in 0..<10_000 where pushes.waiterCount == 0 { await Task.yield() }
+        await yieldUntil { pushes.waiterCount > 0 }
         #expect(pushes.waiterCount == 1)
 
         #expect(pushes.ended(outcome(a)).isEmpty)
