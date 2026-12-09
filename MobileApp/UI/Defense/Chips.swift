@@ -52,8 +52,8 @@ extension View {
     }
 }
 
-/// The score of one Asked Question: ten round chips 1–10 in a row that wraps. Smaller than the Grade chips (the score
-/// is the lesser choice) but never below the 44 pt touch target.
+/// The score of one Asked Question: ten round chips 1–10 in a row that wraps. The same size as the Grade chips, with a
+/// lighter font; never below the 44 pt touch target.
 struct ScoreChips: View {
     @Binding var score: Int?
     @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 44

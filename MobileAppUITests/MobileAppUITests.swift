@@ -146,6 +146,9 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["This Student is no longer in the spreadsheet."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["saveDefense"].exists)
         XCTAssertFalse(app.buttons["Add Question"].exists)
+        // The questions are there to read, with nothing to remove.
+        XCTAssertTrue(app.staticTexts["What does a PHP session store?"].exists)
+        XCTAssertFalse(app.buttons["Remove Question"].exists)
     }
 
     // MARK: Editor

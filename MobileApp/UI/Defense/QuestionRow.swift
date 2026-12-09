@@ -7,7 +7,8 @@ struct QuestionRow: View {
     @Binding var question: DraftQuestion
     /// Points out an unmarked question once the teacher has tried to save.
     let flagsUnmarked: Bool
-    let remove: () -> Void
+    /// Removes the question; nil (a read-only Defense) draws no remove button.
+    let remove: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private enum Choice: Hashable {
@@ -19,15 +20,17 @@ struct QuestionRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(question.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: remove) {
-                    Image(systemName: "minus.circle.fill")
-                        .foregroundStyle(.red)
-                        .imageScale(.large)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(.rect)
+                if let remove {
+                    Button(action: remove) {
+                        Image(systemName: "minus.circle.fill")
+                            .foregroundStyle(.red)
+                            .imageScale(.large)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove Question")
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Remove Question")
             }
             Picker("Result", selection: choice) {
                 if typeSize.isAccessibilitySize {

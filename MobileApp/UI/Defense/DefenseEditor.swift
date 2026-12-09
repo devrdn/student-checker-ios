@@ -84,7 +84,7 @@ struct DefenseEditor: View {
                 }
                 Section {
                     ForEach($draft.questions) { $question in
-                        QuestionRow(question: $question, flagsUnmarked: showsProblems) { removeQuestion(question.id) }
+                        QuestionRow(question: $question, flagsUnmarked: showsProblems, remove: isReadOnly ? nil : { removeQuestion(question.id) })
                             .disabled(isReadOnly)
                             .swipeActions {
                                 // A disabled row still swipes: a read-only draft offers nothing to remove.
