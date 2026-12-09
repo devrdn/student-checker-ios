@@ -393,13 +393,18 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         }
     }
 
-    /// Stores each grid a batch left, unless something stored a newer grid for that sheet while the batch was on its way:
-    /// that one counts what Google holds after the teacher's own changes, so it stays.
+    /// Stores each grid a batch left. When a read stored another grid for that sheet while the batch was on its way, the
+    /// read may have counted the sheet before Google applied the batch, so the counts are no longer known: the sheet is
+    /// forgotten and the next batch on it asks Google first. Only a grid that already equals the batch's result stays.
     private func update(_ changes: [GridChange], in spreadsheet: SpreadsheetID) {
         sheetMap.withLock { map in
             guard var grids = map[spreadsheet] else { return }
-            for change in changes where grids[change.title] == change.before {
-                grids[change.title] = change.after
+            for change in changes {
+                switch grids[change.title] {
+                case change.before: grids[change.title] = change.after
+                case change.after: break
+                default: grids[change.title] = nil
+                }
             }
             map[spreadsheet] = grids
         }
