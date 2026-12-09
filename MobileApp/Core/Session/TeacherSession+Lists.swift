@@ -67,6 +67,21 @@ extension TeacherSession {
         }
     }
 
+    /// Removes the Student from the list and queues the removal of their Students row and Summary row. Their
+    /// Defenses stay on the phone and in the Journal; the phone keeps the Student's name while it holds any of them
+    /// (`removedStudents(subjectID:)`). Refused while changes about the Student wait to reach the spreadsheet
+    /// (`pendingStudentIDs(subjectID:)`): their Journal rows are written from the listed Student.
+    func removeStudent(subjectID: UUID, studentID: UUID) async throws {
+        let state = try connectedState(subjectID)
+        guard state.students.contains(where: { $0.id == studentID }) else { throw TeacherSessionError.unknownStudent }
+        guard !pendingStudentIDs(subjectID: subjectID).contains(studentID) else { throw TeacherSessionError.studentHasPendingChanges }
+        commitAndPush(subjectID: subjectID, [.deleteStudent(studentID)]) { state in
+            let listed = state.students
+            state.students.removeAll { $0.id == studentID }
+            state.keepRemovedStudents(formerlyListed: listed)
+        }
+    }
+
     // MARK: Helpers
 
     /// The spreadsheet is the master copy of the lists, so they are edited only while it is connected.

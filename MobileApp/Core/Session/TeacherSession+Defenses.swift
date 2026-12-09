@@ -17,7 +17,8 @@ struct AskedQuestionInput: Equatable {
 struct DefenseRecord: Identifiable, Equatable {
     let id: UUID
     let studentID: UUID
-    /// Empty when a pull removed the Student (`isStudentListed` is false).
+    /// A removed Student's (`isStudentListed` false) is the name the phone kept, empty when it kept none (removed
+    /// before version 2).
     let studentName: String
     let isStudentListed: Bool
     let workID: UUID
@@ -102,14 +103,18 @@ extension TeacherSession {
 
     /// Removes a Defense and its Journal row; the Student's other Defenses of the Work are renumbered. Refused,
     /// like an edit, while the Work is gone from the list, since the renumbered Journal rows could not be written.
-    /// A Defense whose Student a pull removed queues only its Journal row's removal: the Student's other Defenses
-    /// cannot be written without the Student, so they are not renumbered.
+    /// A Defense whose Student was removed queues only its Journal row's removal: the Student's other Defenses
+    /// cannot be written without the Student, so they are not renumbered. The Student's last Defense takes their
+    /// kept name with it.
     func deleteDefense(id: UUID) async throws {
         let (subjectID, defense) = try defenseLocation(id)
         let state = try subjectState(subjectID)
         guard state.works.contains(where: { $0.id == defense.workID }) else { throw TeacherSessionError.unknownWork }
         guard state.students.contains(where: { $0.id == defense.studentID }) else {
-            commitAndPush(subjectID: subjectID, [.deleteJournal(id)]) { $0.defenses.removeAll { $0.id == id } }
+            commitAndPush(subjectID: subjectID, [.deleteJournal(id)]) {
+                $0.defenses.removeAll { $0.id == id }
+                $0.keepRemovedStudents()
+            }
             return
         }
         let remaining = state.defenses.filter {
@@ -190,16 +195,18 @@ extension TeacherSession {
     }
 
     private func record(of defense: Defense, in state: SubjectState) -> DefenseRecord {
-        let student = state.students.first { $0.id == defense.studentID }
+        let (student, isListed) = state.defenseStudent(defense.studentID)
         let sameStudentAndWork = state.defenses.filter { $0.studentID == defense.studentID && $0.workID == defense.workID }
-        return record(of: defense, student: student, attempt: DefenseRules.attemptNumbers(of: sameStudentAndWork)[defense.id] ?? 1)
+        return record(of: defense, student: student, isStudentListed: isListed,
+                      attempt: DefenseRules.attemptNumbers(of: sameStudentAndWork)[defense.id] ?? 1)
     }
 
-    /// `student` is the Defense's Student, nil when a pull removed them; `attempt` its number among the Student's
-    /// Defenses of the Work.
-    func record(of defense: Defense, student: Student?, attempt: Int) -> DefenseRecord {
+    /// `student` and `isStudentListed` as `SubjectState.defenseStudent` gives them; `attempt` the Defense's number
+    /// among the Student's Defenses of the Work.
+    func record(of defense: Defense, student: Student?, isStudentListed: Bool, attempt: Int) -> DefenseRecord {
         DefenseRecord(
-            id: defense.id, studentID: defense.studentID, studentName: student?.fullName ?? "", isStudentListed: student != nil, workID: defense.workID,
+            id: defense.id, studentID: defense.studentID, studentName: student?.fullName ?? "", isStudentListed: isStudentListed,
+            workID: defense.workID,
             date: DefenseRules.day(defense.recordedAt, in: timeZone), attempt: attempt,
             recordedAt: defense.recordedAt, value: summaryText(of: defense),
             askedQuestions: defense.askedQuestions, grade: defense.grade, note: defense.note
@@ -214,5 +221,14 @@ extension TeacherSession {
         case .text(let text): text
         case .empty, .formula: ""
         }
+    }
+}
+
+extension SubjectState {
+    /// The Student a Defense names, and whether they are listed. A removed Student is as the phone kept them, nil
+    /// when it kept nothing of them (removed before version 2).
+    func defenseStudent(_ id: UUID) -> (student: Student?, isListed: Bool) {
+        if let listed = students.first(where: { $0.id == id }) { return (listed, true) }
+        return (removedStudents.first { $0.id == id }, false)
     }
 }

@@ -89,15 +89,16 @@ extension TeacherSession {
         }
     }
 
-    /// The Students that changes waiting to reach the spreadsheet are about: their Students row, a Summary cell of
-    /// theirs, or the Journal row of one of their Defenses.
+    /// The Students that changes waiting to reach the spreadsheet are about: their Students row (written or
+    /// removed), a Summary cell of theirs, or the Journal row of one of their Defenses. A Student whose removal waits
+    /// is no longer listed, so it never stops `removeStudent` itself.
     func pendingStudentIDs(subjectID: UUID) -> Set<UUID> {
         guard let state = try? subjectState(subjectID) else { return [] }
         var students = Set<UUID>()
         var journalRows = Set<UUID>()
         for operation in state.outbox {
             switch operation {
-            case .upsertStudent(let id), .refreshSummaryCell(studentID: let id, workID: _):
+            case .upsertStudent(let id), .deleteStudent(let id), .refreshSummaryCell(studentID: let id, workID: _):
                 students.insert(id)
             case .upsertJournal(let defenseID):
                 journalRows.insert(defenseID)
@@ -118,18 +119,32 @@ extension TeacherSession {
     /// spreadsheet that still has Defenses of the Student, in the order of their first Defense.
     func studentDefenses(subjectID: UUID, studentID: UUID) -> [WorkDefenses] {
         guard let state = try? subjectState(subjectID) else { return [] }
-        let student = state.students.first { $0.id == studentID }
+        let (student, isListed) = state.defenseStudent(studentID)
         var byWork: [UUID: [DefenseRecord]] = [:]
         var workOrder: [UUID] = []
         for defense in DefenseRules.orderedByRecording(state.defenses.filter { $0.studentID == studentID }) {
             let attempt = (byWork[defense.workID]?.count ?? 0) + 1
             if attempt == 1 { workOrder.append(defense.workID) }
-            byWork[defense.workID, default: []].append(record(of: defense, student: student, attempt: attempt))
+            byWork[defense.workID, default: []].append(record(of: defense, student: student, isStudentListed: isListed, attempt: attempt))
         }
         let works = rosterWorks(subjectID: subjectID)
         let listed = Set(works.map(\.id))
         return works.map { WorkDefenses(workID: $0.id, work: $0, defenses: byWork[$0.id] ?? []) }
             + workOrder.filter { !listed.contains($0) }.map { WorkDefenses(workID: $0, work: nil, defenses: byWork[$0] ?? []) }
+    }
+
+    /// The Students no longer listed whose Defenses the phone still holds, by surname, as the phone kept them. One
+    /// removed before version 2 was not kept: their `fullName` and `group` are empty.
+    func removedStudents(subjectID: UUID) -> [Student] {
+        guard let state = try? subjectState(subjectID) else { return [] }
+        let listed = Set(state.students.map(\.id))
+        let kept = Dictionary(state.removedStudents.map { ($0.id, $0) }) { first, _ in first }
+        var seen = Set<UUID>()
+        var removed: [Student] = []
+        for defense in state.defenses where !listed.contains(defense.studentID) && seen.insert(defense.studentID).inserted {
+            removed.append(kept[defense.studentID] ?? Student(id: defense.studentID, fullName: "", group: "", subgroup: nil))
+        }
+        return removed.sortedBySurname()
     }
 }
 

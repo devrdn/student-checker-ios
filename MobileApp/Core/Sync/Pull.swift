@@ -21,8 +21,9 @@ extension TeacherSession {
 
     /// Replaces the Subject's Students, Works and Prepared Questions with what the spreadsheet holds,
     /// writing IDs for hand-added rows back into it, then lays out the Summary for them. Ends the pair if its
-    /// Work is gone. Throws `summaryLayoutDamaged`, writing nothing into the Summary, when its header rows are not
-    /// where the app put them.
+    /// Work is gone. A Student the spreadsheet no longer lists is kept among the removed Students while the phone
+    /// holds Defenses of theirs; one it lists again leaves them. Throws `summaryLayoutDamaged`, writing nothing into
+    /// the Summary, when its header rows are not where the app put them.
     /// Call only while holding `syncGate`.
     func pullLists(subjectID: UUID) async throws {
         guard let connection = try subjectState(subjectID).subject.connection else { throw TeacherSessionError.notConnected }
@@ -71,9 +72,11 @@ extension TeacherSession {
         guard (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
         commit {
             let index = $0.indexOfSubject(subjectID)
+            let listed = $0.subjects[index].students
             $0.subjects[index].students = students
             $0.subjects[index].works = works
             $0.subjects[index].questions = questions
+            $0.subjects[index].keepRemovedStudents(formerlyListed: listed)
             // A pair on a Work the teacher removed can record nothing more.
             if let pair = $0.pair, pair.subjectID == subjectID, !works.contains(where: { $0.id == pair.workID }) {
                 $0.pair = nil

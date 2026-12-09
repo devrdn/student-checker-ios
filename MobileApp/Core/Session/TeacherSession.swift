@@ -9,6 +9,9 @@ enum TeacherSessionError: Error, Equatable {
     case summaryLayoutDamaged
     /// Removing the Subject would lose changes that have not reached its spreadsheet yet.
     case hasPendingChanges
+    /// Removing the Student would stall the changes about them that have not reached the spreadsheet yet: their
+    /// Journal rows are written from the listed Student.
+    case studentHasPendingChanges
 }
 
 /// The one entry point the UI (and the tests) use: the teacher's Subjects, their lists and Defenses.

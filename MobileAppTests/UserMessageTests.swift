@@ -96,6 +96,11 @@ struct UserMessageTests {
         #expect(action(TeacherSessionError.notConnected) == nil)
     }
 
+    @Test func studentWithPendingChangesAsksToSyncFirst() {
+        #expect(text(TeacherSessionError.studentHasPendingChanges) == "Sync this Student's Defenses first.")
+        #expect(action(TeacherSessionError.studentHasPendingChanges) == nil)
+    }
+
     // MARK: Account and other errors
 
     @Test func refusedSheetsAccessOffersSignIn() {
@@ -124,6 +129,7 @@ struct UserMessageTests {
             .emptyName, .duplicateSubjectName, .unknownSubject, .notConnected, .alreadyConnected,
             .secondIndividualWork, .unknownWork, .unknownStudent, .unknownQuestion, .unknownDefense,
             .noPair, .invalidGrade, .invalidScore, .emptyQuestion, .summaryLayoutDamaged, .hasPendingChanges,
+            .studentHasPendingChanges,
         ]
         // The screens prevent these or handle them themselves.
         let handledByScreens: [TeacherSessionError] = [

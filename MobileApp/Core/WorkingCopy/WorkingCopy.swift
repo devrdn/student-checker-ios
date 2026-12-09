@@ -5,6 +5,8 @@ import Foundation
 nonisolated enum OutboxOperation: Codable, Equatable, Sendable {
     case upsertStudent(UUID), upsertWork(UUID), upsertQuestion(UUID), deleteQuestion(UUID),
          upsertJournal(UUID), deleteJournal(UUID), refreshSummaryCell(studentID: UUID, workID: UUID)
+    /// The teacher removed the Student in the app: their Students row and Summary row go (version 2 on).
+    case deleteStudent(UUID)
 }
 
 nonisolated struct SubjectState: Codable, Equatable, Sendable {
@@ -14,15 +16,20 @@ nonisolated struct SubjectState: Codable, Equatable, Sendable {
     var questions: [PreparedQuestion] = []
     var defenses: [Defense] = []
     var outbox: [OutboxOperation] = []
+    /// Students who left the list (removed in the app, or by hand in the spreadsheet and found by a pull) while the
+    /// phone holds Defenses of theirs, as they were when they left; kept up by `keepRemovedStudents(formerlyListed:)`.
+    /// A Student removed before version 2 is not among them.
+    var removedStudents: [Student] = []
 
     init(subject: Subject, students: [Student] = [], works: [Work] = [], questions: [PreparedQuestion] = [],
-         defenses: [Defense] = [], outbox: [OutboxOperation] = []) {
+         defenses: [Defense] = [], outbox: [OutboxOperation] = [], removedStudents: [Student] = []) {
         self.subject = subject
         self.students = students
         self.works = works
         self.questions = questions
         self.defenses = defenses
         self.outbox = outbox
+        self.removedStudents = removedStudents
     }
 
     init(from decoder: any Decoder) throws {
@@ -33,6 +40,18 @@ nonisolated struct SubjectState: Codable, Equatable, Sendable {
         questions = try container.decodeIfPresent([PreparedQuestion].self, forKey: .questions) ?? []
         defenses = try container.decodeIfPresent([Defense].self, forKey: .defenses) ?? []
         outbox = try container.decodeIfPresent([OutboxOperation].self, forKey: .outbox) ?? []
+        removedStudents = try container.decodeIfPresent([Student].self, forKey: .removedStudents) ?? []
+    }
+
+    /// Call after the Students or Defenses changed: `formerlyListed`, the Students listed before the change, who are
+    /// no longer listed join `removedStudents`. Then `removedStudents` keeps only the Students not listed (a pull may
+    /// list one again) who still have a Defense on the phone.
+    mutating func keepRemovedStudents(formerlyListed: [Student] = []) {
+        let listed = Set(students.map(\.id))
+        let left = formerlyListed.filter { !listed.contains($0.id) }
+        guard !left.isEmpty || !removedStudents.isEmpty else { return }
+        let withDefenses = Set(defenses.map(\.studentID))
+        removedStudents = (removedStudents + left).filter { !listed.contains($0.id) && withDefenses.contains($0.id) }
     }
 }
 
@@ -42,8 +61,11 @@ nonisolated struct SubjectState: Codable, Equatable, Sendable {
 /// added later is optional, or has a default and is read with `decodeIfPresent`, so a file saved by an older version
 /// still opens. `currentVersion` goes up only for a change an older app cannot read (a field renamed, removed or given
 /// another meaning); a file with a higher version is refused, never overwritten.
+///
+/// Version 2 added `OutboxOperation.deleteStudent` and `SubjectState.removedStudents`: an app of version 1 could not
+/// read an outbox holding the new operation.
 nonisolated struct WorkingCopy: Codable, Equatable, Sendable {
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     /// The version of the app that saved the file; a file without one was saved before versioning (version 1).
     var version = WorkingCopy.currentVersion

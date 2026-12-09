@@ -162,7 +162,8 @@ extension TeacherSession {
             return row(state.works.first { $0.id == id }.map { .upsert(id: id, cells: WorksSheet.cells($0)) })
         case .upsertQuestion(let id):
             return row(state.questions.first { $0.id == id }.map { .upsert(id: id, cells: QuestionsSheet.cells($0)) })
-        case .deleteQuestion(let id), .deleteJournal(let id):
+        case .deleteStudent(let id), .deleteQuestion(let id), .deleteJournal(let id):
+            // A removed Student's Summary row went with the run's layout, which follows the Students on the phone.
             return row(.delete(id: id))
         case .upsertJournal(let id):
             guard let defense = state.defenses.first(where: { $0.id == id }) else { return [] }
@@ -231,7 +232,7 @@ extension OutboxOperation {
     /// The sheet the operation writes to.
     var sheet: SheetKind {
         switch self {
-        case .upsertStudent: .students
+        case .upsertStudent, .deleteStudent: .students
         case .upsertWork: .works
         case .upsertQuestion, .deleteQuestion: .questions
         case .upsertJournal, .deleteJournal: .journal
@@ -242,7 +243,7 @@ extension OutboxOperation {
     /// Operations that need the Summary laid out for the current lists before they are pushed.
     var needsSummaryLayout: Bool {
         switch self {
-        case .upsertStudent, .upsertWork, .refreshSummaryCell: true
+        case .upsertStudent, .deleteStudent, .upsertWork, .refreshSummaryCell: true
         case .upsertQuestion, .deleteQuestion, .upsertJournal, .deleteJournal: false
         }
     }

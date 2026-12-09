@@ -319,7 +319,7 @@ struct RecordingDefenseTests {
 
         let kept = try #require(session.pairDefenses().first { $0.id == defense.id })
         #expect(!kept.isStudentListed)
-        #expect(kept.studentName == "")
+        #expect(kept.studentName == "Petrov Ivan")
 
         try await session.deleteDefense(id: defense.id)
         try await session.syncNow()
