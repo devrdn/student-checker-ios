@@ -23,22 +23,34 @@ struct DefenseEditor: View {
     @State private var isShowingBank = false
     @State private var isConfirmingDelete = false
     @State private var isConfirmingDiscard = false
+    /// A delete is running: Delete and Save wait for it.
+    @State private var isDeleting = false
+    /// The Subject the Work belongs to: the pair's for a new Defense, the one holding the saved Defense otherwise.
+    private let subjectID: UUID?
     @State private var actionError: (any Error)?
 
     init(model: AppModel, session: TeacherSession, mode: DefenseEditorMode) {
         self.model = model
         self.session = session
         self.mode = mode
+        let subjectID: UUID? = switch mode {
+        case .new: session.pair?.subjectID
+        case .edit(let record):
+            session.subjects.first { subject in
+                session.works(subjectID: subject.id).contains { $0.id == record.workID }
+            }?.id
+        }
+        self.subjectID = subjectID
         let draft = switch mode {
         case .new: DefenseDraft()
-        case .edit(let record): DefenseDraft(editing: record)
+        case .edit(let record):
+            DefenseDraft(editing: record, preparedQuestions: subjectID.map { session.preparedQuestions(subjectID: $0, workID: record.workID) } ?? [])
         }
         original = draft
         _draft = State(initialValue: draft)
     }
 
     var body: some View {
-        let subjectID = subjectID
         NavigationStack {
             Form {
                 Section("Student") {
@@ -74,6 +86,7 @@ struct DefenseEditor: View {
                 if editedRecord != nil {
                     Section {
                         Button("Delete Defense", role: .destructive) { isConfirmingDelete = true }
+                            .disabled(isDeleting || isSaving)
                     }
                 }
             }
@@ -117,14 +130,13 @@ struct DefenseEditor: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button(action: cancel) { Image(systemName: "xmark") }
-                .accessibilityLabel("Cancel")
+            CloseButton(action: cancel)
         }
         ToolbarItem(placement: .confirmationAction) {
             ConfirmButton(action: save) { Image(systemName: "checkmark") }
                 .accessibilityLabel(Text(draft.saveLabel))
                 .accessibilityIdentifier("saveDefense")
-                .disabled(isSaving)
+                .disabled(isSaving || isDeleting)
         }
     }
 
@@ -132,8 +144,17 @@ struct DefenseEditor: View {
     @ViewBuilder
     private var messages: some View {
         let problem = showsProblems && !draft.problems.isEmpty
-        if problem || actionError != nil {
+        if problem || actionError != nil || pairHasEnded {
             VStack(alignment: .leading, spacing: 8) {
+                if pairHasEnded {
+                    Label {
+                        Text("This pair has ended because its Work is no longer in the spreadsheet.")
+                    } icon: {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
                 if problem {
                     Label {
                         Text(draft.saveLabel)
@@ -196,12 +217,9 @@ struct DefenseEditor: View {
         editedRecord?.workID ?? session.pair?.workID
     }
 
-    /// The Subject the Work belongs to.
-    private var subjectID: UUID? {
-        guard let workID else { return nil }
-        return session.subjects.first { subject in
-            session.works(subjectID: subject.id).contains { $0.id == workID }
-        }?.id
+    /// A new Defense whose pair a pull ended while the editor was open: the draft stays, but cannot be saved.
+    private var pairHasEnded: Bool {
+        if case .new = mode { session.pair == nil } else { false }
     }
 
     private var askedPreparedIDs: Set<UUID> {
@@ -233,6 +251,11 @@ struct DefenseEditor: View {
     /// Saves on the phone and closes at once; the push to the spreadsheet runs afterwards.
     private func save() {
         actionError = nil
+        guard !isDeleting else { return }
+        guard !pairHasEnded else {
+            AccessibilityNotification.Announcement(String(localized: "This pair has ended because its Work is no longer in the spreadsheet.")).post()
+            return
+        }
         guard let inputs = draft.inputs(knownPreparedIDs: knownPreparedIDs), let studentID = draft.studentID else {
             showsProblems = true
             AccessibilityNotification.Announcement(String(localized: draft.saveLabel)).post()
@@ -256,8 +279,9 @@ struct DefenseEditor: View {
     }
 
     private func delete() {
-        guard let editedRecord else { return }
+        guard let editedRecord, !isDeleting, !isSaving else { return }
         actionError = nil
+        isDeleting = true
         Task {
             do {
                 try await session.deleteDefense(id: editedRecord.id)
@@ -266,6 +290,7 @@ struct DefenseEditor: View {
             } catch {
                 actionError = error
             }
+            isDeleting = false
         }
     }
 

@@ -366,6 +366,9 @@
     "Remove this question from the Work?" : {
 
     },
+    "Removed Student" : {
+
+    },
     "Result" : {
 
     },
@@ -460,6 +463,12 @@
 
     },
     "This data was saved by a newer version of the app. Update the app to open it." : {
+
+    },
+    "This Defense is removed from the Journal." : {
+
+    },
+    "This pair has ended because its Work is no longer in the spreadsheet." : {
 
     },
     "This Subject is already connected." : {

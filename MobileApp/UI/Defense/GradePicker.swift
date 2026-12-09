@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The optional Defense Grade: "None" and ten round buttons 1–10 in a row that wraps; the chosen one is filled
-/// with the accent colour.
+/// The optional Defense Grade: "None" and ten round buttons 1–10 in a row that wraps; the chosen one is prominent,
+/// so the system picks its label colour.
 struct GradePicker: View {
     @Binding var grade: Int?
     @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 44
@@ -10,12 +10,10 @@ struct GradePicker: View {
         WrappingRow(spacing: 8) {
             Button { grade = nil } label: {
                 Text("None")
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 6)
                     .frame(minWidth: 44, minHeight: diameter)
-                    .foregroundStyle(grade == nil ? Color.white : Color.primary)
-                    .background(grade == nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: .capsule)
-                    .contentShape(.capsule)
             }
+            .chip(isChosen: grade == nil, shape: .capsule)
             .accessibilityLabel("No grade")
             .accessibilityAddTraits(grade == nil ? .isSelected : [])
             ForEach(1...10, id: \.self) { value in
@@ -23,17 +21,25 @@ struct GradePicker: View {
                     Text("\(value)")
                         .monospacedDigit()
                         .frame(width: diameter, height: diameter)
-                        .foregroundStyle(grade == value ? Color.white : Color.primary)
-                        .background(grade == value ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: .circle)
-                        .contentShape(.circle)
                 }
+                .chip(isChosen: grade == value, shape: .circle)
                 .accessibilityLabel("Grade \(value)")
                 .accessibilityAddTraits(grade == value ? .isSelected : [])
             }
         }
-        // Several buttons share one form row: each must take only its own taps.
-        .buttonStyle(.plain)
         .padding(.vertical, 4)
+    }
+}
+
+private extension View {
+    /// An explicit button style, so each chip takes only its own taps in a form row.
+    @ViewBuilder
+    func chip(isChosen: Bool, shape: ButtonBorderShape) -> some View {
+        if isChosen {
+            buttonStyle(.borderedProminent).buttonBorderShape(shape)
+        } else {
+            buttonStyle(.bordered).buttonBorderShape(shape)
+        }
     }
 }
 

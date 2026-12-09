@@ -258,4 +258,53 @@ struct RecordingDefenseTests {
         #expect(f.session.pair == nil)
         #expect(f.session.works(subjectID: f.subject.id).map(\.name) == ["Lab 2"])
     }
+
+    // MARK: Editing keeps the bank as it is
+
+    @Test func askedQuestionKeptOnEditDoesNotRejoinTheBank() async throws {
+        let f = try await fixture()
+        let session = f.session
+        let defense = try await session.recordDefense(studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("Why?"), result: .answered)], grade: nil, note: "")
+        let why = try #require(session.preparedQuestions(subjectID: f.subject.id, workID: f.lab1.id).first { $0.text == "Why?" })
+        try await session.removePreparedQuestion(subjectID: f.subject.id, questionID: why.id)
+
+        _ = try await session.updateDefense(id: defense.id, questions: [AskedQuestionInput(source: .asked("Why?"), result: .half)], grade: nil, note: "")
+        await session.waitForPushes()
+
+        #expect(!session.preparedQuestions(subjectID: f.subject.id, workID: f.lab1.id).contains { $0.text == "Why?" })
+        #expect(f.journal.dropFirst().first?[10].contains("Why?") == true)
+    }
+
+    // MARK: A Student a pull removed
+
+    @Test func defenseOfARemovedStudentStaysInThePairAndCanBeDeleted() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject(
+            students: [["", "Petrov Ivan", "21-1", "21-1/1"], ["", "Shevchenko Taras", "21-1", "21-1/1"]],
+            works: [["", "Lab 1", "Lab"]]
+        )
+        let session = world.session
+        let petrov = try #require(session.students(subjectID: subject.id).first { $0.fullName == "Petrov Ivan" })
+        let lab = try #require(session.works(subjectID: subject.id).first)
+        try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab.id)
+        world.sheets.isOffline = true
+        let defense = try await session.recordDefense(studentID: petrov.id, questions: [], grade: 5, note: "")
+        await session.waitForPushes()
+        // Students sheet: header, Petrov, Shevchenko.
+        world.sheets.teacherDeleteRow(at: 1, sheet: world.sheet(.students), in: spreadsheet)
+
+        world.sheets.isOffline = false
+        try await session.syncNow()
+
+        let kept = try #require(session.pairDefenses().first { $0.id == defense.id })
+        #expect(!kept.isStudentListed)
+        #expect(kept.studentName == "")
+
+        try await session.deleteDefense(id: defense.id)
+        try await session.syncNow()
+
+        #expect(session.pendingChangeCount(subjectID: subject.id) == 0)
+        #expect(session.pairDefenses().isEmpty)
+        #expect(!world.sheets.rows(world.sheet(.journal), in: spreadsheet).contains { $0.first == defense.id.uuidString })
+    }
 }

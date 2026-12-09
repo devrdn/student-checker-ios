@@ -23,9 +23,10 @@ struct PairView: View {
                 content(for: pair)
             }
         }
-        // The pair ends here, or when a sync finds its Work gone from the spreadsheet.
+        // The pair ends here, or when a sync finds its Work gone from the spreadsheet. While an editor is open it keeps
+        // its draft on screen; the screen pops when the editor closes.
         .onChange(of: session.pair == nil) { _, isGone in
-            if isGone, router.path.last == .pair { router.path.removeLast() }
+            if isGone, editor == nil { popIfPairEnded() }
         }
     }
 
@@ -40,14 +41,13 @@ struct PairView: View {
             }
             Section {
                 ForEach(defenses) { defense in
-                    Button { editor = EditorRequest(mode: .edit(defense)) } label: {
-                        DefenseRow(defense: defense)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("defenseRow")
-                    .swipeActions {
-                        Button("Delete", role: .destructive) { deleting = defense }
-                    }
+                    row(for: defense)
+                        .accessibilityIdentifier("defenseRow")
+                        // No destructive role: a full swipe would animate the row away before the confirmation.
+                        .swipeActions {
+                            Button("Delete") { deleting = defense }
+                                .tint(.red)
+                        }
                 }
             } header: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -88,19 +88,39 @@ struct PairView: View {
             .padding(.horizontal)
             .padding(.bottom, 8)
         }
-        .sheet(item: $editor) { request in
+        .sheet(item: $editor, onDismiss: popIfPairEnded) { request in
             DefenseEditor(model: model, session: session, mode: request.mode)
         }
         .confirmationDialog("Delete this Defense?", isPresented: isConfirmingDelete, titleVisibility: .visible, presenting: deleting) { defense in
             Button("Delete", role: .destructive) { delete(defense) }
         } message: { defense in
-            Text("The Defense of \(defense.studentName) is removed from the Journal.")
+            if defense.isStudentListed {
+                Text("The Defense of \(defense.studentName) is removed from the Journal.")
+            } else {
+                Text("This Defense is removed from the Journal.")
+            }
         }
         .confirmationDialog("End this pair?", isPresented: $isConfirmingEnd, titleVisibility: .visible) {
             Button("End Pair", role: .destructive) { endPair() }
         } message: {
             Text("The recorded Defenses stay in the Journal.")
         }
+    }
+
+    /// A Defense opens in the editor; one whose Student a pull removed cannot be opened, only deleted.
+    @ViewBuilder
+    private func row(for defense: DefenseRecord) -> some View {
+        let row = DefenseRow(defense: defense, timeZone: session.timeZone)
+        if defense.isStudentListed {
+            Button { editor = EditorRequest(mode: .edit(defense)) } label: { row }
+                .buttonStyle(.plain)
+        } else {
+            row
+        }
+    }
+
+    private func popIfPairEnded() {
+        if session.pair == nil, router.path.last == .pair { router.path.removeLast() }
     }
 
     @ToolbarContentBuilder

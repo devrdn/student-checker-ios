@@ -54,7 +54,7 @@ struct DefenseDraftTests {
         ])
     }
 
-    @Test func preparedQuestionGoneFromTheWorkIsSavedAsTyped() {
+    @Test func preparedQuestionGoneFromTheWorkIsSavedAsAsked() {
         let keptID = UUID()
         let removedID = UUID()
         let draft = DefenseDraft(studentID: UUID(), questions: [
@@ -63,7 +63,7 @@ struct DefenseDraftTests {
         ])
         #expect(draft.inputs(knownPreparedIDs: [keptID]) == [
             AskedQuestionInput(source: .prepared(keptID), result: .answered),
-            AskedQuestionInput(source: .typed("What is a cookie?"), result: .half),
+            AskedQuestionInput(source: .asked("What is a cookie?"), result: .half),
         ])
     }
 
@@ -78,19 +78,33 @@ struct DefenseDraftTests {
     @Test func editingKeepsResults() {
         let studentID = UUID()
         let record = DefenseRecord(
-            id: UUID(), studentID: studentID, studentName: "Petrov Ivan", workID: UUID(), date: "2026-09-15",
+            id: UUID(), studentID: studentID, studentName: "Petrov Ivan", isStudentListed: true, workID: UUID(), date: "2026-09-15",
             attempt: 1, recordedAt: Date(), value: "1/2",
             askedQuestions: [AskedQuestion(text: "A", result: .answered), AskedQuestion(text: "B", result: .notAnswered)],
             grade: 6, note: "Good"
         )
-        let draft = DefenseDraft(editing: record)
+        let draft = DefenseDraft(editing: record, preparedQuestions: [])
         #expect(draft.problems.isEmpty)
         #expect(draft.studentID == studentID)
         #expect(draft.grade == 6)
         #expect(draft.note == "Good")
         #expect(draft.inputs(knownPreparedIDs: []) == [
-            AskedQuestionInput(source: .typed("A"), result: .answered),
-            AskedQuestionInput(source: .typed("B"), result: .notAnswered),
+            AskedQuestionInput(source: .asked("A"), result: .answered),
+            AskedQuestionInput(source: .asked("B"), result: .notAnswered),
         ])
+    }
+
+    @Test func editingMatchesPreparedQuestionsByText() {
+        let sessionID = UUID()
+        let workID = UUID()
+        let record = DefenseRecord(
+            id: UUID(), studentID: UUID(), studentName: "Petrov Ivan", isStudentListed: true, workID: workID, date: "2026-09-15",
+            attempt: 1, recordedAt: Date(), value: "1/2",
+            askedQuestions: [AskedQuestion(text: "What is a session?", result: .answered), AskedQuestion(text: "Gone", result: .half)],
+            grade: nil, note: ""
+        )
+        let bank = [PreparedQuestion(id: sessionID, workID: workID, text: " what is a SESSION? ")]
+        let draft = DefenseDraft(editing: record, preparedQuestions: bank)
+        #expect(draft.questions.map(\.source) == [.prepared(sessionID), .asked("Gone")])
     }
 }
