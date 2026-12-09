@@ -33,7 +33,9 @@ final class FileWorkingCopyStore: WorkingCopyStore {
 
     func load() throws -> WorkingCopy? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return try JSONDecoder().decode(WorkingCopy.self, from: Data(contentsOf: url))
+        let copy = try JSONDecoder().decode(WorkingCopy.self, from: Data(contentsOf: url))
+        guard copy.version <= WorkingCopy.currentVersion else { throw WorkingCopyError.savedByNewerVersion(copy.version) }
+        return copy
     }
 
     func save(_ copy: WorkingCopy) {
