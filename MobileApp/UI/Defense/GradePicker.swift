@@ -47,8 +47,9 @@ private extension View {
     }
 }
 
-/// Lays its views out left to right, starting a new line when the next one does not fit.
-private struct WrappingRow: Layout {
+/// Lays its views out left to right, starting a new line when the next one does not fit. A view wider than the row
+/// on its own gets the row's width, so nothing reaches past the edge.
+struct WrappingRow: Layout {
     var spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -69,7 +70,10 @@ private struct WrappingRow: Layout {
         var origin = CGPoint.zero
         var lineHeight: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            var size = subview.sizeThatFits(.unspecified)
+            if size.width > width {
+                size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            }
             if origin.x > 0, origin.x + size.width > width {
                 origin = CGPoint(x: 0, y: origin.y + lineHeight + spacing)
                 lineHeight = 0

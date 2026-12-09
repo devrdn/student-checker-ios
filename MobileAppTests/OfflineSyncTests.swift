@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct OfflineSyncTests {
     /// The Subject as in Task 7: Shevchenko (21-1, Summary row 4) and Antonenko (21-2); Lab 1 (column D),
-    /// Coursework, Lab 2; a pair on Lab 1 for group 21-1.
+    /// Coursework, Lab 2; Defenses are recorded on Lab 1.
     @MainActor private struct Setup {
         let world: TestWorld
         let subject: Subject
@@ -35,7 +35,6 @@ struct OfflineSyncTests {
         let shevchenko = try #require(students.first { $0.fullName == "Shevchenko Taras" })
         let antonenko = try #require(students.first { $0.fullName == "Antonenko Ivan" })
         let lab1 = try #require(world.session.works(subjectID: subject.id).first { $0.name == "Lab 1" })
-        try world.session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
         return Setup(world: world, subject: subject, spreadsheet: spreadsheet, shevchenko: shevchenko, antonenko: antonenko, lab1: lab1)
     }
 
@@ -79,7 +78,6 @@ struct OfflineSyncTests {
         try await s.world.restart()
 
         let session = s.world.session
-        #expect(session.pair?.workID == s.lab1.id)
         #expect(session.previousDefenses(subjectID: s.subject.id, studentID: s.shevchenko.id, workID: s.lab1.id).map(\.id) == [defense.id])
         #expect(session.hasPendingChanges(subjectID: s.subject.id))
 
@@ -190,7 +188,10 @@ struct OfflineSyncTests {
         _ = try await (a, b)
         await s.session.waitForPushes()
 
-        #expect(s.session.pairDefenses().count == 2)
+        let recorded = [s.shevchenko, s.antonenko].flatMap {
+            s.session.studentDefenses(subjectID: s.subject.id, studentID: $0.id).flatMap(\.defenses)
+        }
+        #expect(recorded.count == 2)
         #expect(s.journal.count == 3)
         #expect(!s.pending)
     }

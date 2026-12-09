@@ -69,7 +69,7 @@ struct UserMessage: Equatable {
         case .studentHasPendingChanges:
             UserMessage("Sync this Student's Defenses first.")
         // The screens prevent these or handle them themselves (removing a Subject with pending changes asks first).
-        case .noPair, .invalidGrade, .invalidScore, .unknownQuestion, .unknownDefense, .unknownSubject, .hasPendingChanges:
+        case .invalidGrade, .invalidScore, .unknownQuestion, .unknownDefense, .unknownSubject, .hasPendingChanges:
             generic
         }
     }

@@ -1,16 +1,9 @@
 import SwiftUI
 
-/// The app's one navigation stack, rooted at the Subjects list. At launch with a pair in progress it opens on the
-/// pair, with the pair's Subject one step back.
+/// The app's one navigation stack, rooted at the Subjects list.
 struct RootView: View {
     let model: AppModel
-    @State private var router: AppRouter
-
-    init(model: AppModel) {
-        self.model = model
-        let session = model.session
-        _router = State(initialValue: AppRouter(path: AppRouter.launchPath(pair: session?.pair, subjects: session?.subjects ?? [])))
-    }
+    @State private var router = AppRouter()
 
     var body: some View {
         NavigationStack(path: $router.path) {
@@ -33,34 +26,27 @@ struct RootView: View {
         }
         .environment(router)
         #if DEBUG
-        .onChange(of: model.debugLaunchPath) { _, path in
-            if let path { router.path = path }
+        .onChange(of: model.debugScreen) { _, screen in
+            if let screen, let session = model.session { router.path = UITestSeed.path(for: screen, session: session) }
         }
         #endif
     }
 
     @ViewBuilder
     private func destination(for route: Route) -> some View {
-        switch route {
-        case .subject(let id):
-            if let session = model.session {
+        if let session = model.session {
+            switch route {
+            case .subject(let id):
                 SubjectView(model: model, session: session, subjectID: id)
-            }
-        case .students(let id):
-            if let session = model.session {
+            case .student:
+                // The Student screen is not built yet (Plan 5, Task 10); the roster's names already lead here.
+                EmptyView()
+            case .students(let id):
                 StudentsView(session: session, subjectID: id)
-            }
-        case .works(let id):
-            if let session = model.session {
+            case .works(let id):
                 WorksView(session: session, subjectID: id)
-            }
-        case .questions(let subjectID, let workID):
-            if let session = model.session {
+            case .questions(let subjectID, let workID):
                 PreparedQuestionsView(model: model, session: session, subjectID: subjectID, workID: workID)
-            }
-        case .pair:
-            if let session = model.session {
-                PairView(model: model, session: session)
             }
         }
     }

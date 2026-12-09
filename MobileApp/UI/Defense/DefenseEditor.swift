@@ -1,24 +1,39 @@
 import SwiftUI
 
-/// What the Defense editor opens on.
+/// What the Defense editor opens on. The Student and the Work are always fixed: chosen on the roster (or on a saved
+/// Defense), never in the editor.
 enum DefenseEditorMode {
-    /// A new Defense; with `focusSearch` the Student search field is focused at once.
-    case new(focusSearch: Bool)
+    /// A new Defense of the Student on the Work.
+    case new(studentID: UUID, workID: UUID)
     case edit(DefenseRecord)
 }
 
-/// Records a new Defense of the pair's Work, or edits a saved one: the Student, the Asked Questions and how they were
+/// A request to present the Defense editor as a sheet.
+struct EditorRequest: Identifiable {
+    let id = UUID()
+    let mode: DefenseEditorMode
+}
+
+/// Records a new Defense of a Student on a Work, or edits a saved one: the Asked Questions and how they were
 /// answered, an optional Grade and a Note. Save stays tappable while something is missing and says what.
 struct DefenseEditor: View {
     let model: AppModel
     let session: TeacherSession
+    let subjectID: UUID
     let mode: DefenseEditorMode
+    private let studentID: UUID
+    private let workID: UUID
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var draft: DefenseDraft
-    /// The draft as the editor opened; state, like `draft`, so a re-render of PairView (which builds the draft again,
-    /// with new question IDs) does not make an untouched edit look changed.
+    /// The draft as the editor opened; state, like `draft`, so a re-render of the presenting screen (which builds the
+    /// draft again, with new question IDs) does not make an untouched edit look changed.
     @State private var original: DefenseDraft
+    /// The Work's name, the Student's name and their Group as the editor opened: a pull may remove the Student or
+    /// the Work while the draft is open, and the editor still says whose Defense it is.
+    @State private var workName: String
+    @State private var studentName: String
+    @State private var groups: String?
     /// Save was tapped while the draft had a problem: the problem shows at the top until it is fixed.
     @State private var showsProblems = false
     @State private var isSaving = false
@@ -27,36 +42,41 @@ struct DefenseEditor: View {
     @State private var isConfirmingDiscard = false
     /// A delete is running: Delete and Save wait for it.
     @State private var isDeleting = false
-    /// The Subject and Work the Defense belongs to, given by whoever opens the editor. PairView builds a new editor
-    /// value whenever it re-renders, so these come from the sheet's request, not from the pair (which a pull may end).
-    private let subjectID: UUID?
-    private let workID: UUID?
     @State private var actionError: (any Error)?
 
-    init(model: AppModel, session: TeacherSession, mode: DefenseEditorMode, subjectID: UUID?, workID: UUID?) {
+    init(model: AppModel, session: TeacherSession, subjectID: UUID, mode: DefenseEditorMode) {
         self.model = model
         self.session = session
-        self.mode = mode
         self.subjectID = subjectID
-        self.workID = workID
-        let draft = switch mode {
-        case .new: DefenseDraft()
+        self.mode = mode
+        let studentID: UUID, workID: UUID, draft: DefenseDraft, savedName: String?
+        switch mode {
+        case .new(let student, let work):
+            (studentID, workID, savedName) = (student, work, nil)
+            draft = DefenseDraft(studentID: student)
         case .edit(let record):
-            DefenseDraft(editing: record, preparedQuestions: subjectID.map { session.preparedQuestions(subjectID: $0, workID: record.workID) } ?? [])
+            (studentID, workID, savedName) = (record.studentID, record.workID, record.studentName)
+            draft = DefenseDraft(editing: record, preparedQuestions: session.preparedQuestions(subjectID: subjectID, workID: record.workID))
         }
+        self.studentID = studentID
+        self.workID = workID
         _original = State(initialValue: draft)
         _draft = State(initialValue: draft)
+
+        let student = session.students(subjectID: subjectID).first { $0.id == studentID }
+            ?? session.removedStudents(subjectID: subjectID).first { $0.id == studentID }
+        let name = [student?.fullName, savedName].compactMap { $0 }.first { !$0.isEmpty }
+        _studentName = State(initialValue: name ?? String(localized: "Removed Student"))
+        _groups = State(initialValue: student.flatMap { $0.group.isEmpty && $0.subgroup == nil ? nil : GroupChoice(group: $0.group, subgroup: $0.subgroup).label })
+        let work = session.works(subjectID: subjectID).first { $0.id == workID }
+        _workName = State(initialValue: work?.name ?? String(localized: "Removed Work"))
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Student") {
-                    StudentPicker(
-                        session: session, subjectID: subjectID, workID: workID,
-                        group: session.pair?.group, subgroup: session.pair?.subgroup,
-                        studentID: $draft.studentID, editing: editedRecord, focusSearch: focusSearch
-                    )
+                    EditorHeader(studentName: studentName, groups: groups, attempts: earlierAttempts)
                 }
                 Section {
                     ForEach($draft.questions) { $question in
@@ -88,32 +108,24 @@ struct DefenseEditor: View {
                     }
                 }
             }
-            .navigationTitle(editedRecord == nil ? "New Defense" : "Edit Defense")
+            .navigationTitle(workName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             // Pinned under the title, outside the scrolling form: Save sits in the toolbar, so what keeps it from
             // saving must be on screen wherever the teacher has scrolled to.
             .safeAreaInset(edge: .top, spacing: 0) { messages }
-            .safeAreaInset(edge: .bottom) {
-                if let subjectID, let workID {
-                    addQuestionBar(subjectID: subjectID, workID: workID)
-                }
-            }
+            .safeAreaInset(edge: .bottom) { addQuestionBar }
             .sheet(isPresented: $isShowingBank) {
-                if let subjectID, let workID {
-                    QuestionBankSheet(
-                        session: session, subjectID: subjectID, workID: workID, askedIDs: askedPreparedIDs,
-                        add: { draft.questions.append($0) }, perform: perform
-                    )
-                }
+                QuestionBankSheet(
+                    session: session, subjectID: subjectID, workID: workID, askedIDs: askedPreparedIDs,
+                    add: { draft.questions.append($0) }, perform: perform
+                )
             }
             .onChange(of: draft) { actionError = nil }
             .confirmationDialog("Delete this Defense?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
                 Button("Delete Defense", role: .destructive, action: delete)
             } message: {
-                if let editedRecord {
-                    Text("The Defense of \(editedRecord.studentName) is removed from the Journal.")
-                }
+                Text("The Defense of \(studentName) is removed from the Journal.")
             }
             .confirmationDialog("Discard your changes?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
                 Button("Discard Changes", role: .destructive) { dismiss() }
@@ -132,35 +144,25 @@ struct DefenseEditor: View {
         }
         ToolbarItem(placement: .confirmationAction) {
             ConfirmButton(action: save) { Image(systemName: "checkmark") }
-                .accessibilityLabel(Text(draft.saveLabel))
+                .accessibilityLabel(Text(unlisted ?? draft.saveLabel))
                 .accessibilityIdentifier("saveDefense")
                 .disabled(isSaving || isDeleting)
         }
     }
 
-    /// What keeps Save from saving, and a failed save or delete. Content, not a control: no glass.
+    /// Why Save cannot save (the Student or Work left the spreadsheet, or the draft has a problem), and a failed save
+    /// or delete. Content, not a control: no glass.
     @ViewBuilder
     private var messages: some View {
         let problem = showsProblems && !draft.problems.isEmpty
-        if problem || actionError != nil || pairHasEnded {
+        let unlisted = unlisted
+        if problem || actionError != nil || unlisted != nil {
             VStack(alignment: .leading, spacing: 8) {
-                if pairHasEnded {
-                    Label {
-                        Text("This pair has ended because its Work is no longer in the spreadsheet.")
-                    } icon: {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                    .font(.subheadline.weight(.semibold))
+                if let unlisted {
+                    warning(unlisted)
                 }
                 if problem {
-                    Label {
-                        Text(draft.saveLabel)
-                    } icon: {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                    .font(.subheadline.weight(.semibold))
+                    warning(draft.saveLabel)
                 }
                 if let actionError {
                     ErrorBanner(message: UserMessage.for(actionError), isSigningIn: model.account.isBusy, perform: perform)
@@ -175,7 +177,17 @@ struct DefenseEditor: View {
         }
     }
 
-    private func addQuestionBar(subjectID: UUID, workID: UUID) -> some View {
+    private func warning(_ text: LocalizedStringResource) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(.orange)
+        }
+        .font(.subheadline.weight(.semibold))
+    }
+
+    private var addQuestionBar: some View {
         let prepared = session.preparedQuestions(subjectID: subjectID, workID: workID).count
         return FloatingControls {
             Button { isShowingBank = true } label: {
@@ -206,13 +218,20 @@ struct DefenseEditor: View {
         if case .edit(let record) = mode { record } else { nil }
     }
 
-    private var focusSearch: Bool {
-        if case .new(let focusSearch) = mode { focusSearch } else { false }
+    /// The Student's other Defenses of the Work, oldest first.
+    private var earlierAttempts: [DefenseRecord] {
+        session.previousDefenses(subjectID: subjectID, studentID: studentID, workID: workID).filter { $0.id != editedRecord?.id }
     }
 
-    /// A new Defense whose pair a pull ended while the editor was open: the draft stays, but cannot be saved.
-    private var pairHasEnded: Bool {
-        if case .new = mode { session.pair == nil } else { false }
+    /// Set while the Student or the Work is no longer in the spreadsheet (a pull removed it): nothing can be saved.
+    private var unlisted: LocalizedStringResource? {
+        if !session.students(subjectID: subjectID).contains(where: { $0.id == studentID }) {
+            return "This Student is no longer in the spreadsheet."
+        }
+        if !session.works(subjectID: subjectID).contains(where: { $0.id == workID }) {
+            return "This Work is no longer in the spreadsheet."
+        }
+        return nil
     }
 
     private var askedPreparedIDs: Set<UUID> {
@@ -223,8 +242,7 @@ struct DefenseEditor: View {
 
     /// The Work's Prepared Questions as they are now: a sync may have removed one the draft asked.
     private var knownPreparedIDs: Set<UUID> {
-        guard let subjectID, let workID else { return [] }
-        return Set(session.preparedQuestions(subjectID: subjectID, workID: workID).map(\.id))
+        Set(session.preparedQuestions(subjectID: subjectID, workID: workID).map(\.id))
     }
 
     private var hasChanges: Bool {
@@ -241,29 +259,27 @@ struct DefenseEditor: View {
         }
     }
 
-    /// Saves on the phone and closes at once; the push to the spreadsheet runs afterwards.
+    /// Saves on the phone and closes at once; the push to the spreadsheet runs afterwards. While the Student or the
+    /// Work is gone from the spreadsheet it saves nothing and says why (the message is already pinned on screen).
     private func save() {
         actionError = nil
         guard !isDeleting else { return }
-        guard !pairHasEnded else {
-            AccessibilityNotification.Announcement(String(localized: "This pair has ended because its Work is no longer in the spreadsheet.")).post()
+        if let unlisted {
+            AccessibilityNotification.Announcement(String(localized: unlisted)).post()
             return
         }
-        guard let inputs = draft.inputs(knownPreparedIDs: knownPreparedIDs), let studentID = draft.studentID else {
+        guard let inputs = draft.inputs(knownPreparedIDs: knownPreparedIDs) else {
             showsProblems = true
             AccessibilityNotification.Announcement(String(localized: draft.saveLabel)).post()
             return
         }
-        // A new Defense is always recorded on a Subject's Work; only the editor of a saved Defense may lack them.
-        let target = subjectID.flatMap { subjectID in workID.map { (subjectID: subjectID, workID: $0) } }
-        guard editedRecord != nil || target != nil else { return }
         isSaving = true
         Task {
             do {
                 if let editedRecord {
                     _ = try await session.updateDefense(id: editedRecord.id, questions: inputs, grade: draft.grade, note: draft.note)
-                } else if let target {
-                    _ = try await session.recordDefense(subjectID: target.subjectID, workID: target.workID, studentID: studentID, questions: inputs, grade: draft.grade, note: draft.note)
+                } else {
+                    _ = try await session.recordDefense(subjectID: subjectID, workID: workID, studentID: studentID, questions: inputs, grade: draft.grade, note: draft.note)
                 }
                 actionError = nil
                 dismiss()
@@ -303,7 +319,7 @@ struct DefenseEditor: View {
                 }
             }
         case .openSpreadsheet:
-            if let subjectID, let url = session.spreadsheetURL(subjectID: subjectID) { openURL(url) }
+            if let url = session.spreadsheetURL(subjectID: subjectID) { openURL(url) }
         }
     }
 }

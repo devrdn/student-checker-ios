@@ -33,38 +33,18 @@ struct DefenseRecord: Identifiable, Equatable {
     let note: String
 }
 
-/// Taking a pair: choosing a Group (or Subgroup) and a Work, then recording Defenses to the Journal.
+/// Recording a Student's Defense of a Work to the Journal, and editing or deleting a recorded one.
 extension TeacherSession {
-    var pair: Pair? { copy.pair }
-
-    func startPair(subjectID: UUID, group: String, subgroup: String?, workID: UUID) throws {
-        let state = try subjectState(subjectID)
-        guard state.works.contains(where: { $0.id == workID }) else { throw TeacherSessionError.unknownWork }
-        let pair = Pair(subjectID: subjectID, group: group, subgroup: subgroup, workID: workID, startedAt: now())
-        commit { $0.pair = pair }
-    }
-
-    func endPair() {
-        commit { $0.pair = nil }
-    }
-
-    /// The pair's Work's Defenses recorded since the pair started, newest first.
-    func pairDefenses() -> [DefenseRecord] {
-        guard let pair, let state = try? subjectState(pair.subjectID) else { return [] }
-        let since = state.defenses.filter { $0.workID == pair.workID && $0.recordedAt >= pair.startedAt }
-        return DefenseRules.orderedByRecording(since).reversed().map { record(of: $0, in: state) }
-    }
-
-    /// Every earlier Defense of the Student on the Work in the Subject, oldest first. Needs no pair: an editor whose
-    /// Work a pull removed still lists them.
+    /// Every earlier Defense of the Student on the Work in the Subject, oldest first. An editor whose Work a pull
+    /// removed still lists them.
     func previousDefenses(subjectID: UUID, studentID: UUID, workID: UUID) -> [DefenseRecord] {
         guard let state = try? subjectState(subjectID) else { return [] }
         let defenses = state.defenses.filter { $0.studentID == studentID && $0.workID == workID }
         return DefenseRules.orderedByRecording(defenses).map { record(of: $0, in: state) }
     }
 
-    /// Saves a Defense of the Student on the Subject's Work and queues its Journal row and Summary cell. Needs no
-    /// pair. Typed questions become Prepared Questions of the Work unless it already has one with the same text.
+    /// Saves a Defense of the Student on the Subject's Work and queues its Journal row and Summary cell.
+    /// Typed questions become Prepared Questions of the Work unless it already has one with the same text.
     func recordDefense(subjectID: UUID, workID: UUID, studentID: UUID, questions: [AskedQuestionInput], grade: Int?, note: String) async throws -> DefenseRecord {
         let state = try subjectState(subjectID)
         try checkStillListed(studentID: studentID, workID: workID, in: state)
@@ -81,7 +61,7 @@ extension TeacherSession {
     }
 
     /// Replaces a Defense's questions, Grade and Note, keeping its Student, Work and time; checked like
-    /// `recordDefense`. Needs no pair.
+    /// `recordDefense`.
     func updateDefense(id: UUID, questions: [AskedQuestionInput], grade: Int?, note: String) async throws -> DefenseRecord {
         let (subjectID, original) = try defenseLocation(id)
         let state = try subjectState(subjectID)

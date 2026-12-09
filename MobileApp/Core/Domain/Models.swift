@@ -66,12 +66,3 @@ nonisolated struct Defense: Identifiable, Codable, Equatable, Sendable {
     var grade: Int?
     var note: String
 }
-
-/// The Group (or Subgroup) and Work the teacher is currently taking Defenses for.
-nonisolated struct Pair: Codable, Equatable, Sendable {
-    var subjectID: UUID
-    var group: String
-    var subgroup: String?
-    var workID: UUID
-    var startedAt: Date
-}

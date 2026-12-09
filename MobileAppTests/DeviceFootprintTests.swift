@@ -4,8 +4,8 @@ import Testing
 
 @MainActor
 struct DeviceFootprintTests {
-    /// The Subject as in Task 7: Shevchenko (21-1) and Antonenko (21-2); Lab 1, Coursework, Lab 2; a pair on Lab 1
-    /// for group 21-1.
+    /// The Subject as in Task 7: Shevchenko (21-1) and Antonenko (21-2); Lab 1, Coursework, Lab 2;
+    /// Defenses are recorded on Lab 1.
     @MainActor private struct Setup {
         let world: TestWorld
         let subject: Subject
@@ -30,7 +30,6 @@ struct DeviceFootprintTests {
         )
         let shevchenko = try #require(world.session.students(subjectID: subject.id).first { $0.fullName == "Shevchenko Taras" })
         let lab1 = try #require(world.session.works(subjectID: subject.id).first { $0.name == "Lab 1" })
-        try world.session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
         return Setup(world: world, subject: subject, spreadsheet: spreadsheet, shevchenko: shevchenko, lab1: lab1)
     }
 
@@ -49,7 +48,6 @@ struct DeviceFootprintTests {
         try s.session.removeSubject(subjectID: s.subject.id)
 
         #expect(s.session.subjects.isEmpty)
-        #expect(s.session.pair == nil)
         #expect(s.journal.count == 2)
         #expect(s.journal[1].first == defense.id.uuidString)
         #expect(s.sheets.writeBatchCount == writesBefore)

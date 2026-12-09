@@ -47,6 +47,31 @@ struct WorkingCopyFileTests {
         #expect(world.session.removedStudents(subjectID: subjectID).isEmpty)
     }
 
+    /// What the Plan 4 build saved during a pair: version 1, a running `pair`, and a change still waiting. The Subject
+    /// opens with its change, and the pair is gone: the next save leaves it out.
+    @Test func version1FileWithAPairOpens() async throws {
+        let studentID = UUID()
+        let workID = UUID()
+        let url = try write("""
+        {"version": 1, "subjects": [{"subject": {"id": "\(subjectID.uuidString)", "name": "Programming"},
+         "students": [{"id": "\(studentID.uuidString)", "fullName": "Petrov Ivan", "group": "21-1"}],
+         "works": [{"id": "\(workID.uuidString)", "name": "Lab 1", "kind": "Lab"}], "questions": [], "defenses": [],
+         "outbox": [{"upsertStudent": {"_0": "\(studentID.uuidString)"}}]}],
+         "pair": {"subjectID": "\(subjectID.uuidString)", "group": "21-1", "workID": "\(workID.uuidString)",
+                  "startedAt": 786000000}}
+        """)
+        let store = FileWorkingCopyStore(url: url)
+        let world = try TestWorld(store: store)
+
+        #expect(world.session.subjects.map(\.id) == [subjectID])
+        #expect(world.session.pendingChangeCount(subjectID: subjectID) == 1)
+
+        try world.session.createSubject(name: "Databases")
+        try await store.flush()
+        let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        #expect(json["pair"] == nil)
+    }
+
     /// A version-2 file saved before the "Sync Automatically" switch existed has no key for it: the switch is on.
     @Test func version2FileWithoutTheSyncSwitchOpensWithAutomaticSyncOn() throws {
         let url = try write("""

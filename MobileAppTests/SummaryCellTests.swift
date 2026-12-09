@@ -252,7 +252,6 @@ struct SummaryCellTests {
             try await session.updateDefense(id: id, questions: [AskedQuestionInput(source: .prepared(UUID()), result: .answered)], grade: nil, note: "")
         }
 
-        session.endPair()
         _ = try await session.updateDefense(id: id, questions: [s.typed("Explain ARC", .answered)], grade: nil, note: "")
         await session.waitForPushes()
         #expect(session.preparedQuestions(subjectID: s.subject.id, workID: s.lab1.id).map(\.text) == ["What is a closure?", "Explain ARC"])

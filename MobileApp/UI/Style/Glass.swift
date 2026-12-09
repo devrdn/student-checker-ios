@@ -8,16 +8,6 @@ import SwiftUI
 // toolbars and sheets keep their own background.
 
 extension View {
-    /// The one main button of a screen, such as Start Pair or New Defense.
-    @ViewBuilder
-    func primaryActionStyle() -> some View {
-        if #available(iOS 26.0, *) {
-            buttonStyle(.glassProminent).controlSize(.large).buttonBorderShape(.capsule)
-        } else {
-            buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
-        }
-    }
-
     /// A custom control floating over content, such as the + Question bar.
     @ViewBuilder
     func floatingBar() -> some View {
@@ -30,7 +20,7 @@ extension View {
     }
 }
 
-/// Floating controls side by side, such as the bottom controls of the Pair screen and the Defense editor. On glass
+/// Floating controls side by side, such as the + Question bar of the Defense editor. On glass
 /// they share one container, so neighbours blend and morph together instead of sampling each other.
 struct FloatingControls<Content: View>: View {
     private let content: Content

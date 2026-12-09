@@ -1,88 +1,57 @@
 import SwiftUI
 
-/// One Subject: its spreadsheet, its lists, and the way to start a pair.
+/// One Subject. Connected, it is the Group roster: the chosen Group's Students, each with a chip per Work that starts
+/// a new Defense of that Student on that Work. Not connected, it offers to connect a spreadsheet.
 struct SubjectView: View {
     let model: AppModel
     let session: TeacherSession
     let subjectID: UUID
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(AppRouter.self) private var router
     @State private var isConnecting = false
     @State private var actionError: (any Error)?
     @State private var isConnectingToExisting = false
     @State private var isConfirmingDisconnect = false
     @State private var isConfirmingRemoval = false
-    @State private var isStartingPair = false
+    @State private var isSyncing = false
+    @State private var query = ""
+    /// The Group the roster shows: the remembered one, or the one the teacher picked here; ignored once no Student is
+    /// in it.
+    @State private var chosenGroup: GroupChoice?
+    @State private var editor: EditorRequest?
+    @State private var isAddingStudent = false
+    @State private var isImporting = false
+    @State private var isAddingWork = false
+
+    init(model: AppModel, session: TeacherSession, subjectID: UUID) {
+        self.model = model
+        self.session = session
+        self.subjectID = subjectID
+        _chosenGroup = State(initialValue: RosterGroupMemory().choice(subjectID: subjectID, among: session.groupChoices(subjectID: subjectID)))
+    }
 
     var body: some View {
         Group {
             if let subject = session.subjects.first(where: { $0.id == subjectID }) {
                 content(for: subject)
-            }
-        }
-    }
-
-    private func content(for subject: Subject) -> some View {
-        let isConnected = subject.connection != nil
-        let works = session.works(subjectID: subjectID)
-        return List {
-            if let error = actionError ?? session.syncError(subjectID: subjectID) {
-                Section {
-                    ErrorBanner(message: UserMessage.for(error), isSigningIn: model.account.isBusy, perform: perform)
-                }
-            }
-            Section("Spreadsheet") {
-                if let connection = subject.connection {
-                    Button("Open in Google Sheets") { openSpreadsheet() }
-                    Text(sheetsDescription(of: connection))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Button("Disconnect", role: .destructive) { isConfirmingDisconnect = true }
-                } else {
-                    Button { connect { try await session.connectToNewSpreadsheet(subjectID: subjectID) } } label: {
-                        connectLabel("Create New Spreadsheet")
+                    .navigationTitle(subject.name)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { toolbar(isConnected: subject.connection != nil) }
+                    .confirmationDialog("Disconnect from the spreadsheet?", isPresented: $isConfirmingDisconnect, titleVisibility: .visible) {
+                        Button("Disconnect", role: .destructive) { disconnect() }
+                    } message: {
+                        Text("The spreadsheet stays as it is. This iPhone stops syncing with it.")
                     }
-                    .disabled(isConnecting)
-                    Button { isConnectingToExisting = true } label: {
-                        connectLabel("Use Existing Spreadsheet…")
+                    .confirmationDialog("Remove “\(subject.name)” from this iPhone?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
+                        Button("Remove", role: .destructive) { remove() }
+                    } message: {
+                        removalMessage()
                     }
-                    .disabled(isConnecting)
-                }
-            }
-            Section("Lists") {
-                NavigationLink(value: Route.students(subjectID)) {
-                    LabeledContent("Students", value: session.students(subjectID: subjectID).count.formatted())
-                }
-                .disabled(!isConnected)
-                NavigationLink(value: Route.works(subjectID)) {
-                    LabeledContent("Works", value: works.count.formatted())
-                }
-                .disabled(!isConnected)
-            }
-            Section {
-                Button("Remove from This iPhone", role: .destructive) { isConfirmingRemoval = true }
             }
         }
-        .navigationTitle(subject.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .refreshable {
-            actionError = nil
-            // The outcome shows as the Subject's sync error.
-            try? await session.refreshSubject(subjectID)
-        }
-        .safeAreaInset(edge: .bottom) {
-            Button { isStartingPair = true } label: {
-                Text("Start Pair")
-                    .frame(maxWidth: .infinity)
-            }
-            .primaryActionStyle()
-            .accessibilityIdentifier("startPair")
-            .disabled(!isConnected || works.isEmpty)
-            .padding(.horizontal)
-            .padding(.bottom, 8)
-        }
-        .sheet(isPresented: $isStartingPair) {
-            PairSetupSheet(session: session, subjectID: subjectID)
+        .sheet(item: $editor) { request in
+            DefenseEditor(model: model, session: session, subjectID: subjectID, mode: request.mode)
         }
         .sheet(isPresented: $isConnectingToExisting) {
             ConnectExistingSheet { id in
@@ -92,15 +61,177 @@ struct SubjectView: View {
                 try await session.connectToExistingSpreadsheet(subjectID: subjectID, spreadsheetID: id)
             }
         }
-        .confirmationDialog("Disconnect from the spreadsheet?", isPresented: $isConfirmingDisconnect, titleVisibility: .visible) {
-            Button("Disconnect", role: .destructive) { disconnect() }
-        } message: {
-            Text("The spreadsheet stays as it is. This iPhone stops syncing with it.")
+        .sheet(isPresented: $isAddingStudent) {
+            AddStudentSheet(session: session, subjectID: subjectID)
         }
-        .confirmationDialog("Remove “\(subject.name)” from this iPhone?", isPresented: $isConfirmingRemoval, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { remove() }
-        } message: {
-            removalMessage()
+        .sheet(isPresented: $isImporting) {
+            ImportStudentsSheet(session: session, subjectID: subjectID)
+        }
+        .sheet(isPresented: $isAddingWork) {
+            AddWorkSheet(session: session, subjectID: subjectID)
+        }
+    }
+
+    @ViewBuilder
+    private func content(for subject: Subject) -> some View {
+        if subject.connection != nil {
+            roster
+        } else {
+            connectList
+        }
+    }
+
+    // MARK: Roster
+
+    private var roster: some View {
+        let choices = session.groupChoices(subjectID: subjectID)
+        let choice = currentGroup(among: choices)
+        let rows = session.roster(subjectID: subjectID, choice: choice, query: query)
+        let hasStudents = !session.students(subjectID: subjectID).isEmpty
+        let hasWorks = !session.works(subjectID: subjectID).isEmpty
+        return List {
+            if let banner = bannerError {
+                Section {
+                    ErrorBanner(message: UserMessage.for(banner), isSigningIn: model.account.isBusy, perform: perform)
+                }
+            }
+            if hasStudents && hasWorks {
+                Section {
+                    ForEach(rows) { row in
+                        RosterRowView(
+                            row: row,
+                            openStudent: { router.path.append(.student(subjectID: subjectID, studentID: row.student.id)) },
+                            openWork: { editor = EditorRequest(mode: .new(studentID: row.student.id, workID: $0.id)) }
+                        )
+                    }
+                } header: {
+                    rosterHeader(choices: choices, choice: choice)
+                }
+            }
+        }
+        .overlay { rosterPlaceholder(hasStudents: hasStudents, hasWorks: hasWorks, isEmpty: rows.isEmpty) }
+        .searchable(text: $query, prompt: Text("Search Students"))
+        .refreshable {
+            actionError = nil
+            // The outcome shows as the Subject's sync error.
+            try? await session.refreshSubject(subjectID)
+        }
+        // Read the remembered Group again when a pull changes the Groups: the first pull brings them, a later one may
+        // take the chosen one away.
+        .onChange(of: choices) {
+            if chosenGroup.map(choices.contains) != true {
+                chosenGroup = RosterGroupMemory().choice(subjectID: subjectID, among: choices)
+            }
+        }
+    }
+
+    /// The chosen Group while it still has Students; otherwise the first, until `onChange` reads the remembered one.
+    private func currentGroup(among choices: [GroupChoice]) -> GroupChoice? {
+        if let chosenGroup, choices.contains(chosenGroup) { return chosenGroup }
+        return choices.first
+    }
+
+    private func groupSelection(_ choice: GroupChoice?) -> Binding<GroupChoice?> {
+        Binding(get: { choice }, set: { picked in
+            guard let picked else { return }
+            chosenGroup = picked
+            RosterGroupMemory().remember(picked, subjectID: subjectID)
+        })
+    }
+
+    /// The Group menu and the quiet sync line, above the rows.
+    private func rosterHeader(choices: [GroupChoice], choice: GroupChoice?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let choice {
+                Menu {
+                    Picker("Group", selection: groupSelection(choice)) {
+                        ForEach(choices, id: \.self) { option in
+                            Text(option.label).tag(Optional(option))
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(choice.label)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .imageScale(.small)
+                    }
+                    .font(.headline)
+                    .frame(minHeight: 44)
+                }
+                .accessibilityLabel("Group")
+                .accessibilityValue(Text(verbatim: choice.label))
+                .accessibilityIdentifier("groupMenu")
+            }
+            SyncStatusLine(
+                error: session.syncError(subjectID: subjectID),
+                pending: session.pendingChangeCount(subjectID: subjectID),
+                syncsAutomatically: session.syncsAutomatically
+            )
+        }
+        .textCase(nil)
+        .padding(.bottom, 4)
+    }
+
+    /// What stands in for the rows: the missing step, or a search that found no one.
+    @ViewBuilder
+    private func rosterPlaceholder(hasStudents: Bool, hasWorks: Bool, isEmpty: Bool) -> some View {
+        if !hasStudents {
+            ContentUnavailableView {
+                Label("Add Students", systemImage: "person.2")
+            } description: {
+                Text("Add Students one by one or import a list. Each one gets a row here.")
+            } actions: {
+                Button("Add Student") { isAddingStudent = true }
+                    .buttonStyle(.bordered)
+                Button("Import List") { isImporting = true }
+            }
+        } else if !hasWorks {
+            ContentUnavailableView {
+                Label("Add a Lab", systemImage: "list.bullet.clipboard")
+            } description: {
+                Text("Each Student gets a chip per Lab; tap one to record a Defense.")
+            } actions: {
+                Button("Add Lab") { isAddingWork = true }
+                    .buttonStyle(.bordered)
+            }
+        } else if isEmpty, !query.isEmpty {
+            ContentUnavailableView.search(text: query)
+        }
+    }
+
+    /// A failure the teacher must fix, or one of an action on this screen. One that goes away by itself (offline,
+    /// Google busy) is the quiet line in the header instead.
+    private var bannerError: (any Error)? {
+        if let actionError { return actionError }
+        guard let error = session.syncError(subjectID: subjectID), SyncStatus.showsBanner(for: error) else { return nil }
+        return error
+    }
+
+    // MARK: Not connected
+
+    private var connectList: some View {
+        List {
+            if let actionError {
+                Section {
+                    ErrorBanner(message: UserMessage.for(actionError), isSigningIn: model.account.isBusy, perform: perform)
+                }
+            }
+            Section {
+                Button { connect { try await session.connectToNewSpreadsheet(subjectID: subjectID) } } label: {
+                    connectLabel("Create New Spreadsheet")
+                }
+                .disabled(isConnecting)
+                Button { isConnectingToExisting = true } label: {
+                    connectLabel("Use Existing Spreadsheet…")
+                }
+                .disabled(isConnecting)
+            } header: {
+                Text("Spreadsheet")
+            } footer: {
+                Text("Connect a spreadsheet first. The Subject's Students, Works and Defenses are kept in it.")
+            }
         }
     }
 
@@ -114,13 +245,48 @@ struct SubjectView: View {
         }
     }
 
-    private func sheetsDescription(of connection: SpreadsheetConnection) -> LocalizedStringResource {
-        if let prefix = connection.sheetPrefix {
-            "Sheets prefixed “\(prefix) - ”"
-        } else {
-            "Sheets: \(SheetKind.allCases.map(\.rawValue).joined(separator: ", "))"
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder
+    private func toolbar(isConnected: Bool) -> some ToolbarContent {
+        if isConnected {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: sync) {
+                    if isSyncing {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                    }
+                }
+                .disabled(isSyncing)
+                .accessibilityLabel("Sync")
+                .accessibilityIdentifier("syncButton")
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                if isConnected {
+                    Section {
+                        Button("Students", systemImage: "person.2") { router.path.append(.students(subjectID)) }
+                        Button("Works", systemImage: "list.bullet.clipboard") { router.path.append(.works(subjectID)) }
+                    }
+                    Section {
+                        Button("Open in Google Sheets", systemImage: "tablecells", action: openSpreadsheet)
+                        Button("Disconnect", systemImage: "link", role: .destructive) { isConfirmingDisconnect = true }
+                    }
+                }
+                Section {
+                    Button("Remove from This iPhone", systemImage: "trash", role: .destructive) { isConfirmingRemoval = true }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel("More")
+            .accessibilityIdentifier("moreMenu")
         }
     }
+
+    // MARK: Actions
 
     private func removalMessage() -> Text {
         let pending = session.pendingChangeCount(subjectID: subjectID)
@@ -131,6 +297,16 @@ struct SubjectView: View {
             return Text("\(pending) changes haven't reached the spreadsheet and will be lost. The spreadsheet itself isn't touched.")
         }
         return Text("The spreadsheet itself isn't touched.")
+    }
+
+    /// The Sync button: syncs every Subject now; the outcome shows as the Subject's sync line or banner.
+    private func sync() {
+        actionError = nil
+        isSyncing = true
+        Task {
+            try? await session.syncNow()
+            isSyncing = false
+        }
     }
 
     private func connect(_ action: @escaping () async throws -> Void) {

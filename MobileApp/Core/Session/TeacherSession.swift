@@ -4,7 +4,7 @@ import Observation
 enum TeacherSessionError: Error, Equatable {
     case emptyName, duplicateSubjectName, unknownSubject, notConnected, alreadyConnected,
          secondIndividualWork, unknownWork, unknownStudent, unknownQuestion, unknownDefense,
-         noPair, invalidGrade, invalidScore, emptyQuestion
+         invalidGrade, invalidScore, emptyQuestion
     /// The Summary's header rows were moved or removed by hand; the app writes nothing into it until they are back.
     case summaryLayoutDamaged
     /// Removing the Subject would lose changes that have not reached its spreadsheet yet.
@@ -98,15 +98,12 @@ final class TeacherSession {
         setSyncError(nil, subjectID: subjectID)
     }
 
-    /// Deletes the Subject's lists, Defenses and pending changes from the phone (and the pair, if it is the Subject's);
-    /// its spreadsheet stays as it is. Refuses while changes are pending unless the teacher agreed to lose them.
+    /// Deletes the Subject's lists, Defenses and pending changes from the phone; its spreadsheet stays as it is.
+    /// Refuses while changes are pending unless the teacher agreed to lose them.
     func removeSubject(subjectID: UUID, discardingPendingChanges: Bool = false) throws {
         let state = try subjectState(subjectID)
         guard state.outbox.isEmpty || discardingPendingChanges else { throw TeacherSessionError.hasPendingChanges }
-        commit { copy in
-            copy.subjects.removeAll { $0.subject.id == subjectID }
-            if copy.pair?.subjectID == subjectID { copy.pair = nil }
-        }
+        commit { $0.subjects.removeAll { $0.subject.id == subjectID } }
         studentsBySurname[subjectID] = nil
         setSyncError(nil, subjectID: subjectID)
         // Nothing is left to sync; a later request (a new Subject, a connect) starts the loop again. This runs on the

@@ -114,7 +114,7 @@ struct UserMessageTests {
     }
 
     @Test(arguments: [
-        TeacherSessionError.noPair, .invalidGrade, .invalidScore, .unknownQuestion, .unknownDefense, .unknownSubject,
+        TeacherSessionError.invalidGrade, .invalidScore, .unknownQuestion, .unknownDefense, .unknownSubject,
         .hasPendingChanges,
     ])
     func excludedSessionErrorsGetTheGenericMessage(error: TeacherSessionError) {
@@ -128,12 +128,12 @@ struct UserMessageTests {
         let all: [TeacherSessionError] = [
             .emptyName, .duplicateSubjectName, .unknownSubject, .notConnected, .alreadyConnected,
             .secondIndividualWork, .unknownWork, .unknownStudent, .unknownQuestion, .unknownDefense,
-            .noPair, .invalidGrade, .invalidScore, .emptyQuestion, .summaryLayoutDamaged, .hasPendingChanges,
+            .invalidGrade, .invalidScore, .emptyQuestion, .summaryLayoutDamaged, .hasPendingChanges,
             .studentHasPendingChanges,
         ]
         // The screens prevent these or handle them themselves.
         let handledByScreens: [TeacherSessionError] = [
-            .noPair, .invalidGrade, .invalidScore, .unknownQuestion, .unknownDefense, .unknownSubject, .hasPendingChanges,
+            .invalidGrade, .invalidScore, .unknownQuestion, .unknownDefense, .unknownSubject, .hasPendingChanges,
         ]
         for error in all where !handledByScreens.contains(error) {
             #expect(text(error) != Self.generic, "\(error) has no message of its own")

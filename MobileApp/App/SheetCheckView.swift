@@ -103,7 +103,6 @@ struct SheetCheckView: View {
         let lab1 = try await session.addWork(subjectID: subject.id, name: "Lab 1", kind: .lab)
         _ = try await session.addWork(subjectID: subject.id, name: "Lab 2", kind: .lab)
         _ = try await session.addWork(subjectID: subject.id, name: "Course Project", kind: .individual)
-        try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
         _ = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: ivanova.id, questions: [
             AskedQuestionInput(source: .typed("What is a B-tree?"), result: .answered),
             AskedQuestionInput(source: .typed("Explain hashing"), result: .half),

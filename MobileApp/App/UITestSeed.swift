@@ -1,11 +1,17 @@
 #if DEBUG
 import Foundation
 
+/// A screen the UI tests (and the screenshots) open at launch: `-UITestOpen <rawValue>`.
+enum UITestScreen: String {
+    /// The roster of "Web development".
+    case roster
+}
+
 /// The data the UI tests start from (launch argument `-UITestFakeGateway`, Debug builds only).
 enum UITestSeed {
     /// One connected Subject "Web development" with Students Ivanova Anna (21-1, 21-1/1) and Petrov Ivan (21-1),
-    /// Labs "Lab 1" and "Lab 2", and one Prepared Question on Lab 1. The rows are typed into the fake spreadsheet as
-    /// the teacher would, then pulled.
+    /// Labs "Lab 1" and "Lab 2", and the Prepared Question "What does a PHP session store?" on both Labs. The rows are
+    /// typed into the fake spreadsheet as the teacher would, then pulled.
     static func seed(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet) async throws {
         let subject = try session.createSubject(name: "Web development")
         try await session.connectToNewSpreadsheet(subjectID: subject.id)
@@ -18,6 +24,7 @@ enum UITestSeed {
             (.works, ["", "Lab 1", "Lab"]),
             (.works, ["", "Lab 2", "Lab"]),
             (.questions, ["", "Lab 1", "What does a PHP session store?"]),
+            (.questions, ["", "Lab 2", "What does a PHP session store?"]),
         ]
         for (sheet, row) in rows {
             sheets.teacherAppendRow(row, sheet: sheet.rawValue, in: spreadsheet)
@@ -25,29 +32,32 @@ enum UITestSeed {
         try await session.syncNow()
     }
 
-    /// Launch argument `-UITestPairWithDefenses`, after `seed`: starts a pair for "Web development", Group 21-1, all
-    /// Subgroups, Lab 1 and records two Defenses (Ivanova Anna with grade 8, Petrov Ivan with answers and no grade).
-    /// The route to open on.
-    static func seedPair(_ session: TeacherSession) async throws -> [Route] {
-        guard let subject = session.subjects.first(where: { $0.name == "Web development" }),
-              let lab = session.works(subjectID: subject.id).first(where: { $0.name == "Lab 1" }),
-              let anna = session.students(subjectID: subject.id).first(where: { $0.fullName == "Ivanova Anna" }),
-              let ivan = session.students(subjectID: subject.id).first(where: { $0.fullName == "Petrov Ivan" }) else {
-            throw TeacherSessionError.unknownSubject
-        }
-        try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab.id)
-        _ = try await session.recordDefense(subjectID: subject.id, workID: lab.id, studentID: anna.id, questions: [], grade: 8, note: "")
+    /// Launch argument `-UITestDefenses`, after `seed`: Ivanova Anna defends Lab 1 with grade 8; Petrov Ivan defends
+    /// Lab 1 with one question answered and one half, then again with grade 6.
+    static func seedDefenses(_ session: TeacherSession) async throws {
+        let (subject, lab1) = try subjectAndLab1(session)
+        let anna = try student("Ivanova Anna", in: subject, session)
+        let ivan = try student("Petrov Ivan", in: subject, session)
+        _ = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: anna.id, questions: [], grade: 8, note: "")
         let questions = [
             AskedQuestionInput(source: .typed("What does a PHP session store?"), result: .answered),
             AskedQuestionInput(source: .typed("What is a cookie?"), result: .half),
         ]
-        _ = try await session.recordDefense(subjectID: subject.id, workID: lab.id, studentID: ivan.id, questions: questions, grade: nil, note: "")
-        return [.subject(subject.id), .pair]
+        _ = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: ivan.id, questions: questions, grade: nil, note: "")
+        _ = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: ivan.id, questions: [], grade: 6, note: "")
     }
 
-    /// Launch argument `-UITestRemovedStudentDefense`, after `seedPair`: the teacher deletes Petrov Ivan's row in the
-    /// spreadsheet and the app pulls, so his Defense stays in the pair with its Student gone.
-    static func removePetrov(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet) async throws {
+    /// The navigation stack that shows `screen`.
+    static func path(for screen: UITestScreen, session: TeacherSession) -> [Route] {
+        guard let subject = session.subjects.first(where: { $0.name == "Web development" }) else { return [] }
+        switch screen {
+        case .roster: return [.subject(subject.id)]
+        }
+    }
+
+    /// After `seed`: the teacher deletes Petrov Ivan's row in the spreadsheet and the app pulls, so the Defenses of
+    /// his that the phone holds stay with their Student gone.
+    static func removePetrovByHand(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet) async throws {
         guard let spreadsheet = session.subjects.first(where: { $0.name == "Web development" })?.connection?.spreadsheetID else {
             throw TeacherSessionError.notConnected
         }
@@ -57,17 +67,19 @@ enum UITestSeed {
         try await session.syncNow()
     }
 
-    /// Launch argument `-UITestEndPairLater`, after `seedPair`: after `delay` seconds (12 by default: time to open the editor) the teacher deletes Lab 1 in the
-    /// spreadsheet and the app pulls, which ends the pair (a UI test opens the Defense editor in the meantime).
-    static func endPairLater(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet, delay: Double = 12) async throws {
-        guard let spreadsheet = session.subjects.first(where: { $0.name == "Web development" })?.connection?.spreadsheetID else {
-            throw TeacherSessionError.notConnected
+    private static func subjectAndLab1(_ session: TeacherSession) throws -> (Subject, Work) {
+        guard let subject = session.subjects.first(where: { $0.name == "Web development" }),
+              let lab1 = session.works(subjectID: subject.id).first(where: { $0.name == "Lab 1" }) else {
+            throw TeacherSessionError.unknownWork
         }
-        await session.waitForPushes()
-        try await Task.sleep(for: .seconds(delay))
-        // Works sheet: header, Lab 1, Lab 2.
-        sheets.teacherDeleteRow(at: 1, sheet: SheetKind.works.rawValue, in: spreadsheet)
-        try await session.syncNow()
+        return (subject, lab1)
+    }
+
+    private static func student(_ name: String, in subject: Subject, _ session: TeacherSession) throws -> Student {
+        guard let student = session.students(subjectID: subject.id).first(where: { $0.fullName == name }) else {
+            throw TeacherSessionError.unknownStudent
+        }
+        return student
     }
 }
 #endif

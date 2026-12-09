@@ -28,13 +28,11 @@ struct RecordingDefenseTests {
         let lab1 = try #require(session.works(subjectID: subject.id).first { $0.name == "Lab 1" })
         let lab2 = try #require(session.works(subjectID: subject.id).first { $0.name == "Lab 2" })
         let closure = try await session.addPreparedQuestion(subjectID: subject.id, workID: lab1.id, text: "What is a closure?")
-        try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
         return Fixture(world: world, subject: subject, spreadsheet: spreadsheet, student: student, lab1: lab1, lab2: lab2, closure: closure)
     }
 
     @Test func recordingNeedsNoPair() async throws {
         let f = try await fixture()
-        f.session.endPair()
         _ = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab2.id, studentID: f.student.id, questions: [], grade: 5, note: "")
         await f.session.waitForPushes()
         let row = try #require(f.journal.dropFirst().first)
@@ -209,18 +207,6 @@ struct RecordingDefenseTests {
         #expect(f.journal.dropFirst().isEmpty)
     }
 
-    @Test func pairListsOnlyThisPair() async throws {
-        let f = try await fixture()
-        let session = f.session
-        _ = try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 5, note: "")
-        f.world.now = f.world.now.addingTimeInterval(60)
-        try session.startPair(subjectID: f.subject.id, group: "21-1", subgroup: nil, workID: f.lab1.id)
-        let b = try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 6, note: "")
-        #expect(session.pairDefenses().map(\.id) == [b.id])
-        let c = try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 7, note: "")
-        #expect(session.pairDefenses().map(\.id) == [c.id, b.id])
-    }
-
     @Test func recordShowsItsSummaryValue() async throws {
         let f = try await fixture()
         let graded = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 8, note: "")
@@ -236,9 +222,9 @@ struct RecordingDefenseTests {
         #expect(scored.value == "7")
     }
 
-    // MARK: The pair's Work removed in the spreadsheet
+    // MARK: A Work removed in the spreadsheet
 
-    @Test func removedWorkEndsPairAndRefusesDefenses() async throws {
+    @Test func removedWorkRefusesDefenses() async throws {
         let f = try await fixture()
         let session = f.session
         let defense = try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 5, note: "")
@@ -248,7 +234,6 @@ struct RecordingDefenseTests {
 
         try await session.syncNow()
 
-        #expect(session.pair == nil)
         await #expect(throws: TeacherSessionError.unknownWork) {
             try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 6, note: "")
         }
@@ -276,7 +261,6 @@ struct RecordingDefenseTests {
 
         #expect(f.journal.dropFirst().map { [$0[0], $0[6], $0[8]] } == [[defense.id.uuidString, "Lab 1", "5"]])
         #expect(!f.session.hasPendingChanges(subjectID: f.subject.id))
-        #expect(f.session.pair == nil)
         #expect(f.session.works(subjectID: f.subject.id).map(\.name) == ["Lab 2"])
     }
 
@@ -298,7 +282,7 @@ struct RecordingDefenseTests {
 
     // MARK: A Student a pull removed
 
-    @Test func defenseOfARemovedStudentStaysInThePairAndCanBeDeleted() async throws {
+    @Test func defenseOfARemovedStudentStaysAndCanBeDeleted() async throws {
         let world = try TestWorld()
         let (subject, spreadsheet) = try await world.connectedSubject(
             students: [["", "Petrov Ivan", "21-1", "21-1/1"], ["", "Shevchenko Taras", "21-1", "21-1/1"]],
@@ -307,7 +291,9 @@ struct RecordingDefenseTests {
         let session = world.session
         let petrov = try #require(session.students(subjectID: subject.id).first { $0.fullName == "Petrov Ivan" })
         let lab = try #require(session.works(subjectID: subject.id).first)
-        try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab.id)
+        func petrovsDefenses() -> [DefenseRecord] {
+            session.studentDefenses(subjectID: subject.id, studentID: petrov.id).flatMap(\.defenses)
+        }
         world.sheets.isOffline = true
         let defense = try await session.recordDefense(subjectID: subject.id, workID: lab.id, studentID: petrov.id, questions: [], grade: 5, note: "")
         await session.waitForPushes()
@@ -317,15 +303,21 @@ struct RecordingDefenseTests {
         world.sheets.isOffline = false
         try await session.syncNow()
 
-        let kept = try #require(session.pairDefenses().first { $0.id == defense.id })
+        let kept = try #require(petrovsDefenses().first { $0.id == defense.id })
         #expect(!kept.isStudentListed)
         #expect(kept.studentName == "Petrov Ivan")
 
+        // Offline, so the one queued change stays to be counted: only the Journal row's removal.
+        world.sheets.isOffline = true
         try await session.deleteDefense(id: defense.id)
+        await session.waitForPushes()
+        #expect(session.pendingChangeCount(subjectID: subject.id) == 1)
+
+        world.sheets.isOffline = false
         try await session.syncNow()
 
         #expect(session.pendingChangeCount(subjectID: subject.id) == 0)
-        #expect(session.pairDefenses().isEmpty)
+        #expect(petrovsDefenses().isEmpty)
         #expect(!world.sheets.rows(world.sheet(.journal), in: spreadsheet).contains { $0.first == defense.id.uuidString })
     }
 }

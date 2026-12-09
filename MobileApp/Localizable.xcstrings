@@ -4,6 +4,49 @@
     "· %lld prepared" : {
 
     },
+    "%@, %@ of %@ answered, attempt %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@ of %3$@ answered, attempt %4$lld"
+          }
+        }
+      }
+    },
+    "%@, defended, attempt %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, defended, attempt %2$lld"
+          }
+        }
+      }
+    },
+    "%@, grade %@, attempt %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, grade %2$@, attempt %3$lld"
+          }
+        }
+      }
+    },
+    "%@, not defended" : {
+
+    },
+    "%@, score %@, attempt %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, score %2$@, attempt %3$lld"
+          }
+        }
+      }
+    },
     "%lld" : {
 
     },
@@ -55,6 +98,9 @@
     "Add" : {
 
     },
+    "Add a Lab" : {
+
+    },
     "Add a Lab to start recording defenses." : {
 
     },
@@ -64,13 +110,19 @@
     "Add a Student or import a list." : {
 
     },
+    "Add Lab" : {
+
+    },
     "Add Question" : {
 
     },
     "Add Student" : {
 
     },
-    "Add Students with a Group to start a pair." : {
+    "Add Students" : {
+
+    },
+    "Add Students one by one or import a list. Each one gets a row here." : {
 
     },
     "Add Subject" : {
@@ -89,12 +141,6 @@
 
     },
     "Added 1 Student" : {
-
-    },
-    "All" : {
-
-    },
-    "All subgroups" : {
 
     },
     "Allow access to Google Sheets when you sign in." : {
@@ -129,9 +175,6 @@
     "Cancel" : {
 
     },
-    "Change" : {
-
-    },
     "Choose" : {
 
     },
@@ -139,6 +182,9 @@
 
     },
     "Connect" : {
+
+    },
+    "Connect a spreadsheet first. The Subject's Students, Works and Defenses are kept in it." : {
 
     },
     "Connect the Subject to a spreadsheet first." : {
@@ -157,9 +203,6 @@
 
     },
     "Defenses that already asked it keep it." : {
-
-    },
-    "Delete" : {
 
     },
     "Delete Defense" : {
@@ -186,34 +229,16 @@
     "Each line becomes a bullet" : {
 
     },
-    "Edit Defense" : {
+    "Each Student gets a chip per Lab; tap one to record a Defense." : {
 
     },
     "Edit or remove Students in the spreadsheet." : {
-
-    },
-    "End Pair" : {
-
-    },
-    "End Pair and Start New" : {
-
-    },
-    "End the current pair and start a new one?" : {
-
-    },
-    "End the pair for %@ and start a new one?" : {
-
-    },
-    "End this pair?" : {
 
     },
     "Enter a name." : {
 
     },
     "Enter the question." : {
-
-    },
-    "Find Student" : {
 
     },
     "Full Name" : {
@@ -261,9 +286,6 @@
     "Labs" : {
 
     },
-    "Lists" : {
-
-    },
     "Mark %lld questions" : {
 
     },
@@ -274,9 +296,6 @@
 
     },
     "Name" : {
-
-    },
-    "New Defense" : {
 
     },
     "New question" : {
@@ -306,9 +325,6 @@
     "No Students" : {
 
     },
-    "No Students match “%@”" : {
-
-    },
     "No Works" : {
 
     },
@@ -324,6 +340,15 @@
     "Note" : {
 
     },
+    "Offline" : {
+
+    },
+    "Offline · %lld changes saved on iPhone" : {
+
+    },
+    "Offline · 1 change saved on iPhone" : {
+
+    },
     "OK" : {
 
     },
@@ -334,6 +359,12 @@
 
     },
     "Open Spreadsheet" : {
+
+    },
+    "Open Student" : {
+
+    },
+    "Opens the Student" : {
 
     },
     "Paste the link from Google Sheets. The Subject's sheets are added to it." : {
@@ -351,7 +382,7 @@
     "Questions you prepare here are offered while you record a defense of this Work." : {
 
     },
-    "Record the first Defense" : {
+    "Records a new Defense" : {
 
     },
     "Remove" : {
@@ -369,6 +400,9 @@
     "Removed Student" : {
 
     },
+    "Removed Work" : {
+
+    },
     "Result" : {
 
     },
@@ -382,12 +416,6 @@
 
     },
     "Search Students" : {
-
-    },
-    "Sheets prefixed “%@ - ”" : {
-
-    },
-    "Sheets: %@" : {
 
     },
     "Sign In" : {
@@ -414,19 +442,10 @@
     "Spreadsheet link or ID" : {
 
     },
-    "Start" : {
-
-    },
-    "Start Pair" : {
-
-    },
     "Student" : {
 
     },
     "Students" : {
-
-    },
-    "Subgroup" : {
 
     },
     "Subgroup (optional)" : {
@@ -441,13 +460,16 @@
     "Sync Automatically" : {
 
     },
+    "Sync is off · %lld changes saved on iPhone" : {
+
+    },
+    "Sync is off · 1 change saved on iPhone" : {
+
+    },
     "Sync this Student's Defenses first." : {
 
     },
     "The Defense of %@ is removed from the Journal." : {
-
-    },
-    "The recorded Defenses stay in the Journal." : {
 
     },
     "The saved data could not be read: %@" : {
@@ -471,13 +493,13 @@
     "This data was saved by a newer version of the app. Update the app to open it." : {
 
     },
-    "This Defense is removed from the Journal." : {
-
-    },
-    "This pair has ended because its Work is no longer in the spreadsheet." : {
+    "This Student is no longer in the spreadsheet." : {
 
     },
     "This Subject is already connected." : {
+
+    },
+    "This Work is no longer in the spreadsheet." : {
 
     },
     "Type a new question" : {
@@ -489,7 +511,16 @@
     "Use Existing Spreadsheet…" : {
 
     },
-    "Work" : {
+    "Waiting for Google Sheets" : {
+
+    },
+    "Waiting for Google Sheets · %lld changes saved on iPhone" : {
+
+    },
+    "Waiting for Google Sheets · 1 change saved on iPhone" : {
+
+    },
+    "Waiting to sync" : {
 
     },
     "Works" : {

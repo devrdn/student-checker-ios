@@ -64,13 +64,15 @@ nonisolated struct SubjectState: Codable, Equatable, Sendable {
 ///
 /// Version 2 added `OutboxOperation.deleteStudent` and `SubjectState.removedStudents`: an app of version 1 could not
 /// read an outbox holding the new operation.
+///
+/// A file saved before Plan 5 may hold the `pair` key of the pair the teacher had started; it is not read, and the
+/// next save leaves it out.
 nonisolated struct WorkingCopy: Codable, Equatable, Sendable {
     static let currentVersion = 2
 
     /// The version of the app that saved the file; a file without one was saved before versioning (version 1).
     var version = WorkingCopy.currentVersion
     var subjects: [SubjectState] = []
-    var pair: Pair?
     /// When the automatic cleanup last ran; nil before the first time.
     var lastHousekeeping: Date?
     /// The "Sync Automatically" switch: off, the app syncs only when the teacher asks (TeacherSession+AutoSync.swift).
@@ -82,7 +84,6 @@ nonisolated struct WorkingCopy: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
         subjects = try container.decode([SubjectState].self, forKey: .subjects)
-        pair = try container.decodeIfPresent(Pair.self, forKey: .pair)
         lastHousekeeping = try container.decodeIfPresent(Date.self, forKey: .lastHousekeeping)
         syncsAutomatically = try container.decodeIfPresent(Bool.self, forKey: .syncsAutomatically) ?? true
     }

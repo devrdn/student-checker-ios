@@ -4,29 +4,6 @@ import Testing
 
 @MainActor
 struct ScreenHelperTests {
-    private func pair(in subjectID: UUID) -> Pair {
-        Pair(subjectID: subjectID, group: "21-1", subgroup: nil, workID: UUID(), startedAt: Date(timeIntervalSince1970: 0))
-    }
-
-    @Test func launchPathOpensTheRunningPair() {
-        let subject = Subject(id: UUID(), name: "Web development", connection: nil)
-        let other = Subject(id: UUID(), name: "Databases", connection: nil)
-
-        #expect(AppRouter.launchPath(pair: pair(in: subject.id), subjects: [other, subject]) == [.subject(subject.id), .pair])
-    }
-
-    @Test func launchPathIsEmptyWithoutAPair() {
-        let subject = Subject(id: UUID(), name: "Web development", connection: nil)
-
-        #expect(AppRouter.launchPath(pair: nil, subjects: [subject]).isEmpty)
-    }
-
-    @Test func launchPathIsEmptyWhenThePairsSubjectIsGone() {
-        let other = Subject(id: UUID(), name: "Databases", connection: nil)
-
-        #expect(AppRouter.launchPath(pair: pair(in: UUID()), subjects: [other]).isEmpty)
-    }
-
     @Test func spreadsheetIDFromALink() {
         #expect(ConnectExistingSheet.spreadsheetID(from: "https://docs.google.com/spreadsheets/d/abc123/edit#gid=0")?.rawValue == "abc123")
     }
@@ -54,5 +31,85 @@ struct ScreenHelperTests {
 
         #expect(sections.map(\.group) == ["21-1", "21-2", ""])
         #expect(sections.map { $0.students.map(\.fullName) } == [["B", "A", "C"], ["E"], ["D"]])
+    }
+
+    // MARK: The roster's Group
+
+    @Test func groupChoiceLabels() {
+        #expect(GroupChoice(group: "21-1", subgroup: nil).label == "21-1")
+        #expect(GroupChoice(group: "21-1", subgroup: "21-1/1").label == "21-1/1")
+        #expect(GroupChoice(group: "ИП-21", subgroup: "1").label == "ИП-21 / 1")
+        #expect(GroupChoice(group: "", subgroup: nil).label == "No Group")
+    }
+
+    private func scratchDefaults() throws -> UserDefaults {
+        try #require(UserDefaults(suiteName: UUID().uuidString))
+    }
+
+    @Test func rememberedGroupIsChosenAgain() throws {
+        let defaults = try scratchDefaults()
+        let subjectID = UUID()
+        let first = GroupChoice(group: "21-1", subgroup: nil)
+        let second = GroupChoice(group: "21-1", subgroup: "21-1/2")
+        let other = GroupChoice(group: "21-2", subgroup: nil)
+
+        RosterGroupMemory(defaults: defaults).remember(second, subjectID: subjectID)
+
+        #expect(RosterGroupMemory(defaults: defaults).choice(subjectID: subjectID, among: [first, second, other]) == second)
+        // Each Subject remembers its own; one with nothing remembered opens on the first.
+        #expect(RosterGroupMemory(defaults: defaults).choice(subjectID: UUID(), among: [first, second, other]) == first)
+    }
+
+    @Test func rememberedGroupGoneFallsBackToTheFirst() throws {
+        let memory = RosterGroupMemory(defaults: try scratchDefaults())
+        let subjectID = UUID()
+        memory.remember(GroupChoice(group: "21-3", subgroup: nil), subjectID: subjectID)
+
+        let choices = [GroupChoice(group: "21-1", subgroup: nil), GroupChoice(group: "21-2", subgroup: nil)]
+        #expect(memory.choice(subjectID: subjectID, among: choices) == choices[0])
+        #expect(memory.choice(subjectID: subjectID, among: []) == nil)
+    }
+
+    // MARK: Sync status
+
+    private func line(_ error: (any Error)?, _ pending: Int, syncsAutomatically: Bool = true) -> String? {
+        SyncStatus.line(error: error, pending: pending, syncsAutomatically: syncsAutomatically).map { String(localized: $0) }
+    }
+
+    @Test func quietLineForOffline() {
+        #expect(line(GatewayError.offline, 5) == "Offline · 5 changes saved on iPhone")
+        #expect(line(GatewayError.offline, 1) == "Offline · 1 change saved on iPhone")
+        #expect(line(GatewayError.offline, 0) == "Offline")
+        #expect(line(GatewayError.rateLimited, 2) == "Waiting for Google Sheets · 2 changes saved on iPhone")
+        #expect(line(nil, 2, syncsAutomatically: false) == "Sync is off · 2 changes saved on iPhone")
+        #expect(line(nil, 3) == "3 changes waiting to sync")
+        #expect(line(nil, 0) == nil)
+        // A problem the teacher must fix has the banner instead.
+        #expect(line(GatewayError.notSignedIn, 4) == nil)
+    }
+
+    @Test func bannerOnlyForProblemsTheTeacherMustFix() {
+        for error in [GatewayError.offline, .rateLimited, .temporarilyUnavailable] {
+            #expect(!SyncStatus.showsBanner(for: error), "\(error)")
+        }
+        for error in [GatewayError.notSignedIn, .sheetNotFound("Journal"), .permissionDenied] {
+            #expect(SyncStatus.showsBanner(for: error), "\(error)")
+        }
+    }
+
+    // MARK: Work chips
+
+    @Test func chipReadsItsMeaning() {
+        let lab1 = Work(id: UUID(), name: "Lab 1", kind: .lab)
+        let lab2 = Work(id: UUID(), name: "Lab 2", kind: .lab)
+
+        #expect(WorkChip.accessibilityText(for: WorkMark(work: lab2, value: "1.5/2", isGrade: false, attempts: 2))
+            == "Lab 2, 1.5 of 2 answered, attempt 2")
+        #expect(WorkChip.accessibilityText(for: WorkMark(work: lab1, value: "8", isGrade: true, attempts: 1))
+            == "Lab 1, grade 8, attempt 1")
+        #expect(WorkChip.accessibilityText(for: WorkMark(work: lab1, value: "7", isGrade: false, attempts: 1))
+            == "Lab 1, score 7, attempt 1")
+        #expect(WorkChip.accessibilityText(for: WorkMark(work: lab2, value: nil, isGrade: false, attempts: 0))
+            == "Lab 2, not defended")
     }
 }

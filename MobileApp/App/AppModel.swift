@@ -11,8 +11,8 @@ final class AppModel {
     let store: any WorkingCopyStore
     let startupError: LocalizedStringResource?
     #if DEBUG
-    /// Set by the UI tests' seed (`-UITestPairWithDefenses`) to open the app on the pair; the root view follows it.
-    var debugLaunchPath: [Route]?
+    /// The screen the UI tests open (`-UITestOpen <screen>`), set once the seed is in; the root view follows it.
+    var debugScreen: UITestScreen?
     #endif
     @ObservationIgnored private var network: NetworkWatcher?
     @ObservationIgnored private var hasRestored = false
@@ -61,27 +61,21 @@ final class AppModel {
         #if DEBUG
         if let uiTestSheets, let session {
             let goesOffline = arguments.contains("-UITestOffline")
+            let screen = arguments.firstIndex(of: "-UITestOpen").flatMap { index in
+                arguments.indices.contains(index + 1) ? UITestScreen(rawValue: arguments[index + 1]) : nil
+            }
             Task {
                 do {
                     try await UITestSeed.seed(session, sheets: uiTestSheets)
+                    // Offline before the Defenses are recorded, so they stay pending.
+                    if goesOffline { uiTestSheets.isOffline = true }
+                    if arguments.contains("-UITestDefenses") {
+                        try await UITestSeed.seedDefenses(session)
+                    }
                 } catch {
                     fatalError("The UI test data could not be seeded: \(error)")
                 }
-                // Offline before the pair is seeded, so its Defenses stay pending.
-                if goesOffline { uiTestSheets.isOffline = true }
-                if arguments.contains("-UITestPairWithDefenses") {
-                    do {
-                        debugLaunchPath = try await UITestSeed.seedPair(session)
-                        if arguments.contains("-UITestRemovedStudentDefense") {
-                            try await UITestSeed.removePetrov(session, sheets: uiTestSheets)
-                        }
-                        if arguments.contains("-UITestEndPairLater") {
-                            try await UITestSeed.endPairLater(session, sheets: uiTestSheets)
-                        }
-                    } catch {
-                        fatalError("The UI test pair could not be seeded: \(error)")
-                    }
-                }
+                debugScreen = screen
             }
         }
         #endif

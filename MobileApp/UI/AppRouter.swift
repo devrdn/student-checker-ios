@@ -3,9 +3,10 @@ import Observation
 
 /// A screen on the navigation stack, below the Subjects list at its root.
 enum Route: Hashable {
+    /// The Subject's Group roster.
     case subject(UUID)
-    /// The pair in progress (the app has at most one).
-    case pair
+    /// One Student of the Subject, with their Defenses on every Work.
+    case student(subjectID: UUID, studentID: UUID)
     case students(UUID)
     case works(UUID)
     case questions(subjectID: UUID, workID: UUID)
@@ -18,12 +19,5 @@ final class AppRouter {
 
     init(path: [Route] = []) {
         self.path = path
-    }
-
-    /// The stack at launch: with a pair in progress, that pair's screen, its Subject one step back and Subjects
-    /// behind it; otherwise Subjects alone. A pair whose Subject is gone (housekeeping drops it) opens nothing.
-    static func launchPath(pair: Pair?, subjects: [Subject]) -> [Route] {
-        guard let pair, subjects.contains(where: { $0.id == pair.subjectID }) else { return [] }
-        return [.subject(pair.subjectID), .pair]
     }
 }
