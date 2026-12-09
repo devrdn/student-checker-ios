@@ -11,6 +11,8 @@ enum UITestScreen: String {
     case student
     /// The Students list of "Web development".
     case students
+    /// The screen of a Student of "Databases", which has no Works (`seedStudentWithoutWorks`).
+    case studentNoWorks
 }
 
 /// The data the UI tests start from (launch argument `-UITestFakeGateway`, Debug builds only).
@@ -60,20 +62,30 @@ enum UITestSeed {
         try await session.connectToNewSpreadsheet(subjectID: subject.id)
     }
 
+    /// For `UITestScreen.studentNoWorks`, after `seedEmptySubject`: a Student in "Databases", which has no Works.
+    static func seedStudentWithoutWorks(_ session: TeacherSession) async throws {
+        guard let subject = session.subjects.first(where: { $0.name == "Databases" }) else { throw TeacherSessionError.unknownSubject }
+        _ = try await session.addStudent(subjectID: subject.id, fullName: "Sidorov Petr", group: "21-1", subgroup: nil)
+    }
+
     /// The navigation stack that shows `screen`.
     static func path(for screen: UITestScreen, session: TeacherSession) -> [Route] {
         let name = switch screen {
         case .roster: "Web development"
         case .emptySubject: "Databases"
         case .student, .students: "Web development"
+        case .studentNoWorks: "Databases"
         }
         guard let subject = session.subjects.first(where: { $0.name == name }) else { return [] }
         switch screen {
         case .student:
-            guard let petrov = session.students(subjectID: subject.id).first(where: { $0.fullName == "Petrov Ivan" }) else { return [.subject(subject.id)] }
+            guard let petrov = (session.students(subjectID: subject.id) + session.removedStudents(subjectID: subject.id)).first(where: { $0.fullName == "Petrov Ivan" }) else { return [.subject(subject.id)] }
             return [.subject(subject.id), .student(subjectID: subject.id, studentID: petrov.id)]
         case .students:
             return [.subject(subject.id), .students(subject.id)]
+        case .studentNoWorks:
+            guard let student = session.students(subjectID: subject.id).first else { return [.subject(subject.id)] }
+            return [.subject(subject.id), .student(subjectID: subject.id, studentID: student.id)]
         case .roster, .emptySubject:
             return [.subject(subject.id)]
         }

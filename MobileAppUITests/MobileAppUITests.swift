@@ -138,6 +138,9 @@ final class MobileAppUITests: XCTestCase {
         let attempt = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Attempt 1")).firstMatch
         XCTAssertTrue(attempt.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["New Defense"].exists)
+        // Lab 2 has no Defense of his: no empty section for it.
+        XCTAssertFalse(app.staticTexts["Not defended yet"].exists)
+        XCTAssertFalse(app.staticTexts["Lab 2"].exists)
         attempt.tap()
         XCTAssertTrue(app.staticTexts["This Student is no longer in the spreadsheet."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["saveDefense"].exists)

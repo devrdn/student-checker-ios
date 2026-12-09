@@ -18,7 +18,8 @@ struct StudentView: View {
     var body: some View {
         let student = session.students(subjectID: subjectID).first { $0.id == studentID }
         let saved = student ?? session.removedStudents(subjectID: subjectID).first { $0.id == studentID }
-        let sections = session.studentDefenses(subjectID: subjectID, studentID: studentID)
+        let sections = Self.visibleSections(session.studentDefenses(subjectID: subjectID, studentID: studentID),
+                                            isStudentListed: student != nil)
         let isConnected = session.subjects.first { $0.id == subjectID }?.connection != nil
         let block = student == nil ? nil : Self.removalBlock(
             isConnected: isConnected,
@@ -29,6 +30,23 @@ struct StudentView: View {
             if let actionError {
                 Section {
                     ErrorBanner(message: UserMessage.for(actionError), isSigningIn: model.account.isBusy, perform: perform)
+                }
+            }
+            if sections.isEmpty {
+                // A listed Student in a Subject with no Works: name the missing step.
+                Section {
+                    ContentUnavailableView {
+                        Label("Add a Lab first", systemImage: "list.bullet.clipboard")
+                    } description: {
+                        Text("Each Lab gets a section here, with a New Defense button.")
+                    }
+                    .listRowBackground(Color.clear)
+                } header: {
+                    if let groups = Self.groupLine(of: saved) {
+                        Text(groups)
+                            .font(.subheadline)
+                            .textCase(nil)
+                    }
                 }
             }
             ForEach(sections) { section in
@@ -61,6 +79,10 @@ struct StudentView: View {
                 .accessibilityLabel("More")
                 .accessibilityIdentifier("moreMenu")
             }
+        }
+        // The last Defense of a removed Student is gone, and the phone forgets them with it: nothing left to show.
+        .onChange(of: student == nil && sections.isEmpty) { _, isGone in
+            if isGone { dismiss() }
         }
         .sheet(item: $editor) { request in
             DefenseEditor(model: model, session: session, subjectID: subjectID, mode: request.mode)
@@ -130,6 +152,11 @@ struct StudentView: View {
     }
 
     // MARK: Helpers
+
+    /// A removed Student's screen only reads and deletes what they did: Works without a Defense of theirs are left out.
+    static func visibleSections(_ sections: [WorkDefenses], isStudentListed: Bool) -> [WorkDefenses] {
+        isStudentListed ? sections : sections.filter { !$0.defenses.isEmpty }
+    }
 
     static func title(of student: Student?) -> String {
         if let name = student?.fullName, !name.isEmpty { return name }

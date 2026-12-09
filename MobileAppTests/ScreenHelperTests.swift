@@ -131,4 +131,13 @@ struct ScreenHelperTests {
         #expect(StudentView.removalBlock(isConnected: true, hasPendingChanges: true, hasDefenses: false) == LocalizedStringResource("Sync this Student first"))
         #expect(StudentView.removalBlock(isConnected: true, hasPendingChanges: false) == nil)
     }
+
+    @Test func removedStudentsScreenSkipsWorksWithoutDefenses() {
+        let lab = Work(id: UUID(), name: "Lab 1", kind: .lab)
+        let empty = WorkDefenses(workID: lab.id, work: lab, defenses: [])
+        let done = WorkDefenses(workID: UUID(), work: nil, defenses: [record(attempt: 1, value: "8", grade: 8)])
+        #expect(StudentView.visibleSections([empty, done], isStudentListed: false) == [done])
+        #expect(StudentView.visibleSections([empty, done], isStudentListed: true) == [empty, done])
+        #expect(StudentView.visibleSections([empty], isStudentListed: false).isEmpty)
+    }
 }
