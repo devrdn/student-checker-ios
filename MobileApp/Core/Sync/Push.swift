@@ -84,7 +84,9 @@ extension TeacherSession {
         var defenses = StudentWorkIndex()
         while let (connection, candidates) = nextRun(subjectID) {
             let run = try await pushRun(candidates, summary: &summary, index: &defenses, subjectID: subjectID, connection: connection)
-            commit { copy in
+            // Saved with the next change or on the way to the background: lost in a crash, the run is pushed again,
+            // which writes the same rows and cells by ID.
+            commit(savingLater: true) { copy in
                 guard let index = copy.subjects.firstIndex(where: { $0.subject.id == subjectID }),
                       copy.subjects[index].outbox.starts(with: run) else { return }
                 copy.subjects[index].outbox.removeFirst(run.count)

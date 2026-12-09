@@ -61,8 +61,10 @@ extension TeacherSession {
         requestSync()
     }
 
-    /// Cancels a waiting retry. A sync already running finishes, then the loop stops instead of waiting.
+    /// Saves the changes whose save was put off (`commit(savingLater:)`) and cancels a waiting retry. A sync already
+    /// running finishes, then the loop stops instead of waiting.
     func appWentToBackground() {
+        saveDeferredChanges()
         syncLoop.isInForeground = false
         guard syncLoop.isWaiting else { return }
         syncLoop.task?.cancel()

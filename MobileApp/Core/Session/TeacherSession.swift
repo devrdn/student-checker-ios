@@ -44,6 +44,8 @@ final class TeacherSession {
     let sleep: (Duration) async throws -> Void
     /// The sync loop's bookkeeping (TeacherSession+AutoSync.swift).
     @ObservationIgnored var syncLoop = SyncLoop()
+    /// The working copy holds a change the store has not been handed yet (`commit(savingLater:)`).
+    @ObservationIgnored private var hasUnsavedChanges = false
 
     init(gateway: any SubjectSpreadsheetGateway, store: any WorkingCopyStore, now: @escaping () -> Date = Date.init, timeZone: TimeZone = .current,
          sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) throws {
@@ -241,12 +243,31 @@ final class TeacherSession {
         return subject
     }
 
-    /// Applies `change` to the working copy and hands the result to the store, which saves it in the background.
-    func commit(_ change: (inout WorkingCopy) -> Void) {
+    /// Applies `change` to the working copy and hands the result to the store, which saves it in the background. A
+    /// change that leaves the copy as it was (a pull that found nothing new) changes and saves nothing.
+    ///
+    /// With `savingLater`, the result waits for the next save, or for the move to the background
+    /// (`saveDeferredChanges()`). Only for a change whose loss in a crash costs nothing but repeated work: removing
+    /// pushed operations from the outbox, which the next push then sends again, and every push writes by ID, so a
+    /// second time changes nothing.
+    func commit(savingLater: Bool = false, _ change: (inout WorkingCopy) -> Void) {
         var updated = copy
         change(&updated)
+        guard updated != copy else { return }
         copy = updated
-        store.save(updated)
+        if savingLater {
+            hasUnsavedChanges = true
+        } else {
+            store.save(updated)
+            hasUnsavedChanges = false
+        }
+    }
+
+    /// Hands the store the changes `commit(savingLater:)` put off, if any.
+    func saveDeferredChanges() {
+        guard hasUnsavedChanges else { return }
+        store.save(copy)
+        hasUnsavedChanges = false
     }
 }
 
