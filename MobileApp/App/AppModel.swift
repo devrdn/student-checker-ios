@@ -81,7 +81,7 @@ final class AppModel {
     private static func googleSheets(account: GoogleAccount) -> GoogleSheetsGateway {
         GoogleSheetsGateway(transport: URLSessionTransport(),
                             accessToken: { forceRefresh in try await account.accessToken(forceRefresh: forceRefresh) },
-                            tokenRejected: { await account.tokenWasRejected() })
+                            tokenRejected: { token in await account.tokenWasRejected(token) })
     }
 
     private static func fileStore() -> FileWorkingCopyStore {

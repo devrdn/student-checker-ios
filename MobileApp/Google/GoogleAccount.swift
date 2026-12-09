@@ -20,18 +20,20 @@ import UIKit
     static let sheetsScope = "https://www.googleapis.com/auth/spreadsheets"
 
     private(set) var state: State
-    /// True while a sign-in or a restore runs, including while it waits for an earlier one to end.
-    var isBusy: Bool { runningFlows > 0 }
+    /// True while an interactive sign-in runs, including while it waits for an earlier flow to end. Restores, at launch
+    /// or for a request, do not count: they show no progress. A second sign-in is not queued behind a running one.
+    private(set) var isBusy = false
 
-    private var runningFlows = 0
-    /// An interactive sign-in runs or waits for an earlier flow; a second one is not queued behind it.
-    @ObservationIgnored private var isSigningIn = false
     /// The Google Sign-In flow (silent restore or interactive sign-in) started last. Google Sign-In keeps the completion
     /// of one flow only, so overlapping flows would hand one flow's result to the other and never finish the other;
     /// every new flow waits for this one to end first.
     @ObservationIgnored private var lastFlow: Task<Void, any Error>?
     /// The restore in flight, joined by everyone who needs one meanwhile instead of queueing another.
     @ObservationIgnored private var pendingRestore: Task<Void, any Error>?
+    /// The `accessToken(forceRefresh:)` call started last. Every call waits for this one's result before it starts, so
+    /// token work runs one call at a time and a forced refresh never overlaps Google Sign-In's own
+    /// `refreshTokensIfNeeded`, which keeps a queue of its own that the forced refresh does not join.
+    @ObservationIgnored private var lastTokenWork: Task<String, any Error>?
     /// How many times the teacher signed out. A restore keeps the user it restored only if this did not change while
     /// it ran, so a Sign Out during a restore is not undone by it.
     @ObservationIgnored private var signOuts = 0
@@ -60,13 +62,9 @@ import UIKit
     /// that succeeded meanwhile).
     /// Throws GoogleAccountError.sheetsAccessNotGranted (and signs out) when the teacher unticks Sheets access.
     func signIn() async throws {
-        guard state != .notConfigured, !isSigningIn else { return }
-        isSigningIn = true
-        runningFlows += 1
-        defer {
-            runningFlows -= 1
-            isSigningIn = false
-        }
+        guard state != .notConfigured, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
         try await afterEarlierFlows {
             if case .signedIn = self.state { return }
             try await self.presentSignIn()
@@ -83,8 +81,37 @@ import UIKit
     /// A valid access token, refreshed if needed, or with `forceRefresh` even if it has not expired. Throws only
     /// `GatewayError`: `.notSignedIn` when signed out or when Google says the sign-in is dead (the teacher is then
     /// signed out), `.offline` when Google cannot be reached, `.temporarilyUnavailable` for any other failure.
+    ///
+    /// Calls run one at a time, each after the previous one has ended, whatever its outcome.
     func accessToken(forceRefresh: Bool = false) async throws -> String {
         guard state != .notConfigured else { throw GatewayError.notSignedIn }
+        let earlier = lastTokenWork
+        let work = Task {
+            _ = await earlier?.result
+            return try await self.currentToken(forceRefresh: forceRefresh)
+        }
+        lastTokenWork = work
+        return try await work.value
+    }
+
+    /// Signs the teacher out when `token`, an access token Google Sheets refused although it was just refreshed for
+    /// it, is still the signed-in user's token. A refusal that arrives after the teacher signed in again, with another
+    /// token, changes nothing.
+    func tokenWasRejected(_ token: String) {
+        guard GIDSignIn.sharedInstance.currentUser?.accessToken.tokenString == token else { return }
+        signOut()
+    }
+
+    /// Forwards a URL opened by the app to Google Sign-In.
+    func handle(_ url: URL) -> Bool {
+        guard state != .notConfigured else { return false }
+        return GIDSignIn.sharedInstance.handle(url)
+    }
+
+    // MARK: Private
+
+    /// The work of one `accessToken(forceRefresh:)` call, which throws like it.
+    private func currentToken(forceRefresh: Bool) async throws -> String {
         if GIDSignIn.sharedInstance.currentUser == nil {
             try await restoreSignIn()
         }
@@ -98,19 +125,6 @@ import UIKit
             throw signingOutIfRevoked(Self.gatewayError(for: error))
         }
     }
-
-    /// Signs the teacher out: Google Sheets refused an access token that was just refreshed for it.
-    func tokenWasRejected() {
-        signOut()
-    }
-
-    /// Forwards a URL opened by the app to Google Sign-In.
-    func handle(_ url: URL) -> Bool {
-        guard state != .notConfigured else { return false }
-        return GIDSignIn.sharedInstance.handle(url)
-    }
-
-    // MARK: Private
 
     /// Starts `flow` once every Google Sign-In flow started before it has ended, whatever their outcome.
     private func afterEarlierFlows(_ flow: @escaping @MainActor () async throws -> Void) -> Task<Void, any Error> {
@@ -141,8 +155,6 @@ import UIKit
         if let pendingRestore {
             return try await pendingRestore.value
         }
-        runningFlows += 1
-        defer { runningFlows -= 1 }
         let signOutsBefore = signOuts
         let restore = afterEarlierFlows {
             // A sign-in that ran first may already have signed the teacher in.
@@ -194,10 +206,14 @@ import UIKit
     /// new token.
     ///
     /// Google Sign-In 10.1 has no public forced refresh, so this reaches into AppAuth and GTMAppAuth, modules that come
-    /// with Google Sign-In rather than direct dependencies of the app. Whoever updates Google Sign-In must check this
-    /// path again: that `fetcherAuthorizer` is still an `AuthSession` and that the user still follows its auth state.
+    /// with Google Sign-In rather than direct dependencies of the app. They stay transitive on purpose (plan 4,
+    /// Decision 6): adding them directly means editing the project file by hand, and Google Sign-In pins the versions
+    /// it works with. In exchange a Debug build traps when the fallback below runs, and whoever updates Google Sign-In
+    /// must check this path again by hand: that `fetcherAuthorizer` is still an `AuthSession` and that the user still
+    /// follows its auth state. If a Release build falls back, a 401 refreshes nothing and the teacher is signed out once.
     private static func refreshedToken(of user: GIDGoogleUser) async throws -> String {
         guard let authState = (user.fetcherAuthorizer as? AuthSession)?.authState else {
+            assertionFailure("Google Sign-In no longer hands out a GTMAppAuth AuthSession; check refreshedToken(of:)")
             // Not the GTMAppAuth session Google Sign-In 10 hands out: refresh as far as Google Sign-In lets us.
             return try await user.refreshTokensIfNeeded().accessToken.tokenString
         }

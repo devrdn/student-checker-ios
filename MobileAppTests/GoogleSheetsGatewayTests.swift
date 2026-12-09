@@ -14,13 +14,13 @@ import Testing
 
     /// The gateway as the app holds it: through the protocol.
     private func makeGateway(accessToken: @escaping @Sendable () async throws -> String = { "token" }) -> any SubjectSpreadsheetGateway {
-        GoogleSheetsGateway(transport: transport, accessToken: { _ in try await accessToken() }, tokenRejected: {})
+        GoogleSheetsGateway(transport: transport, accessToken: { _ in try await accessToken() }, tokenRejected: { _ in })
     }
 
     /// The gateway with `signIn` handing out its access tokens and hearing about a token Google refused.
     private func makeGateway(signIn: RecordingSignIn) -> any SubjectSpreadsheetGateway {
         GoogleSheetsGateway(transport: transport, accessToken: { try signIn.token(forceRefresh: $0) },
-                            tokenRejected: { signIn.tokenWasRejected() })
+                            tokenRejected: { signIn.tokenWasRejected($0) })
     }
 
     /// The percent-decoded values of query parameter `name`, in order.
@@ -308,7 +308,27 @@ import Testing
         }
         #expect(transport.requests.count == 2)
         #expect(signIn.forceRefreshes == [false, true])
-        #expect(signIn.rejections == 1)
+        #expect(signIn.rejectedTokens == ["t2"])
+    }
+
+    @Test func unauthorizedResendsTheSameMethodAndBody() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Journal", 1, 3, 4)])
+        transport.enqueue(status: 401, json: Self.errorJSON(401, "UNAUTHENTICATED", "Request had invalid authentication credentials."))
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "Journal")], in: spreadsheet)
+
+        let requests = transport.requests
+        try #require(requests.count == 3)
+        let (refused, resent) = (requests[1], requests[2])
+        #expect(refused.httpMethod == "POST")
+        #expect(resent.httpMethod == "POST")
+        #expect(resent.url == refused.url)
+        #expect(refused.httpBody != nil)
+        #expect(resent.httpBody == refused.httpBody)
+        #expect(resent.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(resent.value(forHTTPHeaderField: "Content-Type") == refused.value(forHTTPHeaderField: "Content-Type"))
     }
 
     @Test(arguments: [(429, GatewayError.rateLimited), (403, .permissionDenied), (404, .spreadsheetNotFound), (503, .temporarilyUnavailable)])
@@ -1150,7 +1170,7 @@ private final class RecordingSignIn: Sendable {
     private struct State {
         var tokens: [String]
         var forceRefreshes: [Bool] = []
-        var rejections = 0
+        var rejectedTokens: [String] = []
     }
 
     private let state: Mutex<State>
@@ -1163,7 +1183,9 @@ private final class RecordingSignIn: Sendable {
 
     /// For each token handed out, whether it was asked for with `forceRefresh`.
     var forceRefreshes: [Bool] { state.withLock { $0.forceRefreshes } }
-    var rejections: Int { state.withLock { $0.rejections } }
+    /// The tokens the gateway reported Google refused, in order.
+    var rejectedTokens: [String] { state.withLock { $0.rejectedTokens } }
+    var rejections: Int { rejectedTokens.count }
 
     func token(forceRefresh: Bool) throws -> String {
         try state.withLock { state in
@@ -1173,7 +1195,7 @@ private final class RecordingSignIn: Sendable {
         }
     }
 
-    func tokenWasRejected() {
-        state.withLock { $0.rejections += 1 }
+    func tokenWasRejected(_ token: String) {
+        state.withLock { $0.rejectedTokens.append(token) }
     }
 }
