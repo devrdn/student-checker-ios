@@ -52,6 +52,7 @@
   - One suite / test: `-only-testing:MobileAppTests/<Suite>` / `-only-testing:MobileAppTests/<Suite>/<test>()` (the `()` is required).
   - UI: same command with `-only-testing:MobileAppUITests`.
   - Build only: `xcodebuild build -project MobileApp.xcodeproj -scheme MobileApp -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build/DerivedData -quiet`
+- **Design quality** (the teacher: "главное — чтобы дизайн был грамотный"): every task that adds or changes a screen loads the Skill `swiftui-app-design:swiftui-screens` and the Skill `liquid-glass:liquid-glass` before writing UI, follows them (native navigation, lists and forms, system controls, empty/loading/error states, Dynamic Type, dark mode, iOS 18 classic look and iOS 26+ glass), and its reviewer judges the screenshots against them.
 - **Screens are checked by eye**: screen tasks end with iPhone 17 (iOS 27) screenshots in `<workspace>/screens/task<N>-<screen>-<variant>.png`, named in the report: `xcrun simctl install booted build/DerivedData/Build/Products/Debug-iphonesimulator/MobileApp.app`; `xcrun simctl launch --terminate-running-process booted com.devrdn.studentchecker -UITestFakeGateway -UITestDefenses -UITestOpen <screen>`; wait 3 s; `xcrun simctl io booted screenshot <path>`. Variants: `xcrun simctl ui booted appearance dark`, `xcrun simctl ui booted content_size accessibility-extra-extra-extra-large` (reset afterwards).
 
 ## Review Focus
