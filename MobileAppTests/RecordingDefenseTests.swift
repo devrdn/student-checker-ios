@@ -32,11 +32,33 @@ struct RecordingDefenseTests {
         return Fixture(world: world, subject: subject, spreadsheet: spreadsheet, student: student, lab1: lab1, lab2: lab2, closure: closure)
     }
 
-    @Test func recordWithoutPairFails() async throws {
+    @Test func recordingNeedsNoPair() async throws {
         let f = try await fixture()
         f.session.endPair()
-        await #expect(throws: TeacherSessionError.noPair) {
-            try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: nil, note: "")
+        _ = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab2.id, studentID: f.student.id, questions: [], grade: 5, note: "")
+        await f.session.waitForPushes()
+        let row = try #require(f.journal.dropFirst().first)
+        #expect(row[6] == "Lab 2")
+        #expect(row[7] == "1")
+    }
+
+    @Test func recordingOnAnotherSubjectsWorkIsRefused() async throws {
+        let f = try await fixture()
+        let (other, _) = try await f.world.connectedSubject("Databases", students: [], works: [["", "Lab 9", "Lab"]])
+        let otherWork = try #require(f.session.works(subjectID: other.id).first)
+        await f.session.waitForPushes()
+        let before = (f.session.pendingChangeCount(subjectID: f.subject.id), f.session.pendingChangeCount(subjectID: other.id))
+        await #expect(throws: TeacherSessionError.unknownWork) {
+            try await f.session.recordDefense(subjectID: f.subject.id, workID: otherWork.id, studentID: f.student.id, questions: [], grade: 5, note: "")
+        }
+        #expect(f.session.pendingChangeCount(subjectID: f.subject.id) == before.0)
+        #expect(f.session.pendingChangeCount(subjectID: other.id) == before.1)
+    }
+
+    @Test func recordingForAnUnknownSubjectIsRefused() async throws {
+        let f = try await fixture()
+        await #expect(throws: TeacherSessionError.unknownSubject) {
+            try await f.session.recordDefense(subjectID: UUID(), workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 5, note: "")
         }
     }
 
@@ -44,7 +66,7 @@ struct RecordingDefenseTests {
         let f = try await fixture()
         f.world.sheets.teacherAppendRow(["", "", "", "Checked on paper"], sheet: f.world.sheet(.journal), in: f.spreadsheet)
 
-        let defense = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+        let defense = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 5, note: "")
         await f.session.waitForPushes()
 
         #expect(f.journal.dropFirst().map(\.first) == [defense.id.uuidString, ""])
@@ -53,8 +75,8 @@ struct RecordingDefenseTests {
 
     @Test func newRowAfterDeleteInSameRunStaysAboveTeachersBlankIDRow() async throws {
         let f = try await fixture()
-        let first = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
-        let second = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 6, note: "")
+        let first = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 5, note: "")
+        let second = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 6, note: "")
         await f.session.waitForPushes()
         // The teacher's row sits between the app's two rows and has no ID.
         f.world.sheets.teacherInsertRow(at: 2, sheet: f.world.sheet(.journal), in: f.spreadsheet)
@@ -62,7 +84,7 @@ struct RecordingDefenseTests {
 
         f.world.sheets.isOffline = true
         try await f.session.deleteDefense(id: second.id)
-        let third = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 7, note: "")
+        let third = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 7, note: "")
         await f.session.waitForPushes()
         f.world.sheets.isOffline = false
         try await f.session.push(subjectID: f.subject.id)
@@ -75,7 +97,7 @@ struct RecordingDefenseTests {
     @Test func journalRowHasEveryColumn() async throws {
         let f = try await fixture()
         let defense = try await f.session.recordDefense(
-            studentID: f.student.id,
+            subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id,
             questions: [
                 AskedQuestionInput(source: .prepared(f.closure.id), result: .answered),
                 AskedQuestionInput(source: .typed("Explain ARC"), result: .half),
@@ -97,7 +119,7 @@ struct RecordingDefenseTests {
     @Test func gradeAndScoresInJournal() async throws {
         let f = try await fixture()
         _ = try await f.session.recordDefense(
-            studentID: f.student.id,
+            subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id,
             questions: [
                 AskedQuestionInput(source: .prepared(f.closure.id), result: .answered),
                 AskedQuestionInput(source: .typed("Explain ARC"), result: .score(6)),
@@ -113,7 +135,7 @@ struct RecordingDefenseTests {
     @Test func notAnsweredCountsAsOneInMixedAverage() async throws {
         let f = try await fixture()
         _ = try await f.session.recordDefense(
-            studentID: f.student.id,
+            subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id,
             questions: [
                 AskedQuestionInput(source: .typed("Explain ARC"), result: .notAnswered),
                 AskedQuestionInput(source: .typed("Explain GCD"), result: .score(6)),
@@ -127,7 +149,7 @@ struct RecordingDefenseTests {
 
     @Test func noQuestionsNoGradeSaves() async throws {
         let f = try await fixture()
-        _ = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: nil, note: "")
+        _ = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: nil, note: "")
         await f.session.waitForPushes()
         #expect(f.journal[1][9] == "0/0")
         // The spreadsheet trims trailing empty cells, so Questions and Comments are not in the row at all.
@@ -137,29 +159,28 @@ struct RecordingDefenseTests {
     @Test func typedQuestionJoinsPreparedOnce() async throws {
         let f = try await fixture()
         _ = try await f.session.recordDefense(
-            studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("Explain ARC"), result: .answered)], grade: nil, note: "")
+            subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("Explain ARC"), result: .answered)], grade: nil, note: "")
         await f.session.waitForPushes()
         #expect(f.session.preparedQuestions(subjectID: f.subject.id, workID: f.lab1.id).map(\.text) == ["What is a closure?", "Explain ARC"])
         #expect(f.world.sheets.rows(f.world.sheet(.questions), in: f.spreadsheet).contains { $0.last == "Explain ARC" })
 
         _ = try await f.session.recordDefense(
-            studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("  what is a CLOSURE? "), result: .answered)], grade: nil, note: "")
+            subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("  what is a CLOSURE? "), result: .answered)], grade: nil, note: "")
         #expect(f.session.preparedQuestions(subjectID: f.subject.id, workID: f.lab1.id).count == 2)
     }
 
     @Test func attemptsAcrossRetakes() async throws {
         let f = try await fixture()
-        let first = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 4, note: "")
+        let first = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 4, note: "")
         f.world.setToday("2026-09-22")
-        let second = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 8, note: "")
+        let second = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 8, note: "")
         #expect(first.attempt == 1 && second.attempt == 2)
 
-        let previous = f.session.previousDefenses(studentID: f.student.id, workID: f.lab1.id)
+        let previous = f.session.previousDefenses(subjectID: f.subject.id, studentID: f.student.id, workID: f.lab1.id)
         #expect(previous.map(\.attempt) == [1, 2])
         #expect(previous.map(\.date) == ["2026-09-15", "2026-09-22"])
 
-        try f.session.startPair(subjectID: f.subject.id, group: "21-1", subgroup: nil, workID: f.lab2.id)
-        let other = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 9, note: "")
+        let other = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab2.id, studentID: f.student.id, questions: [], grade: 9, note: "")
         await f.session.waitForPushes()
         #expect(other.attempt == 1)
         #expect(f.journal.dropFirst().map { $0[7] } == ["1", "2", "1"])
@@ -169,21 +190,21 @@ struct RecordingDefenseTests {
         let f = try await fixture()
         let session = f.session
         let student = f.student.id
-        await #expect(throws: TeacherSessionError.invalidGrade) { try await session.recordDefense(studentID: student, questions: [], grade: 0, note: "") }
-        await #expect(throws: TeacherSessionError.invalidGrade) { try await session.recordDefense(studentID: student, questions: [], grade: 11, note: "") }
+        await #expect(throws: TeacherSessionError.invalidGrade) { try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: student, questions: [], grade: 0, note: "") }
+        await #expect(throws: TeacherSessionError.invalidGrade) { try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: student, questions: [], grade: 11, note: "") }
         for score in [0, 11] {
             await #expect(throws: TeacherSessionError.invalidScore) {
-                try await session.recordDefense(studentID: student, questions: [AskedQuestionInput(source: .typed("Q"), result: .score(score))], grade: nil, note: "")
+                try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: student, questions: [AskedQuestionInput(source: .typed("Q"), result: .score(score))], grade: nil, note: "")
             }
         }
         await #expect(throws: TeacherSessionError.emptyQuestion) {
-            try await session.recordDefense(studentID: student, questions: [AskedQuestionInput(source: .typed("   "), result: .answered)], grade: nil, note: "")
+            try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: student, questions: [AskedQuestionInput(source: .typed("   "), result: .answered)], grade: nil, note: "")
         }
         await #expect(throws: TeacherSessionError.unknownStudent) {
-            try await session.recordDefense(studentID: UUID(), questions: [], grade: nil, note: "")
+            try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: UUID(), questions: [], grade: nil, note: "")
         }
         await #expect(throws: TeacherSessionError.unknownQuestion) {
-            try await session.recordDefense(studentID: student, questions: [AskedQuestionInput(source: .prepared(UUID()), result: .answered)], grade: nil, note: "")
+            try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: student, questions: [AskedQuestionInput(source: .prepared(UUID()), result: .answered)], grade: nil, note: "")
         }
         #expect(f.journal.dropFirst().isEmpty)
     }
@@ -191,27 +212,27 @@ struct RecordingDefenseTests {
     @Test func pairListsOnlyThisPair() async throws {
         let f = try await fixture()
         let session = f.session
-        _ = try await session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+        _ = try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 5, note: "")
         f.world.now = f.world.now.addingTimeInterval(60)
         try session.startPair(subjectID: f.subject.id, group: "21-1", subgroup: nil, workID: f.lab1.id)
-        let b = try await session.recordDefense(studentID: f.student.id, questions: [], grade: 6, note: "")
+        let b = try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 6, note: "")
         #expect(session.pairDefenses().map(\.id) == [b.id])
-        let c = try await session.recordDefense(studentID: f.student.id, questions: [], grade: 7, note: "")
+        let c = try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 7, note: "")
         #expect(session.pairDefenses().map(\.id) == [c.id, b.id])
     }
 
     @Test func recordShowsItsSummaryValue() async throws {
         let f = try await fixture()
-        let graded = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 8, note: "")
+        let graded = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 8, note: "")
         #expect(graded.value == "8")
         #expect(graded.recordedAt == f.world.now)
         let questions = [
             AskedQuestionInput(source: .prepared(f.closure.id), result: .answered),
             AskedQuestionInput(source: .typed("What is hoisting?"), result: .half),
         ]
-        let answered = try await f.session.recordDefense(studentID: f.student.id, questions: questions, grade: nil, note: "")
+        let answered = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: questions, grade: nil, note: "")
         #expect(answered.value == "1.5/2")
-        let scored = try await f.session.recordDefense(studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("Explain ARC"), result: .score(7))], grade: nil, note: "")
+        let scored = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("Explain ARC"), result: .score(7))], grade: nil, note: "")
         #expect(scored.value == "7")
     }
 
@@ -220,7 +241,7 @@ struct RecordingDefenseTests {
     @Test func removedWorkEndsPairAndRefusesDefenses() async throws {
         let f = try await fixture()
         let session = f.session
-        let defense = try await session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+        let defense = try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 5, note: "")
         await session.waitForPushes()
         // Works sheet: header, Lab 1, Lab 2.
         f.world.sheets.teacherDeleteRow(at: 1, sheet: f.world.sheet(.works), in: f.spreadsheet)
@@ -228,8 +249,8 @@ struct RecordingDefenseTests {
         try await session.syncNow()
 
         #expect(session.pair == nil)
-        await #expect(throws: TeacherSessionError.noPair) {
-            try await session.recordDefense(studentID: f.student.id, questions: [], grade: 6, note: "")
+        await #expect(throws: TeacherSessionError.unknownWork) {
+            try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 6, note: "")
         }
         await #expect(throws: TeacherSessionError.unknownWork) {
             try await session.updateDefense(id: defense.id, questions: [AskedQuestionInput(source: .typed("Explain ARC"), result: .answered)], grade: 6, note: "")
@@ -245,7 +266,7 @@ struct RecordingDefenseTests {
     @Test func defenseRecordedBeforeWorkRemovedReachesJournal() async throws {
         let f = try await fixture()
         f.world.sheets.isOffline = true
-        let defense = try await f.session.recordDefense(studentID: f.student.id, questions: [], grade: 5, note: "")
+        let defense = try await f.session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [], grade: 5, note: "")
         await f.session.waitForPushes()
         // Works sheet: header, Lab 1, Lab 2.
         f.world.sheets.teacherDeleteRow(at: 1, sheet: f.world.sheet(.works), in: f.spreadsheet)
@@ -264,7 +285,7 @@ struct RecordingDefenseTests {
     @Test func askedQuestionKeptOnEditDoesNotRejoinTheBank() async throws {
         let f = try await fixture()
         let session = f.session
-        let defense = try await session.recordDefense(studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("Why?"), result: .answered)], grade: nil, note: "")
+        let defense = try await session.recordDefense(subjectID: f.subject.id, workID: f.lab1.id, studentID: f.student.id, questions: [AskedQuestionInput(source: .typed("Why?"), result: .answered)], grade: nil, note: "")
         let why = try #require(session.preparedQuestions(subjectID: f.subject.id, workID: f.lab1.id).first { $0.text == "Why?" })
         try await session.removePreparedQuestion(subjectID: f.subject.id, questionID: why.id)
 
@@ -288,7 +309,7 @@ struct RecordingDefenseTests {
         let lab = try #require(session.works(subjectID: subject.id).first)
         try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab.id)
         world.sheets.isOffline = true
-        let defense = try await session.recordDefense(studentID: petrov.id, questions: [], grade: 5, note: "")
+        let defense = try await session.recordDefense(subjectID: subject.id, workID: lab.id, studentID: petrov.id, questions: [], grade: 5, note: "")
         await session.waitForPushes()
         // Students sheet: header, Petrov, Shevchenko.
         world.sheets.teacherDeleteRow(at: 1, sheet: world.sheet(.students), in: spreadsheet)

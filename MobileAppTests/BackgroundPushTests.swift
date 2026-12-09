@@ -5,7 +5,7 @@ import Testing
 /// A change returns once it is saved on the phone; its push runs afterwards, and its failure shows on its own Subject.
 @MainActor
 struct BackgroundPushTests {
-    /// A connected Subject with one Student and one Work, and a pair on that Work.
+    /// A connected Subject with one Student and one Work.
     @MainActor private struct Classroom {
         let subject: Subject
         let spreadsheet: SpreadsheetID
@@ -21,11 +21,10 @@ struct BackgroundPushTests {
         return Classroom(subject: subject, spreadsheet: spreadsheet, student: student, work: work)
     }
 
-    /// Starts a pair on the classroom's Work and records a Defense of its Student.
+    /// Records a Defense of its Student.
     @discardableResult
     private func record(in classroom: Classroom, _ session: TeacherSession) async throws -> DefenseRecord {
-        try session.startPair(subjectID: classroom.subject.id, group: classroom.student.group, subgroup: nil, workID: classroom.work.id)
-        return try await session.recordDefense(studentID: classroom.student.id, questions: [], grade: 7, note: "")
+        return try await session.recordDefense(subjectID: classroom.subject.id, workID: classroom.work.id, studentID: classroom.student.id, questions: [], grade: 7, note: "")
     }
 
     private func journalRows(_ world: TestWorld, _ classroom: Classroom) -> [[String]] {

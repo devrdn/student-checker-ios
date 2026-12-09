@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 @Suite struct SyncRetryTests {
-    /// A Subject with one Student and one Work, a pair on that Work, and a session whose retry waits are driven by
+    /// A Subject with one Student and one Work, and a session whose retry waits are driven by
     /// `sleeper`.
     @MainActor private struct Setup {
         let world: TestWorld
@@ -12,6 +12,7 @@ import Testing
         let subject: Subject
         let spreadsheet: SpreadsheetID
         let student: Student
+        let work: Work
         var session: TeacherSession { world.session }
         var sheets: InMemorySubjectSpreadsheet { world.sheets }
         /// The Journal's rows below its header.
@@ -20,7 +21,7 @@ import Testing
         var lastGatewayError: GatewayError? { session.lastSyncError as? GatewayError }
 
         func record() async throws {
-            _ = try await session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+            _ = try await session.recordDefense(subjectID: subject.id, workID: work.id, studentID: student.id, questions: [], grade: 7, note: "")
             await session.waitForPushes()
         }
 
@@ -55,8 +56,7 @@ import Testing
         )
         let student = try #require(world.session.students(subjectID: subject.id).first)
         let lab1 = try #require(world.session.works(subjectID: subject.id).first)
-        try world.session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
-        return Setup(world: world, sleeper: sleeper, subject: subject, spreadsheet: spreadsheet, student: student)
+        return Setup(world: world, sleeper: sleeper, subject: subject, spreadsheet: spreadsheet, student: student, work: lab1)
     }
 
     private func seconds(_ values: Int...) -> [Duration] { values.map { .seconds($0) } }
@@ -257,8 +257,7 @@ import Testing
         func recordDefense(in subjectID: UUID, group: String) async throws {
             let student = try #require(session.students(subjectID: subjectID).first)
             let work = try #require(session.works(subjectID: subjectID).first)
-            try session.startPair(subjectID: subjectID, group: group, subgroup: nil, workID: work.id)
-            _ = try await session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+            _ = try await session.recordDefense(subjectID: subjectID, workID: work.id, studentID: student.id, questions: [], grade: 7, note: "")
             await session.waitForPushes()
         }
         let journal = world.sheet(.journal)
@@ -412,7 +411,6 @@ import Testing
         let b = try await world.connectedSubject("Databases", students: [["", "Antonenko Ivan", "21-2"]], works: [["", "Lab 1", "Lab"]])
         let student = try #require(session.students(subjectID: b.subject.id).first)
         let work = try #require(session.works(subjectID: b.subject.id).first)
-        try session.startPair(subjectID: b.subject.id, group: "21-2", subgroup: nil, workID: work.id)
         // One sync of A, measured on its own.
         let readsBeforeA = world.sheets.readCount
         try await session.refreshSubject(a.subject.id)
@@ -425,7 +423,7 @@ import Testing
         session.requestSync()
         // In the same turn: the loop's task runs first and takes the sync gate for A, so B's push queues behind A's
         // sync and fails while the loop is still syncing (before B's own sync, which queues after the push).
-        _ = try await session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+        _ = try await session.recordDefense(subjectID: b.subject.id, workID: work.id, studentID: student.id, questions: [], grade: 7, note: "")
         await Self.until { world.sheets.readCount > readsBefore }
         await Self.settle(session, sleeper)
 

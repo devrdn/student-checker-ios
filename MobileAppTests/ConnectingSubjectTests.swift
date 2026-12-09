@@ -152,8 +152,7 @@ struct ConnectingSubjectTests {
         let (subject, id) = try await world.connectedSubject(students: [["", "Shevchenko Taras", "21-1"]], works: [["", "Lab 1", "Lab"]])
         let student = try #require(session.students(subjectID: subject.id).first)
         let lab1 = try #require(session.works(subjectID: subject.id).first)
-        try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
-        let defense = try await session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+        let defense = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: student.id, questions: [], grade: 7, note: "")
         try await session.syncNow()
         try session.disconnect(subjectID: subject.id)
 
@@ -163,7 +162,7 @@ struct ConnectingSubjectTests {
         #expect(world.sheets.sheetTitles(of: id) == allSheets)
         #expect(session.students(subjectID: subject.id) == [student])
         #expect(session.works(subjectID: subject.id) == [lab1])
-        #expect(session.previousDefenses(studentID: student.id, workID: lab1.id).map(\.id) == [defense.id])
+        #expect(session.previousDefenses(subjectID: subject.id, studentID: student.id, workID: lab1.id).map(\.id) == [defense.id])
         #expect(world.sheets.rows("Journal", in: id).dropFirst().map(\.first) == [defense.id.uuidString])
         #expect(world.sheets.cell("Summary", "D3", in: id).content == .number(7))
     }

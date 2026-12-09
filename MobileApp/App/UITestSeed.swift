@@ -36,12 +36,12 @@ enum UITestSeed {
             throw TeacherSessionError.unknownSubject
         }
         try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab.id)
-        _ = try await session.recordDefense(studentID: anna.id, questions: [], grade: 8, note: "")
+        _ = try await session.recordDefense(subjectID: subject.id, workID: lab.id, studentID: anna.id, questions: [], grade: 8, note: "")
         let questions = [
             AskedQuestionInput(source: .typed("What does a PHP session store?"), result: .answered),
             AskedQuestionInput(source: .typed("What is a cookie?"), result: .half),
         ]
-        _ = try await session.recordDefense(studentID: ivan.id, questions: questions, grade: nil, note: "")
+        _ = try await session.recordDefense(subjectID: subject.id, workID: lab.id, studentID: ivan.id, questions: questions, grade: nil, note: "")
         return [.subject(subject.id), .pair]
     }
 

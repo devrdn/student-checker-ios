@@ -15,7 +15,6 @@ struct IDMatchingTests {
         let session = world.session
         let shevchenko = try #require(session.students(subjectID: subject.id).first { $0.fullName == "Shevchenko Taras" })
         let lab1 = try #require(session.works(subjectID: subject.id).first { $0.name == "Lab 1" })
-        try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
         return (world, subject, spreadsheet, shevchenko, lab1)
     }
 
@@ -38,12 +37,12 @@ struct IDMatchingTests {
     }
 
     @Test func retypedSummaryRowIDKeepsRow() async throws {
-        let (world, _, spreadsheet, shevchenko, _) = try await setUp()
+        let (world, subject, spreadsheet, shevchenko, lab1) = try await setUp()
         let summary = world.sheet(.summary)
         world.sheets.teacherSetCell(retyped(shevchenko.id), "A4", sheet: summary, in: spreadsheet)
         world.sheets.teacherSetCell(.number(9), "E4", sheet: summary, in: spreadsheet)
 
-        _ = try await world.session.recordDefense(studentID: shevchenko.id, questions: [], grade: 7, note: "")
+        _ = try await world.session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: shevchenko.id, questions: [], grade: 7, note: "")
         await world.session.waitForPushes()
 
         #expect(world.sheets.cell(summary, "D4", in: spreadsheet).content == .number(7))

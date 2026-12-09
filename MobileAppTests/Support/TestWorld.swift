@@ -176,9 +176,9 @@ extension ReferenceDataSet {
 
 extension TestWorld {
     /// Builds the reference data set through the session. The teacher's lists (`ReferenceDataSet.teacherRows()`)
-    /// are pulled from the spreadsheet; then, for every Work, a pair records 100 Defenses of 90 Students (10 of them
+    /// are pulled from the spreadsheet; then, for every Work, 100 Defenses are recorded of 90 Students (10 of them
     /// twice) with the spreadsheet offline, so pushes fail fast and the Defenses stay pending. Leaves the spreadsheet
-    /// offline and the pair on the last Work.
+    /// offline.
     func buildReferenceDataSet() async throws -> ReferenceDataSet {
         let lists = ReferenceDataSet.teacherRows()
         let (subject, _) = try await connectedSubject(students: lists.students, works: lists.works, questions: lists.questions)
@@ -190,7 +190,6 @@ extension TestWorld {
         let results: [AnswerResult] = [.answered, .half, .notAnswered, .score(7), .answered, .score(9)]
         for (w, work) in pulledWorks.enumerated() {
             now = semesterStart.addingTimeInterval(Double(w) * 3 * 86_400)
-            try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: work.id)
             let prepared = session.preparedQuestions(subjectID: subject.id, workID: work.id)
             for k in 0..<100 {
                 now = now.addingTimeInterval(60)
@@ -199,7 +198,7 @@ extension TestWorld {
                     AskedQuestionInput(source: .prepared(question.id), result: results[(k + index) % results.count])
                 }
                 _ = try await session.recordDefense(
-                    studentID: student.id, questions: asked, grade: k % 3 == 0 ? k % 10 + 1 : nil,
+                    subjectID: subject.id, workID: work.id, studentID: student.id, questions: asked, grade: k % 3 == 0 ? k % 10 + 1 : nil,
                     note: k % 4 == 0 ? "Needs more practice with error handling" : ""
                 )
             }

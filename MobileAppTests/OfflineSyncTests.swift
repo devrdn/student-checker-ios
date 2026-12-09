@@ -21,7 +21,7 @@ struct OfflineSyncTests {
 
         @discardableResult
         func record(_ student: Student, _ questions: [AskedQuestionInput] = [], grade: Int? = nil) async throws -> DefenseRecord {
-            try await session.recordDefense(studentID: student.id, questions: questions, grade: grade, note: "")
+            try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: student.id, questions: questions, grade: grade, note: "")
         }
     }
 
@@ -80,7 +80,7 @@ struct OfflineSyncTests {
 
         let session = s.world.session
         #expect(session.pair?.workID == s.lab1.id)
-        #expect(session.previousDefenses(studentID: s.shevchenko.id, workID: s.lab1.id).map(\.id) == [defense.id])
+        #expect(session.previousDefenses(subjectID: s.subject.id, studentID: s.shevchenko.id, workID: s.lab1.id).map(\.id) == [defense.id])
         #expect(session.hasPendingChanges(subjectID: s.subject.id))
 
         s.sheets.isOffline = false

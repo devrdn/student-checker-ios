@@ -54,32 +54,29 @@ extension TeacherSession {
         return DefenseRules.orderedByRecording(since).reversed().map { record(of: $0, in: state) }
     }
 
-    /// Every earlier Defense of the Student on the Work, oldest first. Needs no pair: an editor whose pair a pull
-    /// ended still lists them.
-    func previousDefenses(studentID: UUID, workID: UUID) -> [DefenseRecord] {
-        guard let state = copy.subjects.first(where: { subject in
-            subject.works.contains { $0.id == workID } || subject.defenses.contains { $0.workID == workID }
-        }) else { return [] }
+    /// Every earlier Defense of the Student on the Work in the Subject, oldest first. Needs no pair: an editor whose
+    /// Work a pull removed still lists them.
+    func previousDefenses(subjectID: UUID, studentID: UUID, workID: UUID) -> [DefenseRecord] {
+        guard let state = try? subjectState(subjectID) else { return [] }
         let defenses = state.defenses.filter { $0.studentID == studentID && $0.workID == workID }
         return DefenseRules.orderedByRecording(defenses).map { record(of: $0, in: state) }
     }
 
-    /// Saves a Defense of the Student on the pair's Work and queues its Journal row and Summary cell. Typed
-    /// questions become Prepared Questions of the Work unless it already has one with the same text.
-    func recordDefense(studentID: UUID, questions: [AskedQuestionInput], grade: Int?, note: String) async throws -> DefenseRecord {
-        guard let pair else { throw TeacherSessionError.noPair }
-        let state = try subjectState(pair.subjectID)
-        try checkStillListed(studentID: studentID, workID: pair.workID, in: state)
-        let (asked, added) = try askedQuestions(questions, grade: grade, workID: pair.workID, in: state)
+    /// Saves a Defense of the Student on the Subject's Work and queues its Journal row and Summary cell. Needs no
+    /// pair. Typed questions become Prepared Questions of the Work unless it already has one with the same text.
+    func recordDefense(subjectID: UUID, workID: UUID, studentID: UUID, questions: [AskedQuestionInput], grade: Int?, note: String) async throws -> DefenseRecord {
+        let state = try subjectState(subjectID)
+        try checkStillListed(studentID: studentID, workID: workID, in: state)
+        let (asked, added) = try askedQuestions(questions, grade: grade, workID: workID, in: state)
 
-        let defense = Defense(id: UUID(), studentID: studentID, workID: pair.workID, recordedAt: now(), askedQuestions: asked, grade: grade, note: note)
+        let defense = Defense(id: UUID(), studentID: studentID, workID: workID, recordedAt: now(), askedQuestions: asked, grade: grade, note: note)
         let operations = added.map { OutboxOperation.upsertQuestion($0.id) }
-            + [.upsertJournal(defense.id), .refreshSummaryCell(studentID: studentID, workID: pair.workID)]
-        commitAndPush(subjectID: pair.subjectID, operations) {
+            + [.upsertJournal(defense.id), .refreshSummaryCell(studentID: studentID, workID: workID)]
+        commitAndPush(subjectID: subjectID, operations) {
             $0.questions += added
             $0.defenses.append(defense)
         }
-        return record(of: defense, in: try subjectState(pair.subjectID))
+        return record(of: defense, in: try subjectState(subjectID))
     }
 
     /// Replaces a Defense's questions, Grade and Note, keeping its Student, Work and time; checked like

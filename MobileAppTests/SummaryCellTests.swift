@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct SummaryCellTests {
     /// A Subject with Students Shevchenko (Summary row 4) and Antonenko (row 3) and Works Lab 1 (column D),
-    /// Coursework and Lab 2; Lab 1 has the Prepared Question "What is a closure?" and a pair is taken on Lab 1.
+    /// Coursework and Lab 2; Lab 1 has the Prepared Question "What is a closure?".
     @MainActor private struct Setup {
         let world: TestWorld
         let subject: Subject
@@ -28,7 +28,7 @@ struct SummaryCellTests {
 
         @discardableResult
         func record(_ student: Student, _ questions: [AskedQuestionInput] = [], grade: Int? = nil, note: String = "") async throws -> DefenseRecord {
-            try await session.recordDefense(studentID: student.id, questions: questions, grade: grade, note: note)
+            try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: student.id, questions: questions, grade: grade, note: note)
         }
 
         func closure(_ result: AnswerResult) -> AskedQuestionInput {
@@ -52,7 +52,6 @@ struct SummaryCellTests {
         let antonenko = try #require(students.first { $0.fullName == "Antonenko Ivan" })
         let lab1 = try #require(session.works(subjectID: subject.id).first { $0.name == "Lab 1" })
         let closure = try await session.addPreparedQuestion(subjectID: subject.id, workID: lab1.id, text: "What is a closure?")
-        try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
         return Setup(world: world, subject: subject, spreadsheet: spreadsheet, shevchenko: shevchenko, antonenko: antonenko, lab1: lab1, closure: closure)
     }
 
@@ -225,7 +224,7 @@ struct SummaryCellTests {
         try await s.session.deleteDefense(id: first.id)
         await s.session.waitForPushes()
 
-        #expect(s.session.previousDefenses(studentID: s.shevchenko.id, workID: s.lab1.id).map(\.attempt) == [1, 2])
+        #expect(s.session.previousDefenses(subjectID: s.subject.id, studentID: s.shevchenko.id, workID: s.lab1.id).map(\.attempt) == [1, 2])
         #expect(s.journal.dropFirst().map { $0[7] } == ["1", "2"])
         #expect(s.cell("D4").note?.hasPrefix("Date: 2026-09-29\nAttempt: 2\n") == true)
     }

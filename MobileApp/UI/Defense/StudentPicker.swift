@@ -108,8 +108,8 @@ struct StudentPicker: View {
     }
 
     private func earlierDefenses(of studentID: UUID) -> [DefenseRecord] {
-        guard let workID else { return [] }
-        return session.previousDefenses(studentID: studentID, workID: workID).filter { $0.id != editing?.id }
+        guard let subjectID, let workID else { return [] }
+        return session.previousDefenses(subjectID: subjectID, studentID: studentID, workID: workID).filter { $0.id != editing?.id }
     }
 
     private func groups(of student: Student) -> String {

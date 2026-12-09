@@ -254,13 +254,16 @@ struct DefenseEditor: View {
             AccessibilityNotification.Announcement(String(localized: draft.saveLabel)).post()
             return
         }
+        // A new Defense is always recorded on a Subject's Work; only the editor of a saved Defense may lack them.
+        let target = subjectID.flatMap { subjectID in workID.map { (subjectID: subjectID, workID: $0) } }
+        guard editedRecord != nil || target != nil else { return }
         isSaving = true
         Task {
             do {
                 if let editedRecord {
                     _ = try await session.updateDefense(id: editedRecord.id, questions: inputs, grade: draft.grade, note: draft.note)
-                } else {
-                    _ = try await session.recordDefense(studentID: studentID, questions: inputs, grade: draft.grade, note: draft.note)
+                } else if let target {
+                    _ = try await session.recordDefense(subjectID: target.subjectID, workID: target.workID, studentID: studentID, questions: inputs, grade: draft.grade, note: draft.note)
                 }
                 actionError = nil
                 dismiss()

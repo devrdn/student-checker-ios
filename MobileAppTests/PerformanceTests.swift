@@ -47,12 +47,12 @@ struct PerformanceTests {
 
     @Test func recordingADefenseUnder100ms() async throws {
         let s = try await setUp()
-        let pair = try #require(s.session.pair)
-        let question = try #require(s.session.preparedQuestions(subjectID: s.data.subject.id, workID: pair.workID).first)
+        let work = try #require(s.data.works.last)
+        let question = try #require(s.session.preparedQuestions(subjectID: s.data.subject.id, workID: work.id).first)
         let student = s.data.students[0]
         let time = try await medianOfFiveRuns {
             _ = try await s.session.recordDefense(
-                studentID: student.id, questions: [AskedQuestionInput(source: .prepared(question.id), result: .half)], grade: 6, note: ""
+                subjectID: s.data.subject.id, workID: work.id, studentID: student.id, questions: [AskedQuestionInput(source: .prepared(question.id), result: .half)], grade: 6, note: ""
             )
         }
         #expect(time < .milliseconds(100), "recording a Defense took \(time)")

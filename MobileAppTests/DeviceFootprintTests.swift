@@ -18,7 +18,7 @@ struct DeviceFootprintTests {
 
         @discardableResult
         func record(grade: Int? = nil) async throws -> DefenseRecord {
-            try await session.recordDefense(studentID: shevchenko.id, questions: [AskedQuestionInput(source: .typed("Question 1"), result: .answered)], grade: grade, note: "")
+            try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: shevchenko.id, questions: [AskedQuestionInput(source: .typed("Question 1"), result: .answered)], grade: grade, note: "")
         }
     }
 
@@ -125,7 +125,7 @@ struct DeviceFootprintTests {
         await s.session.performHousekeepingIfDue(temporaryDirectory: try TestWorld.makeTemporaryDirectory(), cachesDirectory: try TestWorld.makeTemporaryDirectory())
         try await s.world.restart()
 
-        let previous = s.world.session.previousDefenses(studentID: s.shevchenko.id, workID: s.lab1.id)
+        let previous = s.world.session.previousDefenses(subjectID: s.subject.id, studentID: s.shevchenko.id, workID: s.lab1.id)
         #expect(previous.map(\.id) == [first.id, second.id])
     }
 
@@ -140,7 +140,7 @@ struct DeviceFootprintTests {
 
         try await s.world.restart()
 
-        let previous = s.world.session.previousDefenses(studentID: s.shevchenko.id, workID: s.lab1.id)
+        let previous = s.world.session.previousDefenses(subjectID: s.subject.id, studentID: s.shevchenko.id, workID: s.lab1.id)
         #expect(previous.map(\.id) == recorded)
     }
 
@@ -235,10 +235,9 @@ struct DeviceFootprintTests {
         let (subject, _) = try await world.connectedSubject(students: students, works: [["", "Lab 1", "Lab"]])
         let student = try #require(world.session.students(subjectID: subject.id).first)
         let lab1 = try #require(world.session.works(subjectID: subject.id).first)
-        try world.session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
         let readsBefore = world.sheets.readCount, batchesBefore = world.sheets.writeBatchCount
 
-        _ = try await world.session.recordDefense(studentID: student.id, questions: [], grade: 7, note: "")
+        _ = try await world.session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: student.id, questions: [], grade: 7, note: "")
         await world.session.waitForPushes()
 
         #expect(!world.session.hasPendingChanges(subjectID: subject.id))

@@ -104,11 +104,11 @@ struct SheetCheckView: View {
         _ = try await session.addWork(subjectID: subject.id, name: "Lab 2", kind: .lab)
         _ = try await session.addWork(subjectID: subject.id, name: "Course Project", kind: .individual)
         try session.startPair(subjectID: subject.id, group: "21-1", subgroup: nil, workID: lab1.id)
-        _ = try await session.recordDefense(studentID: ivanova.id, questions: [
+        _ = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: ivanova.id, questions: [
             AskedQuestionInput(source: .typed("What is a B-tree?"), result: .answered),
             AskedQuestionInput(source: .typed("Explain hashing"), result: .half),
         ], grade: nil, note: "Good\nNeeds practice")
-        _ = try await session.recordDefense(studentID: petrov.id, questions: [], grade: 8, note: "")
+        _ = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: petrov.id, questions: [], grade: 8, note: "")
         try await session.syncNow()
     }
 
@@ -125,8 +125,10 @@ struct SheetCheckView: View {
 
     private func recordRetake() async throws {
         guard let session, let subject else { return }
-        guard let ivanova = try session.subjectState(subject.id).students.first(where: { $0.fullName == "Ivanova Anna" }) else { return }
-        _ = try await session.recordDefense(studentID: ivanova.id, questions: [], grade: 6, note: "")
+        let state = try session.subjectState(subject.id)
+        guard let ivanova = state.students.first(where: { $0.fullName == "Ivanova Anna" }),
+              let lab1 = state.works.first(where: { $0.name == "Lab 1" }) else { return }
+        _ = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: ivanova.id, questions: [], grade: 6, note: "")
     }
 }
 #endif
