@@ -218,6 +218,10 @@ private enum FormulaReference {
         }
 
         /// The new indexes of a range's start and end, or nil when nothing of the range is left.
+        ///
+        /// Not verified against Google Sheets (see `docs/manual-checks/google-sheets.md`): a range that loses one
+        /// column stays `C3:C3` here, and the ends of a moved range follow their own column or row, which may differ
+        /// from Sheets' remove-and-insert rule at the range edges.
         func apply(toRange start: Int, _ end: Int) -> (start: Int, end: Int)? {
             if case .delete(let at) = self {
                 let (first, last) = (min(start, end), max(start, end))
@@ -250,7 +254,7 @@ private enum FormulaReference {
     }
 
     private static let pattern = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z0-9_.!$:])(\$?)([A-Z]{1,3})(\$?)([0-9]+)(?::(\$?)([A-Z]{1,3})(\$?)([0-9]+))?(?![A-Za-z0-9_(])"#
+        pattern: #"(?<![A-Za-z0-9_.!$:])(\$?)([A-Z]{1,3})(\$?)([0-9]+)(?::(\$?)([A-Z]{1,3})(\$?)([0-9]+))?(?![A-Za-z0-9_(:])"#
     )
 
     static func rewritten(_ formula: String, _ dimension: Dimension, _ edit: Edit) -> String {
@@ -281,9 +285,10 @@ private enum FormulaReference {
                 let end = cell(from: 5)
                 if let new = edit.apply(toRange: start.index(dimension), end.index(dimension)) {
                     var ends = [start.moved(to: new.start, dimension), end.moved(to: new.end, dimension)]
-                    // A moved end can land before the other; the range is put back in order. Sheets' exact treatment
-                    // of a moved range end is not verified.
-                    if new.start > new.end { ends.reverse() }
+                    // A moved end can land before the other; the range is put back in order by swapping only the
+                    // edited axis's components (with their `$`), the other axis stays as written. Sheets' exact
+                    // treatment of a moved range end is not verified.
+                    if new.start > new.end { ends = Self.swappedAxis(ends[0], ends[1], dimension) }
                     replacement = "\(ends[0].text):\(ends[1].text)"
                 } else {
                     replacement = "#REF!"
@@ -292,6 +297,16 @@ private enum FormulaReference {
             result.replaceSubrange(Range(match.range, in: result)!, with: replacement)
         }
         return result
+    }
+
+    private static func swappedAxis(_ first: Cell, _ second: Cell, _ dimension: Dimension) -> [Cell] {
+        var (a, b) = (first, second)
+        if dimension == .columns {
+            (a.columnMark, a.letters, b.columnMark, b.letters) = (b.columnMark, b.letters, a.columnMark, a.letters)
+        } else {
+            (a.rowMark, a.digits, b.rowMark, b.digits) = (b.rowMark, b.digits, a.rowMark, a.digits)
+        }
+        return [a, b]
     }
 
     private static func columnIndex(_ letters: String) -> Int {
@@ -579,10 +594,11 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         spreadsheets[index] = copy
     }
 
-    /// What Sheets answers when a title appears twice (among the existing titles and the new ones, in that order).
+    /// What Sheets answers when a title appears twice, ignoring case (among the existing titles and the new ones, in
+    /// that order). Lookups by title stay exact.
     private static func duplicateTitleError(in titles: [String]) -> GatewayError? {
         var seen: Set<String> = []
-        for title in titles where !seen.insert(title).inserted {
+        for title in titles where !seen.insert(title.lowercased()).inserted {
             return .rejected("A sheet with the name \"\(title)\" already exists. Please enter another name.")
         }
         return nil

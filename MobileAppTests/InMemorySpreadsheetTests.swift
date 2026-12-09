@@ -245,6 +245,36 @@ struct InMemorySpreadsheetTests {
         #expect(sheets.cell("F", "G1", in: id).content == .formula("=SUM(C3:E3)"))
     }
 
+    @Test func movedRangeEndKeepsTheOtherAxis() async throws {
+        let (sheets, id) = formulaSheet("=SUM(D3:E5)")
+        try await sheets.batchUpdate([.move(.columns, from: 4, to: 2, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "G1", in: id).content == .formula("=SUM(C3:E5)"))
+    }
+
+    @Test func referenceBeforeAColonIsNotRewrittenAlone() async throws {
+        let (sheets, id) = formulaSheet("=SUM(C3:LOG10(2))")
+        try await sheets.batchUpdate([.insert(.columns, at: 0, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "H1", in: id).content == .formula("=SUM(C3:LOG10(2))"))
+    }
+
+    @Test func absoluteRangeFollowsAnInsert() async throws {
+        let (sheets, id) = formulaSheet("=SUM($C$3:$E$3)")
+        try await sheets.batchUpdate([.insert(.columns, at: 0, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "H1", in: id).content == .formula("=SUM($D$3:$F$3)"))
+    }
+
+    @Test func deletingAnInnerColumnShortensARange() async throws {
+        let (sheets, id) = formulaSheet("=SUM(C3:E3)")
+        try await sheets.batchUpdate([.delete(.columns, at: 3, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "F1", in: id).content == .formula("=SUM(C3:D3)"))
+    }
+
+    @Test func movingARowMovesARangeOnIt() async throws {
+        let (sheets, id) = formulaSheet("=SUM(C3:E3)")
+        try await sheets.batchUpdate([.move(.rows, from: 2, to: 5, sheet: "F")], in: id)
+        #expect(sheets.cell("F", "G1", in: id).content == .formula("=SUM(C6:E6)"))
+    }
+
     @Test func deletingEveryRowIsRejected() async throws {
         let sheets = InMemorySubjectSpreadsheet()
         let id = try await sheets.createSpreadsheet(title: "T", sheets: [NewSheet(title: "S", rows: [["a"]], hiddenRows: [], hiddenColumns: [])])
@@ -279,5 +309,16 @@ struct InMemorySpreadsheetTests {
         #expect(sheets.sheetTitles(of: id) == ["S"])
         #expect(sheets.spreadsheetTitles == ["T"])
         #expect(sheets.writeBatchCount == writes)
+    }
+
+    @Test func addingASheetWhoseTitleDiffersOnlyInCaseIsRejected() async throws {
+        let (sheets, id) = spreadsheet()
+        sheets.addTeacherSheet("Journal", rows: [], in: id)
+        let titles = sheets.sheetTitles(of: id)
+        let lower = NewSheet(title: "journal", rows: [], hiddenRows: [], hiddenColumns: [])
+        await #expect(throws: GatewayError.rejected("A sheet with the name \"journal\" already exists. Please enter another name.")) {
+            try await sheets.addSheets([lower], in: id)
+        }
+        #expect(sheets.sheetTitles(of: id) == titles)
     }
 }
