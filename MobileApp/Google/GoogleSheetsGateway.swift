@@ -132,10 +132,15 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         }
     }
 
-    @concurrent func readContents(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[CellContent]] {
-        let grids = try await readGrids([sheet], ranges: [A1.quoted(sheet)], cellField: "userEnteredValue", in: spreadsheet)
-        return Self.trimmed(grids[0].map { $0.map { Self.content($0.userEnteredValue) } }) { content in
-            if case .empty = content { true } else { false }
+    @concurrent func readContents(sheets titles: [String], in spreadsheet: SpreadsheetID) async throws -> [[[CellContent]]?] {
+        let grids = try await readGridsAllowingMissing(titles, ranges: titles.map(A1.quoted), cellField: "userEnteredValue",
+                                                       in: spreadsheet)
+        return grids.map { grid in
+            grid.map { rows in
+                Self.trimmed(rows.map { $0.map { Self.content($0.userEnteredValue) } }) { content in
+                    if case .empty = content { true } else { false }
+                }
+            }
         }
     }
 
@@ -180,15 +185,44 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
     /// the order of `titles`, with only `cellField` of each cell asked for.
     private func readGrids(_ titles: [String], ranges: [String], cellField: String,
                            in spreadsheet: SpreadsheetID) async throws -> [[[SheetsJSON.ReadCellData]]] {
-        // Without ranges Google would send every cell of every sheet.
-        guard !titles.isEmpty else { return [] }
-        let fields = "sheets(properties(\(Self.sheetProperties)),data(rowData(values(\(cellField)))))"
-        let response: SheetsJSON.Spreadsheet
         do {
-            response = try await get(spreadsheet, query: ranges.map { ("ranges", $0) } + [("fields", fields)])
+            return try await fetchGrids(titles, ranges: ranges, cellField: cellField, in: spreadsheet)
         } catch let refusal as BadRequest {
             throw try await readError(refusal, titles: titles, in: spreadsheet)
         }
+    }
+
+    /// As `readGrids`, but a title the spreadsheet has no sheet of gives `nil`. Google refuses the whole request when
+    /// one range names a missing sheet, so a refusal asks `info(of:)` once and re-reads only the sheets that exist
+    /// (no re-read when none does). A refusal with no sheet missing is `.rejected`.
+    private func readGridsAllowingMissing(_ titles: [String], ranges: [String], cellField: String,
+                                          in spreadsheet: SpreadsheetID) async throws -> [[[SheetsJSON.ReadCellData]]?] {
+        do {
+            return try await fetchGrids(titles, ranges: ranges, cellField: cellField, in: spreadsheet)
+        } catch let refusal as BadRequest {
+            let existing = Set(try await info(of: spreadsheet).sheetTitles)
+            let present = titles.indices.filter { existing.contains(titles[$0]) }
+            guard present.count < titles.count else { throw GatewayError.rejected(refusal.message) }
+            var result = [[[SheetsJSON.ReadCellData]]?](repeating: nil, count: titles.count)
+            guard !present.isEmpty else { return result }
+            do {
+                let grids = try await fetchGrids(present.map { titles[$0] }, ranges: present.map { ranges[$0] },
+                                                 cellField: cellField, in: spreadsheet)
+                for (position, index) in present.enumerated() { result[index] = grids[position] }
+            } catch let again as BadRequest {
+                throw GatewayError.rejected(again.message)
+            }
+            return result
+        }
+    }
+
+    /// One `spreadsheets.get`; throws `BadRequest` when Google refuses it and `sheetNotFound` when the answer lacks a sheet.
+    private func fetchGrids(_ titles: [String], ranges: [String], cellField: String,
+                            in spreadsheet: SpreadsheetID) async throws -> [[[SheetsJSON.ReadCellData]]] {
+        // Without ranges Google would send every cell of every sheet.
+        guard !titles.isEmpty else { return [] }
+        let fields = "sheets(properties(\(Self.sheetProperties)),data(rowData(values(\(cellField)))))"
+        let response: SheetsJSON.Spreadsheet = try await get(spreadsheet, query: ranges.map { ("ranges", $0) } + [("fields", fields)])
         let sheets = response.sheets ?? []
         remember(sheets, in: spreadsheet, listsEverySheet: false)
         // Google lists the sheets in the spreadsheet's order, each with one grid per range asked of it, in order.

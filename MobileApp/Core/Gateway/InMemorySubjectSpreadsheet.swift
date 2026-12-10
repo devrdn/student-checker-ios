@@ -406,9 +406,12 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         return try finishRead(sheets, sheets.map { title in try withSheet(title, in: spreadsheet) { $0.displayedRows } })
     }
 
-    func readContents(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[CellContent]] {
+    func readContents(sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[[CellContent]]?] {
         try await connectToRead(spreadsheet)
-        return try finishRead([sheet], withSheet(sheet, in: spreadsheet) { $0.contentRows })
+        let index = try spreadsheetIndex(spreadsheet)
+        return finishRead(sheets, sheets.map { title in
+            spreadsheets[index].sheets.first(where: { $0.title == title })?.contentRows
+        })
     }
 
     func readColumn(_ column: Int, sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[String]] {

@@ -111,8 +111,9 @@ protocol SubjectSpreadsheetGateway: AnyObject {
     /// One request. Displayed text per sheet, in the order of `sheets`; trailing empty cells and rows trimmed.
     /// A formula shows its result (the fake, which does not evaluate, shows "").
     func readRows(sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[[String]]]
-    /// One request; every cell's content, a formula as its formula.
-    func readContents(sheet: String, in spreadsheet: SpreadsheetID) async throws -> [[CellContent]]
+    /// Every cell's content per sheet, in the order of `sheets`, a formula as its formula; nil for a title the
+    /// spreadsheet has no sheet of. One request when every sheet exists; an empty list makes no request.
+    func readContents(sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[[CellContent]]?]
     /// One request. Displayed text of `column` from row 0 per sheet, in the order of `sheets`; trailing empty cells trimmed.
     func readColumn(_ column: Int, sheets: [String], in spreadsheet: SpreadsheetID) async throws -> [[String]]
     /// Applies `changes` in order as one request, all or none. An empty list makes no request.

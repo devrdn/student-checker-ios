@@ -58,7 +58,15 @@ struct SummarySheet {
     /// again read their Defenses from `index`, which a push shares with its cell changes.
     mutating func layOutChanges(index: inout StudentWorkIndex) async throws -> [SheetChange] {
         let sheet = connection.title(of: .summary)
-        let read = self.model == nil ? try await gateway.readContents(sheet: sheet, in: connection.spreadsheetID) : nil
+        let read: [[CellContent]]?
+        if self.model == nil {
+            guard let rows = try await gateway.readContents(sheets: [sheet], in: connection.spreadsheetID)[0] else {
+                throw GatewayError.sheetNotFound(sheet)
+            }
+            read = rows
+        } else {
+            read = nil
+        }
 
         // Taken after the read: the lists may have changed during it, and the block follows what the phone holds now.
         guard let state = currentState() else { return [] }

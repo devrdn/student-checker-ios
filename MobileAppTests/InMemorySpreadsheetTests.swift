@@ -85,6 +85,21 @@ struct InMemorySpreadsheetTests {
         }
     }
 
+    @Test func readContentsOfSeveralSheetsWithAMissingOne() async throws {
+        let (sheets, id) = spreadsheet()
+        sheets.addTeacherSheet("Journal", rows: [["x"]], in: id)
+        let before = sheets.reads.count
+
+        let contents = try await sheets.readContents(sheets: ["S", "Gone", "Journal"], in: id)
+
+        #expect(contents.count == 3)
+        #expect(contents[0] == [[.text("a")], [.text("b")]])
+        #expect(contents[1] == nil)
+        #expect(contents[2] == [[.text("x")]])
+        #expect(sheets.reads.count == before + 1)
+        #expect(sheets.reads.last == "S, Gone, Journal")
+    }
+
     @Test func createAndAddSheetsAreOneWriteBatchEach() async throws {
         let sheets = InMemorySubjectSpreadsheet()
         let id = try await sheets.createSpreadsheet(title: "T", sheets: [

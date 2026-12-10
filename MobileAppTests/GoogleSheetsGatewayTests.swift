@@ -179,13 +179,61 @@ import Testing
           ]},{}]}]}]}
         """#)
 
-        let contents = try await makeGateway().readContents(sheet: "Summary", in: spreadsheet)
+        let contents = try await makeGateway().readContents(sheets: ["Summary"], in: spreadsheet)
 
-        #expect(contents == [[.formula(#"=IFERROR(AVERAGE(D3:E3),"")"#), .number(7), .text("21-1"), .empty, .text("TRUE")]])
+        #expect(contents == [[[.formula(#"=IFERROR(AVERAGE(D3:E3),"")"#), .number(7), .text("21-1"), .empty, .text("TRUE")]]])
         let request = try #require(transport.requests.first)
         #expect(transport.requests.count == 1)
         #expect(query("ranges", of: request) == ["'Summary'"])
         #expect(query("fields", of: request) == [Self.contentFields])
+    }
+
+    @Test func readContentsOfSeveralSheetsIsOneRequest() async throws {
+        transport.enqueue(json: #"""
+        {"sheets":[
+          {"properties":\#(Self.properties("Summary", id: 5)),"data":[{"rowData":[{"values":[{"userEnteredValue":{"formulaValue":"=A1"}}]}]}]},
+          {"properties":\#(Self.properties("Journal", id: 6)),"data":[{"rowData":[{"values":[{"userEnteredValue":{"stringValue":"x"}}]}]}]}]}
+        """#)
+
+        let contents = try await makeGateway().readContents(sheets: ["Summary", "Journal"], in: spreadsheet)
+
+        #expect(contents == [[[.formula("=A1")]], [[.text("x")]]])
+        #expect(transport.requests.count == 1)
+        #expect(query("ranges", of: try #require(transport.requests.first)) == ["'Summary'", "'Journal'"])
+    }
+
+    @Test func readContentsGivesNilForAMissingSheet() async throws {
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "Unable to parse range: 'Gone'"))
+        transport.enqueue(json: Self.infoJSON(sheets: ["Summary"]))
+        transport.enqueue(json: #"""
+        {"sheets":[{"properties":\#(Self.properties("Summary", id: 5)),
+          "data":[{"rowData":[{"values":[{"userEnteredValue":{"stringValue":"h"}}]}]}]}]}
+        """#)
+
+        let contents = try await makeGateway().readContents(sheets: ["Summary", "Gone"], in: spreadsheet)
+
+        #expect(contents == [[[.text("h")]], nil])
+        let requests = transport.requests
+        try #require(requests.count == 3)
+        #expect(query("fields", of: requests[1]) == [Self.infoFields])
+        #expect(query("ranges", of: requests[2]) == ["'Summary'"])
+    }
+
+    @Test func readContentsOfOnlyMissingSheetsSkipsTheReRead() async throws {
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "Unable to parse range: 'Gone'"))
+        transport.enqueue(json: Self.infoJSON(sheets: ["Summary"]))
+
+        let contents = try await makeGateway().readContents(sheets: ["Gone", "Lost"], in: spreadsheet)
+
+        #expect(contents == [nil, nil])
+        #expect(transport.requests.count == 2)
+    }
+
+    @Test func readContentsOfNoSheetsSendsNothing() async throws {
+        let contents = try await makeGateway().readContents(sheets: [], in: spreadsheet)
+
+        #expect(contents.isEmpty)
+        #expect(transport.requests.isEmpty)
     }
 
     @Test func rangesQuoteTitlesWithApostrophes() async throws {
@@ -994,7 +1042,7 @@ import Testing
         transport.enqueue(json: #"{"sheets":[\#(journal),\#(summary)]}"#)
         transport.enqueue(json: "{}")
 
-        _ = try await gateway.readContents(sheet: "Summary", in: spreadsheet)
+        _ = try await gateway.readContents(sheets: ["Summary"], in: spreadsheet)
         _ = try await gateway.readRows(sheets: ["Students", "Works", "Journal"], in: spreadsheet)
         _ = try await gateway.readColumn(0, sheets: ["Journal", "Summary"], in: spreadsheet)
         try await gateway.batchUpdate([
