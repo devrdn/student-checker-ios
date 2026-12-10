@@ -32,7 +32,7 @@ enum SubjectSyncOutcome {
     /// Its changes were pushed, and its lists pulled when the sync called for it.
     case synced
     /// Its changes were pushed, but its pull waited out Low Data Mode and sent nothing: the sync learnt nothing about
-    /// an earlier failure, which stays the Subject's `syncError`.
+    /// an earlier failure the teacher must fix, which stays the Subject's `syncError` (`refreshSubject(_:pulling:)`).
     case pullDeferred
 }
 
@@ -159,8 +159,9 @@ final class TeacherSession {
         /// Every failure of this sync, in Subject order, except those of Subjects removed or connected elsewhere
         /// meanwhile.
         var failures: [any Error] = []
-        /// The failure each Subject is left with, in Subject order: its failure in this sync, or the one it kept
-        /// because its pull waited out Low Data Mode (`SubjectSyncOutcome.pullDeferred`). What `lastSyncError` shows.
+        /// The failure each Subject is left with, in Subject order: its failure in this sync, or the one the teacher
+        /// must fix that it kept because its pull waited out Low Data Mode (`SubjectSyncOutcome.pullDeferred`). What
+        /// `lastSyncError` shows.
         var standingFailures: [any Error] = []
     }
 
@@ -214,15 +215,18 @@ final class TeacherSession {
 
     /// Syncs one Subject (pull to refresh, connecting) and keeps the outcome as its `syncError`; throws a failure as
     /// `syncFailure(_:)` gives it, so a stray `CancellationError` is stored and thrown as `.temporarilyUnavailable`.
-    /// A cancelled sync rethrows its error untouched and leaves the `syncError` as it was, and so does a sync whose
-    /// pull waited out Low Data Mode: it learnt nothing about the failure. Waits for the sync gate, so it must never
-    /// run inside work the gate already runs.
+    /// A cancelled sync rethrows its error untouched and leaves the `syncError` as it was. A sync whose pull waited out
+    /// Low Data Mode keeps a failure the teacher must fix (a missing sheet, refused access), which it learnt nothing
+    /// about, and clears one that goes away by itself: iOS reported a network, so "Offline" no longer holds. Waits for
+    /// the sync gate, so it must never run inside work the gate already runs.
     @discardableResult
     func refreshSubject(_ subjectID: UUID, pulling pulls: PullPolicy = .onDemand) async throws -> SubjectSyncOutcome {
         let connection = (try? subjectState(subjectID))?.subject.connection
         do {
             let outcome = try await syncSubject(subjectID, pulling: pulls)
-            if outcome == .synced { setSyncError(nil, subjectID: subjectID) }
+            if outcome == .synced || syncError(subjectID: subjectID).map(Self.isRetryable) == true {
+                setSyncError(nil, subjectID: subjectID)
+            }
             return outcome
         } catch {
             guard let failure = Self.syncFailure(error) else { throw error }

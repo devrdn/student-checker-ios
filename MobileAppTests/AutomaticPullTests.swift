@@ -154,7 +154,7 @@ import Testing
         #expect(SyncStatus.line(error: error, pending: 0, syncsAutomatically: true) == nil)
     }
 
-    @Test func pullWaitingOutLowDataModeKeepsAFailureThatMayGoAway() async throws {
+    @Test func pullWaitingOutLowDataModeClearsAFailureThatMayGoAway() async throws {
         let s = try await setUp()
         s.sheets.requestErrors[s.spreadsheet] = .temporarilyUnavailable
         await #expect(throws: GatewayError.temporarilyUnavailable) { try await s.session.syncNow() }
@@ -164,11 +164,34 @@ import Testing
         s.session.appBecameActive()
         await s.settle()
 
-        #expect(s.session.syncError(subjectID: s.subject.id) as? GatewayError == .temporarilyUnavailable)
-        #expect(s.session.lastSyncError as? GatewayError == .temporarilyUnavailable)
-        // Waiting out Low Data Mode is no failure: the loop does not retry it.
+        // Low Data Mode means a network is there: a failure that goes away by itself is no longer known to hold.
+        #expect(s.session.syncError(subjectID: s.subject.id) == nil)
+        #expect(s.session.lastSyncError == nil)
         #expect(s.sleeper.requested.isEmpty)
         #expect(!s.session.isSyncLoopRunning)
+    }
+
+    @Test func changesPushedOverLowDataModeAfterGoingOfflineShowAllSynced() async throws {
+        let s = try await setUp()
+        let student = try #require(s.session.students(subjectID: s.subject.id).first)
+        let work = try #require(s.session.works(subjectID: s.subject.id).first)
+        s.sheets.requestErrors[s.spreadsheet] = .offline
+        _ = try await s.session.recordDefense(subjectID: s.subject.id, workID: work.id, studentID: student.id, questions: [], grade: 7, note: "")
+        await s.session.waitForPushes()
+        await s.settle()
+        #expect(s.session.syncError(subjectID: s.subject.id) as? GatewayError == .offline)
+
+        // The network returns, in Low Data Mode: the push goes, the pull waits.
+        s.sheets.requestErrors[s.spreadsheet] = nil
+        s.sheets.isInLowDataMode = true
+        s.session.networkBecameAvailable()
+        await s.settle()
+
+        #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
+        let error = s.session.syncError(subjectID: s.subject.id)
+        #expect(error == nil)
+        #expect(s.session.lastSyncError == nil)
+        #expect(SyncStatus.line(error: error, pending: 0, syncsAutomatically: true).map { String(localized: $0) } == "All changes synced")
     }
 
     @Test func lowDataModeStillPushesChanges() async throws {

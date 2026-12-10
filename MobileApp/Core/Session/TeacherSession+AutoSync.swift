@@ -186,7 +186,7 @@ extension TeacherSession {
             lastSyncError = Self.shownFailure(of: pass.standingFailures)
             if pass.failures.isEmpty { syncLoop.delay = Self.firstRetryDelay }
             // One Subject's permanent failure does not stop the retries for another's retryable one. A failure kept by
-            // a pull that waited out Low Data Mode is no reason to retry: the retry would only wait it out again.
+            // a pull that waited out Low Data Mode is one the teacher must fix, and no reason to retry.
             let retries = pass.failures.contains(where: Self.isRetryable) || syncLoop.retriesAfterWait
             waits = retries && syncLoop.isInForeground
             if syncLoop.syncsAgain && syncLoop.isInForeground {
