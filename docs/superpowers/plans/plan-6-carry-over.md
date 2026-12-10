@@ -15,9 +15,11 @@ lines of `progress.md` (T<n> = Task n), all in `.superpowers/sdd/2026-12-09-defe
 ## Not verified
 
 - The iOS 18 look (no iOS 18 runtime installed): the classic branches of `MobileApp/UI/Style/Glass.swift:13-80` were read, not seen; manual check S6.
-- VoiceOver output (labels read in code only), including the new Answered / Half / No buttons at accessibility sizes: `MobileApp/UI/Defense/QuestionRow.swift:120`.
+- VoiceOver output (labels read in code only), including the new Answered / Half / No buttons at accessibility sizes: `MobileApp/UI/Defense/QuestionRow.swift:121`.
 - A real problem banner on the roster (not signed in, missing sheet, refused access): the fake gateway cannot fail that way from a launch argument. `MobileApp/UI/Subject/SubjectView.swift:106`, `MobileApp/UI/Common/ErrorBanner.swift:1`.
 - A small iPhone (SE, 375 pt): only the 402 pt iPhone 17 was run; the roster chip grid and the one-line score strip (about 30 pt per cell there) need a look. `MobileApp/UI/Defense/Chips.swift:91`.
+- Score cells are a tenth of the row wide (about 36 pt on iPhone 17, 33 pt on a 375 pt phone) and 44 pt high, touching each other: narrower than the 44 × 44 pt guideline, chosen so ten scores fit one line. Try it in a class. `MobileApp/UI/Defense/Chips.swift:91`.
+- At the largest text sizes the delete dialog on the Student screen is a narrow popover that hyphenates its title and button ("At-tempt", "De-fense") and cuts the message: the system draws it; a sheet-style confirmation may read better there. `MobileApp/UI/Student/StudentView.swift:145`.
 - Energy, network and SwiftUI cost on a device (Instruments: Energy Log, Network, SwiftUI) after the Part A changes; P's suggested order ends with it.
 
 ## Closing UX review (U) Minors not fixed
@@ -70,6 +72,6 @@ lines of `progress.md` (T<n> = Task n), all in `.superpowers/sdd/2026-12-09-defe
 - T7: the `$` swap in range rewriting is untested; whether Sheets echoes a duplicate title's own casing is unverified (manual check M6). `MobileApp/Google/GoogleSheetsGateway.swift:1`.
 - T8: `update()` doc comment and the column-reset comment. `MobileApp/Core/Sync/SummarySheet.swift:1`.
 - T10: `UITestSeed` comment and code disagree; New Defense keeps a fixed 44 pt minimum height; `AttemptRow.accessibilityText` defended and score branches are untested. `MobileApp/App/UITestSeed.swift:1`, `MobileApp/UI/Student/StudentView.swift:158`, `MobileApp/UI/Student/AttemptRow.swift:@A11Y@`.
-- T11: score and grade sizing logic is still written twice; tapping the chosen score again unmarks the question; no test that a segment and a score clear each other. `MobileApp/UI/Defense/Chips.swift:91`, `MobileApp/UI/Defense/GradePicker.swift:7-16`, `MobileApp/UI/Defense/QuestionRow.swift:48`.
+- T11: score and grade sizing logic is still written twice; tapping the chosen score again unmarks the question; no test that a segment and a score clear each other. `MobileApp/UI/Defense/Chips.swift:91`, `MobileApp/UI/Defense/GradePicker.swift:7-16`, `MobileApp/UI/Defense/QuestionRow.swift:49`.
 - T12: the Import blank-Group check duplicates `normalizedName`; the bank's `.onDelete` has no `isAsked` guard (`.deleteDisabled` stops it in the UI); "Enter a Group first." sits under the names box. `MobileApp/UI/Lists/ImportStudentsSheet.swift:66`, `MobileApp/UI/Defense/QuestionBankSheet.swift:76`.
 - T14: the manual check M6 bullet mixes the Decision 12 results line. `docs/manual-checks/google-sheets.md:17-18`.
