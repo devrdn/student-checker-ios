@@ -85,9 +85,10 @@ let largestChipSide: CGFloat = 60
 /// The score of one Asked Question, 1–10, one tap. Outlined rounded rectangles, so a row of scores never looks like
 /// the round, filled Defense Grade chips.
 ///
-/// Up to the largest standard text size the ten cells share one line: each is a tenth of the row wide and the full
-/// 44 pt high, with no gap between their touch areas, while the drawn box inside is smaller. At accessibility sizes the
-/// cells wrap as squares no bigger than `largestChipSide`.
+/// Up to the largest standard text size the cells form two lines of five, 1–5 over 6–10: each cell is a fifth of the
+/// row wide (about 60 pt on a 375 pt phone) and at least 44 pt high, so every score is a full touch target. The touch
+/// areas meet, while the drawn boxes inside are smaller and keep a gap, so the teacher sees which box a tap hits. At
+/// accessibility sizes the cells wrap as squares of at least 44 pt and no bigger than `largestChipSide`.
 struct ScoreChips: View {
     @Binding var score: Int?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -96,24 +97,29 @@ struct ScoreChips: View {
 
     var body: some View {
         if typeSize.isAccessibilitySize {
-            let square = min(side, largestChipSide)
+            let square = min(max(side, 44), largestChipSide)
             WrappingRow(spacing: 6) {
                 ForEach(1...10, id: \.self) { value in
-                    cell(value, boxHeight: square - 6)
+                    cell(value, boxHeight: square - 6, inset: 2)
                         .frame(width: square, height: square)
                 }
             }
         } else {
-            HStack(spacing: 0) {
-                ForEach(1...10, id: \.self) { value in
-                    cell(value, boxHeight: boxHeight)
-                        .frame(maxWidth: .infinity, minHeight: max(side, 44))
+            Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+                ForEach([1, 6], id: \.self) { first in
+                    GridRow {
+                        ForEach(first..<first + 5, id: \.self) { value in
+                            cell(value, boxHeight: boxHeight, inset: 5)
+                                .frame(maxWidth: .infinity, minHeight: max(side, 44))
+                        }
+                    }
                 }
             }
         }
     }
 
-    private func cell(_ value: Int, boxHeight: CGFloat) -> some View {
+    /// The touch area fills the cell; the drawn box is `boxHeight` high and `inset` in from each side.
+    private func cell(_ value: Int, boxHeight: CGFloat, inset: CGFloat) -> some View {
         let isChosen = score == value
         return Button { score = isChosen ? nil : value } label: {
             Text("\(value)")
@@ -132,7 +138,7 @@ struct ScoreChips: View {
                     RoundedRectangle(cornerRadius: 8)
                         .strokeBorder(isChosen ? Color.accentColor : Color.secondary, lineWidth: 1)
                 }
-                .padding(.horizontal, 2)
+                .padding(.horizontal, inset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(.rect)
         }

@@ -336,6 +336,12 @@ final class MobileAppUITests: XCTestCase {
         app.buttons["Done"].tap()
         let score = app.buttons["Score 7"]
         XCTAssertTrue(score.waitForExistence(timeout: 5))
+        // Every score is a full touch target: at least 44 × 44 pt (rounded: layout leaves a few ULPs off).
+        for value in 1...10 {
+            let frame = app.buttons["Score \(value)"].frame
+            XCTAssertGreaterThanOrEqual(frame.width.rounded(), 44, "Score \(value) is \(frame.width) pt wide")
+            XCTAssertGreaterThanOrEqual(frame.height.rounded(), 44, "Score \(value) is \(frame.height) pt high")
+        }
         score.tap()
         XCTAssertEqual(app.buttons["saveDefense"].label, "Save")
     }

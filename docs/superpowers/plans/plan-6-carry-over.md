@@ -17,8 +17,7 @@ lines of `progress.md` (T<n> = Task n), all in `.superpowers/sdd/2026-12-09-defe
 - The iOS 18 look (no iOS 18 runtime installed): the classic branches of `MobileApp/UI/Style/Glass.swift:13-80` were read, not seen; manual check S6.
 - VoiceOver output (labels read in code only), including the new Answered / Half / No buttons at accessibility sizes: `MobileApp/UI/Defense/QuestionRow.swift:121`.
 - A real problem banner on the roster (not signed in, missing sheet, refused access): the fake gateway cannot fail that way from a launch argument. `MobileApp/UI/Subject/SubjectView.swift:106`, `MobileApp/UI/Common/ErrorBanner.swift:1`.
-- A small iPhone (SE, 375 pt): only the 402 pt iPhone 17 was run; the roster chip grid and the one-line score strip (about 30 pt per cell there) need a look. `MobileApp/UI/Defense/Chips.swift:91`.
-- Score cells are a tenth of the row wide (about 36 pt on iPhone 17, 33 pt on a 375 pt phone) and 44 pt high, touching each other: narrower than the 44 × 44 pt guideline, chosen so ten scores fit one line. Try it in a class. `MobileApp/UI/Defense/Chips.swift:91`.
+- A small iPhone (SE, 375 pt): no 375 pt simulator is installed. The editor was run on the 390 pt iPhone 17e (score cells 64 × 44 pt there, about 61 pt wide expected at 375 pt); the roster chip grid still needs a look at 375 pt. `MobileApp/UI/Subject/WorkChip.swift:1`.
 - At the largest text sizes the delete dialog on the Student screen is a narrow popover that hyphenates its title and button ("At-tempt", "De-fense") and cuts the message: the system draws it; a sheet-style confirmation may read better there. `MobileApp/UI/Student/StudentView.swift:145`.
 - Energy, network and SwiftUI cost on a device (Instruments: Energy Log, Network, SwiftUI) after the Part A changes; P's suggested order ends with it.
 
