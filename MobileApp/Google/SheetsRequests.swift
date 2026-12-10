@@ -131,22 +131,29 @@ nonisolated enum SheetsRequests {
         ]
     }
 
-    /// The cell formats of a Group sheet over `grid` rows × columns: the font on the whole sheet, the header row's
-    /// text bold and white, and thin borders from the header row down. They name only those fields, so values, notes,
-    /// number formats and backgrounds (a teacher's colour, the white of a changed Work cell) stay as they are.
+    /// The cell formats of a Group sheet over `grid` rows × columns: the font on the whole sheet, the header row filled
+    /// dark green with its text bold and white, and thin borders from the header row down. The header row has a fill
+    /// of its own, not only the banding's header colour, so its white text reads on a sheet without the banding (its
+    /// styling refused, or a sheet the app did not style). They name only those fields, so values, notes, number
+    /// formats and every background below the header row (a teacher's colour, the white of a changed Work cell) stay
+    /// as they are.
     static func cellFormatRequests(sheetId: Int, grid: (rows: Int, columns: Int)) -> [SheetsJSON.Request] {
         let header = GroupSheetStyle.headerRow
+        let fill = colorStyle(GroupSheetStyle.headerFill)
         var requests = [
             SheetsJSON.Request(repeatCell: SheetsJSON.RepeatCell(
                 range: SheetsJSON.GridRange(sheetId: sheetId),
                 cell: SheetsJSON.CellData(userEnteredFormat: SheetsJSON.CellFormat(
                     textFormat: SheetsJSON.TextFormat(fontFamily: GroupSheetStyle.fontFamily))),
                 fields: "userEnteredFormat.textFormat.fontFamily")),
+            // Both fill fields, as for a changed Work cell: Google reads the style first, older clients the colour.
             SheetsJSON.Request(repeatCell: SheetsJSON.RepeatCell(
                 range: SheetsJSON.GridRange(sheetId: sheetId, startRowIndex: header, endRowIndex: header + 1),
                 cell: SheetsJSON.CellData(userEnteredFormat: SheetsJSON.CellFormat(
+                    backgroundColor: fill.rgbColor, backgroundColorStyle: fill,
                     textFormat: SheetsJSON.TextFormat(bold: true, foregroundColorStyle: colorStyle(GroupSheetStyle.headerText)))),
-                fields: "userEnteredFormat.textFormat.bold,userEnteredFormat.textFormat.foregroundColorStyle")),
+                fields: ["backgroundColor", "backgroundColorStyle", "textFormat.bold", "textFormat.foregroundColorStyle"]
+                    .map { "userEnteredFormat.\($0)" }.joined(separator: ","))),
         ]
         // A grid with no row below the hidden ID row has nothing to draw borders on.
         if grid.rows > header, grid.columns > 0 {

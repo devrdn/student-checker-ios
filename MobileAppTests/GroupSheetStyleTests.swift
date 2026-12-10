@@ -50,6 +50,7 @@ struct GroupSheetStyleTests {
 
         #expect(s.style(s.g1) == expectedStyle(s.grid(s.g1)))
         #expect(s.grid(s.g1) == GridSize(rows: 4, columns: 5))
+        #expect(s.sheets.headerLook(s.g1, in: s.spreadsheet) == FakeHeaderLook(fill: "#356854", text: "#FFFFFF", isBold: true))
         #expect(s.style(s.world.groupSheet("21-2")) == expectedStyle(s.grid(s.world.groupSheet("21-2"))))
     }
 
@@ -121,7 +122,31 @@ struct GroupSheetStyleTests {
 
         for kind in SheetKind.allCases {
             #expect(s.style(s.world.sheet(kind)) == nil)
+            #expect(s.sheets.headerLook(s.world.sheet(kind), in: s.spreadsheet) == FakeHeaderLook(fill: nil, text: nil, isBold: false))
         }
+        // Nothing but Group sheets was restyled or frozen.
+        let groupSheets: Set = [s.g1, s.world.groupSheet("21-2")]
+        #expect(!s.sheets.restyles.isEmpty)
+        #expect(Set(s.sheets.restyles).isSubset(of: groupSheets))
+        #expect(!s.sheets.rowFreezes.isEmpty)
+        #expect(Set(s.sheets.rowFreezes).isSubset(of: groupSheets))
+    }
+
+    @Test func headerOfAGroupSheetWithoutBandingStaysReadable() async throws {
+        let world = try TestWorld()
+        let (_, spreadsheet) = try await world.connectedSubject(works: [["", "Lab 1", "Lab"]])
+        // The app's header rows but no banding: a sheet whose styling never reached Google, or the teacher's own
+        // under a title differing only in case.
+        let title = "web development-21-1"
+        world.sheets.addTeacherSheet(title, rows: GroupSheetLayout.headerRows, in: spreadsheet)
+        world.sheets.teacherAppendRow(["", "Shevchenko Taras", "21-1"], sheet: world.sheet(.students), in: spreadsheet)
+
+        try await world.session.syncNow()
+
+        #expect(world.sheets.restyles.contains(title))
+        #expect(world.sheets.sheetStyle(title, in: spreadsheet) == nil)
+        // The restyle paints the header text white, so it fills the header too: white on white would not read.
+        #expect(world.sheets.headerLook(title, in: spreadsheet) == FakeHeaderLook(fill: "#356854", text: "#FFFFFF", isBold: true))
     }
 
     @Test func addingALabKeepsTheStyle() async throws {

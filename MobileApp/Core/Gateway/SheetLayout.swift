@@ -71,13 +71,15 @@ nonisolated enum GroupSheetLayout {
 /// borders, white and light-grey rows, and the hidden ID row, the header row, the hidden ID column and the Full Name
 /// column frozen. Colours are "#RRGGBB"; rows and columns are 0-based.
 ///
-/// The banding (whose header colour fills the header row), the filter and the frozen columns are set once, when the
-/// app creates the sheet. The `frozenRows` are frozen while the sheet has a row below them, since Sheets refuses to
+/// The banding (its header colour is `headerFill` too), the filter and the frozen columns are set once, when the app
+/// creates the sheet. The `frozenRows` are frozen while the sheet has a row below them, since Sheets refuses to
 /// freeze every visible row: from its first Student row on, and unfrozen before its last row below the header goes
 /// (`GroupSheets`). Banding and filter run from the header row, open to the right and downwards, so
-/// rows and columns added later are inside them. The cell formats (font, header text, borders) are set then too, and
-/// again by `SheetChange.restyle` when a layout inserts rows or columns, since an inserted row or column starts plain.
-/// A cell's own background, such as a teacher's colour or the white of a changed Work cell, shows over the banding.
+/// rows and columns added later are inside them. The cell formats (font, header fill and text, borders) are set then
+/// too, and again by `SheetChange.restyle` when a layout inserts rows or columns, since an inserted row or column
+/// starts plain; the header row's own fill keeps its white text readable on a sheet that lacks the banding. A cell's
+/// own background below the header, such as a teacher's colour or the white of a changed Work cell, shows over the
+/// banding.
 nonisolated enum GroupSheetStyle {
     static let headerFill = "#356854", headerText = "#FFFFFF", bandColors = ["#FFFFFF", "#F6F8FA"]
     static let borderColor = "#B7B7B7", fontFamily = "Roboto Mono"

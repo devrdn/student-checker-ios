@@ -34,6 +34,25 @@ struct FakeSheetStyle: Equatable {
     var formattedGrid: GridSize
 }
 
+/// The header row (row 2) as the teacher sees it, for any sheet: its fill, which is the cells' own fill, else the
+/// banding's header colour, else none; its text colour (nil for the default); and whether its text is bold.
+struct FakeHeaderLook: Equatable {
+    var fill: String?
+    var text: String?
+    var isBold: Bool
+}
+
+/// The header row's cell formats, as the app's style requests leave them: kept apart from the banding, which a sheet
+/// may lack (its styling refused, or a sheet the app did not style).
+private struct HeaderCellFormat: Equatable {
+    var fill: String?
+    var text: String
+    var isBold: Bool
+
+    /// What the app's cell formats (`GroupSheetStyle`) set on the header row.
+    static let app = HeaderCellFormat(fill: GroupSheetStyle.headerFill, text: GroupSheetStyle.headerText, isBold: true)
+}
+
 /// A sheet's cells inside a grid of `rowCount` × `columnCount`. Rows may be ragged and `cells` may be shorter than the
 /// grid; a missing cell is an empty cell. Hidden flags move with their row or column.
 private struct FakeSheet {
@@ -53,6 +72,8 @@ private struct FakeSheet {
     /// Rows and columns frozen from the top and the left; they stay where they are when rows or columns change.
     var frozenRows = 0
     var frozenColumns = 0
+    /// Set by a styled sheet's creation and by every `.restyle`; nil for a sheet the app never formatted.
+    var headerFormat: HeaderCellFormat?
 
     var gridSize: GridSize { GridSize(rows: rowCount, columns: columnCount) }
 
@@ -120,6 +141,7 @@ private struct FakeSheet {
             // Sheets applies the cell formats to any sheet; only a styled sheet has a record of what they cover.
             let grid = gridSize
             style?.formattedGrid = grid
+            headerFormat = .app
         case .freezeRows(let count, _):
             frozenRows = count
         }
@@ -584,6 +606,14 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         }
     }
 
+    /// The header row as the teacher sees it, banding or not (`FakeHeaderLook`).
+    func headerLook(_ sheet: String, in spreadsheet: SpreadsheetID) -> FakeHeaderLook {
+        try! withSheet(sheet, in: spreadsheet) { sheet in
+            FakeHeaderLook(fill: sheet.headerFormat?.fill ?? sheet.style?.headerFill, text: sheet.headerFormat?.text,
+                           isBold: sheet.headerFormat?.isBold ?? false)
+        }
+    }
+
     /// The sheet is hidden: listed only in Sheets' sheet list.
     func isSheetHidden(_ sheet: String, in spreadsheet: SpreadsheetID) -> Bool {
         try! withSheet(sheet, in: spreadsheet) { $0.isHidden }
@@ -720,6 +750,7 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             }
             sheet.frozenRows = new.frozenRows
             sheet.frozenColumns = new.frozenColumns
+            if new.isStyled { sheet.headerFormat = .app }
             if let error = sheet.freezeError { throw error }
             copy.sheets.append(sheet)
         }

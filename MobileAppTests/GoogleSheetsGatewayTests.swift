@@ -877,16 +877,20 @@ import Testing
         ["red": Double(hex >> 16 & 0xFF) / 255, "green": Double(hex >> 8 & 0xFF) / 255, "blue": Double(hex & 0xFF) / 255]
     }
 
-    /// The cell formats of a Group sheet over a grid of `rows` × `columns`: the font everywhere, the header row's text
-    /// bold and white, thin borders below the hidden ID row.
+    /// The cell formats of a Group sheet over a grid of `rows` × `columns`: the font everywhere, the header row filled
+    /// dark green with its text bold and white (so it reads without the banding), thin borders below the hidden ID row.
     private static func cellFormats(_ sheetId: Int, rows: Int, columns: Int) -> [NSDictionary] {
         let border: NSDictionary = ["style": "SOLID", "colorStyle": ["rgbColor": color(0xB7B7B7)]]
+        let header: NSDictionary = [
+            "backgroundColor": color(0x356854), "backgroundColorStyle": ["rgbColor": color(0x356854)],
+            "textFormat": ["bold": true, "foregroundColorStyle": ["rgbColor": color(0xFFFFFF)]],
+        ]
         return [
             ["range": ["sheetId": sheetId], "cell": ["userEnteredFormat": ["textFormat": ["fontFamily": "Roboto Mono"]]],
              "fields": "userEnteredFormat.textFormat.fontFamily"],
-            ["range": ["sheetId": sheetId, "startRowIndex": 1, "endRowIndex": 2],
-             "cell": ["userEnteredFormat": ["textFormat": ["bold": true, "foregroundColorStyle": ["rgbColor": color(0xFFFFFF)]]]],
-             "fields": "userEnteredFormat.textFormat.bold,userEnteredFormat.textFormat.foregroundColorStyle"],
+            ["range": ["sheetId": sheetId, "startRowIndex": 1, "endRowIndex": 2], "cell": ["userEnteredFormat": header],
+             "fields": "userEnteredFormat.backgroundColor,userEnteredFormat.backgroundColorStyle,"
+                + "userEnteredFormat.textFormat.bold,userEnteredFormat.textFormat.foregroundColorStyle"],
             ["range": ["sheetId": sheetId, "startRowIndex": 1, "endRowIndex": rows, "startColumnIndex": 0, "endColumnIndex": columns],
              "top": border, "bottom": border, "left": border, "right": border, "innerHorizontal": border, "innerVertical": border],
         ]
@@ -903,6 +907,15 @@ import Testing
             ]]],
             ["filter": ["range": range]],
         ]
+    }
+
+    /// Whether `request` sets or clears a background anywhere but the header row (row 1 alone), where the teacher's
+    /// colours and the white of changed Work cells live.
+    private static func touchesBodyBackground(_ request: (kind: String, value: NSDictionary)) -> Bool {
+        guard "\(request.value)".contains("background") else { return false }
+        let range = request.value["range"] as? NSDictionary
+        let isHeaderRow = range?["startRowIndex"] as? Int == 1 && range?["endRowIndex"] as? Int == 2
+        return !(request.kind == "repeatCell" && isHeaderRow)
     }
 
     private static let styleKinds = ["repeatCell", "repeatCell", "updateBorders", "addBanding", "setBasicFilter"]
@@ -925,8 +938,9 @@ import Testing
         let banding = try #require(sent[7].value["bandedRange"] as? NSDictionary)
         let header = try #require((banding["rowProperties"] as? NSDictionary)?["headerColorStyle"] as? NSDictionary)
         #expect(header == ["rgbColor": ["red": Double(0x35) / 255, "green": Double(0x68) / 255, "blue": Double(0x54) / 255]])
-        // No style request touches a cell's background, so a colour set by hand or the white of a changed cell stays.
-        #expect(!sent[4...].contains { "\($0.value)".contains("background") })
+        // No style request touches a background below the header row, so a colour set by hand or the white of a
+        // changed cell stays.
+        #expect(!sent[4...].contains(where: Self.touchesBodyBackground))
     }
 
     @Test func restyleCoversColumnsInsertedEarlierInTheBatch() async throws {
@@ -944,7 +958,7 @@ import Testing
         #expect(Array(sent[3...].map(\.value)) == Self.cellFormats(7, rows: 4, columns: 6))
         let borders = try #require(sent[5].value["range"] as? NSDictionary)
         #expect(borders["endColumnIndex"] as? Int == 5 + 1)
-        #expect(!sent[3...].contains { "\($0.value)".contains("background") })
+        #expect(!sent[3...].contains(where: Self.touchesBodyBackground))
     }
 
     @Test func firstStudentRowFreezesTheHeaderRowsAfterItsInsert() async throws {
@@ -988,6 +1002,27 @@ import Testing
         let style = try batch(requests[1], in: id)
         #expect(style.map(\.kind) == Self.styleKinds)
         #expect(style.map(\.value) == Self.cellFormats(0, rows: 2, columns: 3) + Self.bandingAndFilter(0))
+    }
+
+    @Test func failedStyleBatchAfterCreateStillGivesTheSpreadsheet() async throws {
+        let gateway = makeGateway()
+        let noGroup = Self.properties("Algebra-No Group", id: 3, rows: 2, columns: 3)
+        let created = #"{"spreadsheetId":"new-id","sheets":[{"properties":\#(noGroup)}]}"#
+        // Refused by Google, then lost on the way: either way the spreadsheet exists and is kept, its sheet plain.
+        transport.enqueue(json: created)
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "Invalid requests[3].addBanding"))
+        transport.enqueue(json: created)
+        transport.enqueue(URLError(.networkConnectionLost))
+
+        let refused = try await gateway.createSpreadsheet(title: "Algebra", sheets: [GroupSheetLayout.newSheet(title: "Algebra-No Group")])
+        let lost = try await gateway.createSpreadsheet(title: "Algebra", sheets: [GroupSheetLayout.newSheet(title: "Algebra-No Group")])
+
+        #expect(refused == SpreadsheetID(rawValue: "new-id"))
+        #expect(lost == SpreadsheetID(rawValue: "new-id"))
+        let requests = transport.requests
+        try #require(requests.count == 4)
+        #expect(try batch(requests[1], in: refused).map(\.kind) == Self.styleKinds)
+        #expect(try batch(requests[3], in: lost).map(\.kind) == Self.styleKinds)
     }
 
     @Test func unstyledSheetsGetNoStyleRequests() async throws {

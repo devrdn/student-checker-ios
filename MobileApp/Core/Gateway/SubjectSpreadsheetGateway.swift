@@ -76,8 +76,9 @@ enum SheetChange: Equatable, Sendable {
     /// `whiteBackground: false` leaves the background as it is.
     case writeCell(CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int, sheet: String)
     /// Applies a Group sheet's cell formats (`GroupSheetStyle`) again over its grid as the earlier changes left it:
-    /// the font on every cell, the header row's text bold and white, the borders. Backgrounds, values and notes stay;
-    /// so do the banding, the filter and the frozen rows and columns.
+    /// the font on every cell, the header row filled with the header colour and its text bold and white (readable
+    /// with or without the banding), the borders. Backgrounds below the header row, values and notes stay; so do the
+    /// banding, the filter and the frozen rows and columns.
     case restyle(sheet: String)
     /// Freezes the sheet's first `count` rows (0 unfreezes them). Sheets refuses it, and any later change of the
     /// batch, when every visible row would then be frozen.
