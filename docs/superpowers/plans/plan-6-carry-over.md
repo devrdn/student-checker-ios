@@ -10,7 +10,7 @@ and the "minor (deferred)" lines of `progress.md` (T<n> = Task n), all in
 
 ## Fixed after the fix wave's re-review (not carried over)
 
-Details in `residual-report.md`. A Low-Data-Mode deferral keeps a Subject's sync failure (R1); a sign-in or turning
+Details in `residual-report.md`. A Low-Data-Mode deferral keeps a failure the teacher must fix and clears one that goes away by itself (R1); a sign-in or turning
 sync on pulls over Low Data Mode too (O1); score cells are two lines of five, each at least 44 × 44 pt (R2, was the
 "score cell width" line here); the editor offers the new attempt again after an earlier one was opened (M5); the spec
 says when a network return during a running sync retries (M3); the None grade chip keeps to the 60 pt cap at AX XXXL
