@@ -16,6 +16,7 @@ struct QuestionBankSheet: View {
     @State private var newQuestion = ""
     @State private var removing: PreparedQuestion?
     @State private var actionError: (any Error)?
+    @State private var editMode: EditMode = .inactive
 
     var body: some View {
         let questions = shown
@@ -85,13 +86,18 @@ struct QuestionBankSheet: View {
             .navigationTitle("Add Question")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !questions.isEmpty {
+                // Edit only while a question can be removed (an asked one cannot); kept while editing so it can end.
+                if editMode.isEditing || questions.contains(where: { !askedIDs.contains($0.id) }) {
                     ToolbarItem(placement: .topBarLeading) { EditButton() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    ConfirmButton(action: { dismiss() }) { Text("Done") }
+                // While editing, Edit's own Done ends it: a second confirming button would look like the sheet's Done.
+                if !editMode.isEditing {
+                    ToolbarItem(placement: .confirmationAction) {
+                        ConfirmButton(action: { dismiss() }) { Text("Done") }
+                    }
                 }
             }
+            .environment(\.editMode, $editMode)
             .onChange(of: newQuestion) { actionError = nil }
             .questionRemovalConfirmation(workName: workName, removing: $removing, remove: remove)
         }

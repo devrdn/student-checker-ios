@@ -312,6 +312,21 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["What does a PHP session store?"].exists)
     }
 
+    /// In the bank's Edit mode the only confirming button is Edit's own Done.
+    @MainActor
+    func testBankEditModeHasOneDone() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "bank"])
+        let edit = app.navigationBars["Add Question"].buttons["Edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 20))
+        XCTAssertEqual(app.navigationBars["Add Question"].buttons.matching(NSPredicate(format: "label == %@", "Done")).count, 1)
+        edit.tap()
+        let done = app.navigationBars["Add Question"].buttons.matching(NSPredicate(format: "label == %@", "Done"))
+        XCTAssertTrue(done.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(done.count, 1)
+        done.firstMatch.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+    }
+
     @MainActor
     func testScoreInOneTap() throws {
         let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "bank"])
