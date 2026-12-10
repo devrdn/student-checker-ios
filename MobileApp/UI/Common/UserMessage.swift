@@ -51,7 +51,9 @@ struct UserMessage: Equatable {
     private static func forSession(_ error: TeacherSessionError) -> UserMessage {
         switch error {
         case .sheetLayoutDamaged(let title):
-            UserMessage("The layout of the sheet “\(title)” was changed by hand. Restore it to sync.", action: .openSpreadsheet)
+            // Most likely the teacher's own sheet under a Group sheet's title, rather than the app's sheet edited.
+            UserMessage("The sheet “\(title)” isn't laid out by Student Checker. If it's your own sheet, rename it; otherwise restore its first two rows.",
+                        action: .openSpreadsheet)
         case .unknownStudent, .unknownWork:
             UserMessage("A change refers to a Student or Work that's no longer in the spreadsheet.", action: .openSpreadsheet)
         case .secondIndividualWork:

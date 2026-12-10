@@ -57,7 +57,9 @@ struct UserMessageTests {
 
     @Test func damagedGroupSheetNamesItAndOffersTheSpreadsheet() {
         let error = TeacherSessionError.sheetLayoutDamaged("Web development-21-1")
-        #expect(text(error) == "The layout of the sheet “Web development-21-1” was changed by hand. Restore it to sync.")
+        // Most likely the teacher's own sheet under a Group sheet's title: renaming it lets the sync through.
+        #expect(text(error) == "The sheet “Web development-21-1” isn't laid out by Student Checker. "
+                + "If it's your own sheet, rename it; otherwise restore its first two rows.")
         #expect(action(error) == .openSpreadsheet)
     }
 

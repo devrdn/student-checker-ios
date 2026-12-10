@@ -305,7 +305,10 @@
     "Enter the question." : {
 
     },
-    "Fix these rows in the Questions sheet, then load again." : {
+    "Fix these rows in the hidden sheet “%@” (View › Hidden sheets in Google Sheets), then load again." : {
+
+    },
+    "Fix these rows in the sheet “%@”, then load again." : {
 
     },
     "Full Name" : {
@@ -634,13 +637,13 @@
     "The Defense of %@ is removed from the Journal." : {
 
     },
-    "The layout of the sheet “%@” was changed by hand. Restore it to sync." : {
-
-    },
     "The saved data could not be read: %@" : {
 
     },
     "The sheet “%@” is missing. Rename it back in Google Sheets." : {
+
+    },
+    "The sheet “%@” isn't laid out by Student Checker. If it's your own sheet, rename it; otherwise restore its first two rows." : {
 
     },
     "The spreadsheet can't be found. It may have been deleted." : {

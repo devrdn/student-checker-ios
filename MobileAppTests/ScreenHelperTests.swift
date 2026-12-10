@@ -193,4 +193,13 @@ struct ScreenHelperTests {
         #expect(PreparedQuestionsView.skippedRowText(.init(rowNumber: 6, reason: .removedWork))
             == "Row 6: its Work is no longer in the Works sheet.")
     }
+
+    @Test func skippedRowsFooterNamesTheQuestionsSheet() {
+        // A connection made since version 3 has its Questions sheet hidden; an older one, visible.
+        let joined = SpreadsheetConnection(spreadsheetID: SpreadsheetID(rawValue: "S"), sheetPrefix: "Programming", titleStyle: .joined)
+        let spaced = SpreadsheetConnection(spreadsheetID: SpreadsheetID(rawValue: "S"), sheetPrefix: nil, titleStyle: .spaced)
+        #expect(PreparedQuestionsView.skippedRowsFooter(joined)
+            == "Fix these rows in the hidden sheet “Programming-Questions” (View › Hidden sheets in Google Sheets), then load again.")
+        #expect(PreparedQuestionsView.skippedRowsFooter(spaced) == "Fix these rows in the sheet “Questions”, then load again.")
+    }
 }

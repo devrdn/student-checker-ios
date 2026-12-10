@@ -18,6 +18,7 @@ struct PreparedQuestionsView: View {
         let questions = session.preparedQuestions(subjectID: subjectID, workID: workID)
         let workName = session.works(subjectID: subjectID).first { $0.id == workID }?.name ?? ""
         let skippedRows = session.skippedQuestionRows(subjectID: subjectID)
+        let connection = session.subjects.first { $0.id == subjectID }?.connection
         List {
             if let actionError {
                 Section {
@@ -64,7 +65,9 @@ struct PreparedQuestionsView: View {
                 } header: {
                     Text("Not loaded from Google Sheets")
                 } footer: {
-                    Text("Fix these rows in the Questions sheet, then load again.")
+                    if let connection {
+                        Text(verbatim: Self.skippedRowsFooter(connection))
+                    }
                 }
             }
         }
@@ -114,6 +117,18 @@ struct PreparedQuestionsView: View {
         case .noWork: return String(localized: "Row \(number): no Work is given.")
         case .unknownWork(let name): return String(localized: "Row \(number): no Work is named “\(name)”.")
         case .removedWork: return String(localized: "Row \(number): its Work is no longer in the Works sheet.")
+        }
+    }
+
+    /// Where the teacher fixes the skipped rows: the connection's Questions sheet by its title, and how to show it when
+    /// it is hidden (the service sheets of a connection made since version 3).
+    static func skippedRowsFooter(_ connection: SpreadsheetConnection) -> String {
+        let title = connection.title(of: .questions)
+        switch connection.titleStyle {
+        case .joined:
+            return String(localized: "Fix these rows in the hidden sheet “\(title)” (View › Hidden sheets in Google Sheets), then load again.")
+        case .spaced:
+            return String(localized: "Fix these rows in the sheet “\(title)”, then load again.")
         }
     }
 
