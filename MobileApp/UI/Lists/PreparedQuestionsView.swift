@@ -37,7 +37,8 @@ struct PreparedQuestionsView: View {
                         }
                         .contextMenu {
                             Button("Remove", systemImage: "trash", role: .destructive) { removing = question }
-                        }                }
+                        }
+                }
                 .onDelete { offsets in
                     removing = offsets.first.map { questions[$0] }
                 }
