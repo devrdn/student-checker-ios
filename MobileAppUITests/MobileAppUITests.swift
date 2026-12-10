@@ -347,6 +347,25 @@ final class MobileAppUITests: XCTestCase {
     }
 
     @MainActor
+    func testGradeChipsStayCappedAtTheLargestTextSize() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "editor",
+                                     "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.buttons["saveDefense"].waitForExistence(timeout: 20))
+        // The Form builds its rows lazily: scroll down to the Defense Grade.
+        let none = app.buttons["No grade"]
+        for _ in 0..<10 where !(none.exists && none.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(none.isHittable)
+        // The bordered chip is the button: at most 60 pt high (`largestChipSide`), at least 44 pt.
+        for chip in [none, app.buttons["Grade 5"]] {
+            let height = chip.frame.height.rounded()
+            XCTAssertLessThanOrEqual(height, 60, "\(chip.label) is \(chip.frame.height) pt high")
+            XCTAssertGreaterThanOrEqual(height, 44, "\(chip.label) is \(chip.frame.height) pt high")
+        }
+    }
+
+    @MainActor
     func testGradeOnlyDefenseSaves() throws {
         let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "editor"])
         let grade = app.buttons["Grade 9"]

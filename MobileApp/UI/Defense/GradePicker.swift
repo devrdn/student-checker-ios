@@ -16,9 +16,14 @@ struct GradePicker: View {
     var body: some View {
         WrappingRow(spacing: 8) {
             Button { grade = nil } label: {
+                // As high as the number chips: at accessibility sizes the word shrinks rather than make the
+                // capsule taller than `largestChipSide`.
                 Text("None")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .padding(.horizontal, 2)
-                    .frame(minWidth: content, minHeight: content)
+                    .frame(minWidth: content)
+                    .frame(height: content)
             }
             .chip(isChosen: grade == nil, shape: .capsule)
             .accessibilityLabel("No grade")
