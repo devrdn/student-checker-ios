@@ -253,6 +253,9 @@
     "Discard and Open Attempt %lld" : {
 
     },
+    "Discard and Start Attempt %lld" : {
+
+    },
     "Discard Changes" : {
 
     },
@@ -550,6 +553,9 @@
 
     },
     "Spreadsheet link or ID" : {
+
+    },
+    "Starts the new attempt" : {
 
     },
     "Student" : {

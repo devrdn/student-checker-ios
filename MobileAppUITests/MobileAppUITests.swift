@@ -376,6 +376,33 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["What is a cookie?"].exists)
     }
 
+    @MainActor
+    func testEditorGoesBackToTheNewAttempt() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "roster"])
+        let chip = rosterRow("Petrov Ivan", in: app).buttons["Lab 1, grade 6, attempt 2"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 20))
+        chip.tap()
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Attempt 1")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.tap()
+        let editing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Editing Attempt 1")).firstMatch
+        XCTAssertTrue(editing.waitForExistence(timeout: 5))
+
+        // With a change made, going back asks first.
+        app.buttons["Score 3"].firstMatch.tap()
+        let back = app.buttons["New Defense · Attempt 3"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        let discard = app.buttons["Discard and Start Attempt 3"]
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        discard.tap()
+
+        XCTAssertTrue(editing.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["New Defense · Attempt 3"].exists)
+        XCTAssertFalse(app.staticTexts["What is a cookie?"].exists)
+        XCTAssertFalse(app.buttons["New Defense · Attempt 3"].exists)
+    }
+
     // MARK: Steps
 
     @MainActor
