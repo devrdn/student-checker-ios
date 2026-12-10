@@ -127,6 +127,37 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertFalse(rosterRow("Petrov Ivan", in: app).exists)
     }
 
+    /// A chip tapped in a search result opens the editor without the search keyboard; after Save the search is
+    /// cleared, so the whole Group is back for the next Student.
+    @MainActor
+    func testChipFromASearchResultLeavesNoKeyboard() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "roster"])
+        let search = app.searchFields["Search Students"]
+        XCTAssertTrue(search.waitForExistence(timeout: 20))
+        XCTAssertTrue(rosterRow("Ivanova Anna", in: app).waitForExistence(timeout: 20))
+        search.tap()
+        search.typeText("pet")
+        XCTAssertTrue(rosterRow("Ivanova Anna", in: app).waitForNonExistence(timeout: 5))
+        let chip = rosterRow("Petrov Ivan", in: app).buttons["Lab 2, not defended"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.tap()
+        XCTAssertTrue(app.buttons["saveDefense"].waitForExistence(timeout: 5))
+        // With a hardware keyboard the simulator draws no software one, so check the field's focus as well.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3), "The search keyboard is over the editor")
+        XCTAssertFalse(hasKeyboardFocus(search), "The search field still takes the typing")
+
+        app.buttons["Grade 9"].tap()
+        app.buttons["saveDefense"].tap()
+        XCTAssertTrue(app.buttons["saveDefense"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(rosterRow("Ivanova Anna", in: app).waitForExistence(timeout: 5), "The search was not cleared")
+        XCTAssertFalse(hasKeyboardFocus(search))
+    }
+
+    @MainActor
+    private func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
+        (element.value(forKey: "hasKeyboardFocus") as? Bool) ?? false
+    }
+
     @MainActor
     func testRemovedStudentIsListedAndReadOnly() throws {
         let app = launch(arguments: ["-UITestDefenses", "-UITestRemovedStudent", "-UITestOpen", "students"])

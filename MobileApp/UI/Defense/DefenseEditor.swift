@@ -47,11 +47,16 @@ struct DefenseEditor: View {
     @State private var isDeleting = false
     @State private var actionError: (any Error)?
 
-    init(model: AppModel, session: TeacherSession, subjectID: UUID, mode: DefenseEditorMode, opensQuestionBank: Bool = false) {
+    /// Called once the Defense is saved on the phone, as the editor closes.
+    private let onSaved: () -> Void
+
+    init(model: AppModel, session: TeacherSession, subjectID: UUID, mode: DefenseEditorMode, opensQuestionBank: Bool = false,
+         onSaved: @escaping () -> Void = {}) {
         self.model = model
         self.session = session
         self.subjectID = subjectID
         self.mode = mode
+        self.onSaved = onSaved
         _isShowingBank = State(initialValue: opensQuestionBank)
         let studentID: UUID, workID: UUID, draft: DefenseDraft, savedName: String?
         switch mode {
@@ -304,6 +309,7 @@ struct DefenseEditor: View {
                     _ = try await session.recordDefense(subjectID: subjectID, workID: workID, studentID: studentID, questions: inputs, grade: draft.grade, note: draft.note)
                 }
                 actionError = nil
+                onSaved()
                 dismiss()
             } catch {
                 actionError = error

@@ -16,6 +16,8 @@ struct SubjectView: View {
     @State private var isConfirmingRemoval = false
     @State private var isSyncing = false
     @State private var query = ""
+    @State private var isSearching = false
+    @FocusState private var isSearchFocused: Bool
     /// The Group the roster shows: the remembered one, or the one the teacher picked here; ignored once no Student is
     /// in it.
     @State private var chosenGroup: GroupChoice?
@@ -54,7 +56,8 @@ struct SubjectView: View {
         .removeStudentConfirmation(of: $studentToRemove, session: session, subjectID: subjectID,
                                    onFailure: { actionError = $0 }, onRemoved: {})
         .sheet(item: $editor) { request in
-            DefenseEditor(model: model, session: session, subjectID: subjectID, mode: request.mode)
+            // The next Defense is usually another Student's: a search that found this one is done.
+            DefenseEditor(model: model, session: session, subjectID: subjectID, mode: request.mode, onSaved: endSearch)
         }
         .sheet(isPresented: $isConnectingToExisting) {
             ConnectExistingSheet { id in
@@ -103,8 +106,15 @@ struct SubjectView: View {
                     ForEach(rows) { row in
                         RosterRowView(
                             row: row,
-                            openStudent: { router.path.append(.student(subjectID: subjectID, studentID: row.student.id)) },
-                            openWork: { editor = EditorRequest(mode: .new(studentID: row.student.id, workID: $0.id)) },
+                            // The search keyboard must not stay up over the next screen.
+                            openStudent: {
+                                isSearchFocused = false
+                                router.path.append(.student(subjectID: subjectID, studentID: row.student.id))
+                            },
+                            openWork: {
+                                isSearchFocused = false
+                                editor = EditorRequest(mode: .new(studentID: row.student.id, workID: $0.id))
+                            },
                             removeStudent: { studentToRemove = row.student }
                         )
                     }
@@ -127,7 +137,8 @@ struct SubjectView: View {
                 }
             }
         }
-        .searchable(text: $query, prompt: Text("Search Students"))
+        .searchable(text: $query, isPresented: $isSearching, prompt: Text("Search Students"))
+        .searchFocused($isSearchFocused)
         .refreshable {
             actionError = nil
             // The outcome shows as the Subject's sync error.
@@ -319,6 +330,13 @@ struct SubjectView: View {
             return Text("\(pending) changes haven't reached the spreadsheet and will be lost. The spreadsheet itself isn't touched.")
         }
         return Text("The spreadsheet itself isn't touched.")
+    }
+
+    /// Closes the search and clears its text, so the roster shows the whole Group again.
+    private func endSearch() {
+        isSearchFocused = false
+        isSearching = false
+        query = ""
     }
 
     /// The Sync button: syncs every Subject now; the outcome shows as the Subject's sync line or banner.
