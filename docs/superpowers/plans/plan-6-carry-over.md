@@ -24,8 +24,8 @@ lines of `progress.md` (T<n> = Task n), all in `.superpowers/sdd/2026-12-09-defe
 ## Closing UX review (U) Minors not fixed
 
 - U-M2: the pending count counts operations, not Defenses ("7 changes" for three Defenses). `MobileApp/UI/Common/SyncStatus.swift:11-31`, `MobileApp/UI/Subjects/SubjectsView.swift:53-59`.
-- U-M4: removing a Prepared Question in Edit mode asks three times (minus, Remove, alert). `MobileApp/UI/Lists/PreparedQuestionsView.swift:41`.
-- U-I5 (rest): removing a Prepared Question confirms with a centred alert, not a dialog on its row: a row's `confirmationDialog` does not present when the delete comes from Edit mode's minus button (`.onDelete`), even deferred with a Task. Try again on a later SDK. `MobileApp/UI/Lists/PreparedQuestionsView.swift:124`.
+- U-M4: removing a Prepared Question in Edit mode asks three times (minus, Remove, alert). `MobileApp/UI/Lists/PreparedQuestionsView.swift:42`.
+- U-I5 (rest): removing a Prepared Question confirms with a centred alert, not a dialog on its row: a row's `confirmationDialog` does not present when the delete comes from Edit mode's minus button (`.onDelete`), even deferred with a Task. Try again on a later SDK. `MobileApp/UI/Lists/PreparedQuestionsView.swift:125`.
 - U-M5: attempt rows on the Student screen have no chevron (the editor's Earlier Attempts rows now do). `MobileApp/UI/Student/StudentView.swift:131`.
 - U-M6: "Sync this Student's Defenses first" floats as a lone footer, not tied to Remove Student. `MobileApp/UI/Student/StudentView.swift:206`.
 - U-M7: the Student screen shows no sync state for that Student. `MobileApp/UI/Student/StudentView.swift:35`.
@@ -70,7 +70,7 @@ lines of `progress.md` (T<n> = Task n), all in `.superpowers/sdd/2026-12-09-defe
 - T6: a forced token refresh can be joined across a sign-out (one caller may get `.notSignedIn` right after signing in). `MobileApp/Google/GoogleAccount.swift:94-96`.
 - T7: the `$` swap in range rewriting is untested; whether Sheets echoes a duplicate title's own casing is unverified (manual check M6). `MobileApp/Google/GoogleSheetsGateway.swift:1`.
 - T8: `update()` doc comment and the column-reset comment. `MobileApp/Core/Sync/SummarySheet.swift:1`.
-- T10: `UITestSeed` comment and code disagree; New Defense keeps a fixed 44 pt minimum height; `AttemptRow.accessibilityText` defended and score branches are untested. `MobileApp/App/UITestSeed.swift:1`, `MobileApp/UI/Student/StudentView.swift:158`, `MobileApp/UI/Student/AttemptRow.swift:@A11Y@`.
+- T10: `UITestSeed` comment and code disagree; New Defense keeps a fixed 44 pt minimum height; `AttemptRow.accessibilityText` defended and score branches are untested. `MobileApp/App/UITestSeed.swift:1`, `MobileApp/UI/Student/StudentView.swift:158`, `MobileApp/UI/Student/AttemptRow.swift:94`.
 - T11: score and grade sizing logic is still written twice; tapping the chosen score again unmarks the question; no test that a segment and a score clear each other. `MobileApp/UI/Defense/Chips.swift:91`, `MobileApp/UI/Defense/GradePicker.swift:7-16`, `MobileApp/UI/Defense/QuestionRow.swift:49`.
 - T12: the Import blank-Group check duplicates `normalizedName`; the bank's `.onDelete` has no `isAsked` guard (`.deleteDisabled` stops it in the UI); "Enter a Group first." sits under the names box. `MobileApp/UI/Lists/ImportStudentsSheet.swift:66`, `MobileApp/UI/Defense/QuestionBankSheet.swift:76`.
 - T14: the manual check M6 bullet mixes the Decision 12 results line. `docs/manual-checks/google-sheets.md:17-18`.
