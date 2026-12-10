@@ -90,6 +90,12 @@ struct StudentView: View {
                     }
                     .accessibilityLabel("More")
                     .accessibilityIdentifier("moreMenu")
+                    // On the More button, so the dialog points at where Remove Student was chosen.
+                    .removeStudentConfirmation(of: $studentToRemove, session: session, subjectID: subjectID,
+                                               onFailure: { actionError = $0 }, onRemoved: {
+                                                   isLeaving = true
+                                                   dismiss()
+                                               })
                 }
             }
         }
@@ -109,17 +115,6 @@ struct StudentView: View {
             editor = EditorRequest(mode: .new(studentID: studentID, workID: work.id), opensQuestionBank: screen == .bank)
         }
         #endif
-        .confirmationDialog("Delete this Defense?", isPresented: Binding(get: { defenseToDelete != nil }, set: { if !$0 { defenseToDelete = nil } }),
-                            titleVisibility: .visible, presenting: defenseToDelete) { record in
-            Button("Delete Defense", role: .destructive) { delete(record) }
-        } message: { _ in
-            Text("The Defense of \(Self.title(of: saved)) is removed from the Journal.")
-        }
-        .removeStudentConfirmation(of: $studentToRemove, session: session, subjectID: subjectID,
-                                   onFailure: { actionError = $0 }, onRemoved: {
-                                       isLeaving = true
-                                       dismiss()
-                                   })
     }
 
     // MARK: Sections
@@ -132,7 +127,7 @@ struct StudentView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(section.defenses) { record in
-                if section.work != nil {
+                if let work = section.work {
                     Button { editor = EditorRequest(mode: .edit(record)) } label: {
                         AttemptRow(record: record, timeZone: session.timeZone)
                     }
@@ -145,6 +140,15 @@ struct StudentView: View {
                     .contextMenu {
                         Button("Open", systemImage: "square.and.pencil") { editor = EditorRequest(mode: .edit(record)) }
                         Button("Delete Defense", systemImage: "trash", role: .destructive) { defenseToDelete = record }
+                    }
+                    // On the row, so the dialog points at the attempt it names.
+                    .confirmationDialog(Text(verbatim: AttemptRow.deleteTitle(attempt: record.attempt, workName: work.name)),
+                                        isPresented: Binding(get: { defenseToDelete?.id == record.id },
+                                                             set: { if !$0 { defenseToDelete = nil } }),
+                                        titleVisibility: .visible) {
+                        Button("Delete Defense", role: .destructive) { delete(record) }
+                    } message: {
+                        Text("It is removed from the Journal.")
                     }
                 } else {
                     AttemptRow(record: record, timeZone: session.timeZone)
@@ -240,11 +244,13 @@ struct StudentView: View {
 
 extension View {
     /// "Remove <name>?" for the Student set in `student`; removing returns before the spreadsheet is written.
-    func removeStudentConfirmation(of student: Binding<Student?>, session: TeacherSession, subjectID: UUID,
+    /// Attached to the row (or button) that asked, with that row's Student as `rowStudentID`, so the dialog points at it.
+    func removeStudentConfirmation(of student: Binding<Student?>, for rowStudentID: UUID? = nil, session: TeacherSession, subjectID: UUID,
                                    onFailure: @escaping ((any Error)) -> Void, onRemoved: @escaping () -> Void) -> some View {
         confirmationDialog(
             Text("Remove \(student.wrappedValue?.fullName ?? "")?"),
-            isPresented: Binding(get: { student.wrappedValue != nil }, set: { if !$0 { student.wrappedValue = nil } }),
+            isPresented: Binding(get: { student.wrappedValue.map { rowStudentID == nil || $0.id == rowStudentID } ?? false },
+                                 set: { if !$0 { student.wrappedValue = nil } }),
             titleVisibility: .visible, presenting: student.wrappedValue
         ) { student in
             Button("Remove Student", role: .destructive) {

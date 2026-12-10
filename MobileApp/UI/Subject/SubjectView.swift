@@ -57,8 +57,6 @@ struct SubjectView: View {
                     }
             }
         }
-        .removeStudentConfirmation(of: $studentToRemove, session: session, subjectID: subjectID,
-                                   onFailure: { actionError = $0 }, onRemoved: {})
         .sheet(item: $editor) { request in
             // The next Defense is usually another Student's: a search that found this one is done.
             DefenseEditor(model: model, session: session, subjectID: subjectID, mode: request.mode, onSaved: endSearch)
@@ -125,6 +123,9 @@ struct SubjectView: View {
                             removeStudent: { studentToRemove = row.student },
                             chipWidth: chipWidth
                         )
+                        // On the row, so the dialog points at the Student it names.
+                        .removeStudentConfirmation(of: $studentToRemove, for: row.student.id, session: session, subjectID: subjectID,
+                                                   onFailure: { actionError = $0 }, onRemoved: {})
                     }
                     if rows.isEmpty, !query.isEmpty {
                         ContentUnavailableView.search(text: query)

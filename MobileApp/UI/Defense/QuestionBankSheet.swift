@@ -19,6 +19,7 @@ struct QuestionBankSheet: View {
 
     var body: some View {
         let questions = shown
+        let workName = self.workName
         NavigationStack {
             List {
                 if let actionError {
@@ -92,11 +93,7 @@ struct QuestionBankSheet: View {
                 }
             }
             .onChange(of: newQuestion) { actionError = nil }
-            .confirmationDialog("Remove this question from the Work?", isPresented: isConfirmingRemoval, titleVisibility: .visible, presenting: removing) { question in
-                Button("Remove", role: .destructive) { remove(question) }
-            } message: { _ in
-                Text("Defenses that already asked it keep it.")
-            }
+            .questionRemovalConfirmation(workName: workName, removing: $removing, remove: remove)
         }
         .presentationDetents([.medium, .large])
     }
@@ -125,8 +122,8 @@ struct QuestionBankSheet: View {
         return all.filter { $0.text.localizedStandardContains(query) }
     }
 
-    private var isConfirmingRemoval: Binding<Bool> {
-        Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
+    private var workName: String {
+        session.works(subjectID: subjectID).first { $0.id == workID }?.name ?? ""
     }
 
     private func trimmed(_ text: String) -> String {

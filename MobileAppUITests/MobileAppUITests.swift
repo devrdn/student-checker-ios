@@ -111,6 +111,23 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertTrue(grade.isSelected)
     }
 
+    /// A swiped attempt asks before it goes, naming the attempt and the Work.
+    @MainActor
+    func testDeleteAnAttemptNamesIt() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "student"])
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Attempt 1")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 20))
+        first.swipeLeft()
+        app.buttons["Delete"].tap()
+        let confirm = app.sheets.buttons["Delete Defense"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.sheets.staticTexts["Delete Attempt 1 of Lab 1?"].exists)
+        confirm.tap()
+        // The grade-6 attempt is now the only one.
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Attempt 2")).firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "grade 6")).firstMatch.exists)
+    }
+
     @MainActor
     func testRemoveAStudentFromTheirScreen() throws {
         let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "student"])
@@ -216,9 +233,10 @@ final class MobileAppUITests: XCTestCase {
         let reveal = app.buttons["Remove"]
         XCTAssertTrue(reveal.waitForExistence(timeout: 5))
         reveal.tap()
-        let confirm = app.buttons["Remove"]
+        // The dialog names the question and the Work.
+        let confirm = app.alerts.buttons["Remove"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Remove this question from the Work?"].exists)
+        XCTAssertTrue(app.alerts.staticTexts["Remove “What does a PHP session store?” from Lab 1?"].exists)
         confirm.tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 5))
     }

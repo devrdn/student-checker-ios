@@ -85,6 +85,11 @@ struct AttemptRow: View {
         return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: timeZone))
     }
 
+    /// The title of the confirmation before an attempt is deleted: "Delete Attempt 3 of Lab 1?".
+    static func deleteTitle(attempt: Int, workName: String) -> String {
+        String(localized: "Delete Attempt \(attempt) of \(workName)?")
+    }
+
     /// What VoiceOver reads (and the row's label): "Attempt 2, 2026-09-15, 1.5 of 2 answered", "…, grade 8".
     static func accessibilityText(for record: DefenseRecord) -> String {
         let attempt = record.attempt, date = record.date, value = record.value

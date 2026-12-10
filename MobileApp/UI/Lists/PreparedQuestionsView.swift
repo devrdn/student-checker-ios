@@ -13,6 +13,7 @@ struct PreparedQuestionsView: View {
 
     var body: some View {
         let questions = session.preparedQuestions(subjectID: subjectID, workID: workID)
+        let workName = session.works(subjectID: subjectID).first { $0.id == workID }?.name ?? ""
         List {
             if let actionError {
                 Section {
@@ -36,8 +37,7 @@ struct PreparedQuestionsView: View {
                         }
                         .contextMenu {
                             Button("Remove", systemImage: "trash", role: .destructive) { removing = question }
-                        }
-                }
+                        }                }
                 .onDelete { offsets in
                     removing = offsets.first.map { questions[$0] }
                 }
@@ -47,7 +47,7 @@ struct PreparedQuestionsView: View {
                 }
             }
         }
-        .navigationTitle(session.works(subjectID: subjectID).first { $0.id == workID }?.name ?? "")
+        .navigationTitle(workName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !questions.isEmpty {
@@ -55,15 +55,21 @@ struct PreparedQuestionsView: View {
             }
         }
         .onChange(of: newQuestion) { actionError = nil }
-        .confirmationDialog("Remove this question from the Work?", isPresented: isConfirmingRemoval, titleVisibility: .visible, presenting: removing) { question in
-            Button("Remove", role: .destructive) { remove(question) }
-        } message: { _ in
-            Text("Defenses that already asked it keep it.")
-        }
+        .questionRemovalConfirmation(workName: workName, removing: $removing, remove: remove)
     }
 
-    private var isConfirmingRemoval: Binding<Bool> {
-        Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
+    /// The title of the confirmation before a Prepared Question leaves its Work: "Remove “What is a cookie?” from
+    /// Lab 1?". A long question is cut at a word, so the title stays short.
+    static func removalTitle(question: String, workName: String) -> String {
+        let limit = 36
+        var text = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.count > limit {
+            let head = text.prefix(limit)
+            let cut = head.lastIndex(of: " ").map { head[..<$0] } ?? head
+            text = cut.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)) + "…"
+        }
+        if workName.isEmpty { return String(localized: "Remove “\(text)”?") }
+        return String(localized: "Remove “\(text)” from \(workName)?")
     }
 
     private func add() {
@@ -107,6 +113,25 @@ struct PreparedQuestionsView: View {
             }
         case .openSpreadsheet:
             if let url = session.spreadsheetURL(subjectID: subjectID) { openURL(url) }
+        }
+    }
+}
+
+extension View {
+    /// Asks before the question in `removing` leaves the Work, naming it. A centred alert rather than a dialog: the
+    /// question can be removed from Edit mode, and a dialog attached to its row does not present from there, while one
+    /// attached to the list points its arrow at whichever row is near the top.
+    func questionRemovalConfirmation(workName: String, removing: Binding<PreparedQuestion?>,
+                                     remove: @escaping (PreparedQuestion) -> Void) -> some View {
+        alert(
+            Text(verbatim: removing.wrappedValue.map { PreparedQuestionsView.removalTitle(question: $0.text, workName: workName) } ?? ""),
+            isPresented: Binding(get: { removing.wrappedValue != nil }, set: { if !$0 { removing.wrappedValue = nil } }),
+            presenting: removing.wrappedValue
+        ) { question in
+            Button("Remove", role: .destructive) { remove(question) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Defenses that already asked it keep it.")
         }
     }
 }

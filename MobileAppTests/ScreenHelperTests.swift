@@ -163,4 +163,19 @@ struct ScreenHelperTests {
         #expect(EditorHeader.modeLine(isNew: true, attempt: 3, date: "10 Dec 2026") == "New Defense · Attempt 3")
         #expect(EditorHeader.modeLine(isNew: false, attempt: 1, date: "10 Dec 2026") == "Editing Attempt 1 · 10 Dec 2026")
     }
+
+    // MARK: Confirmations name what goes
+
+    @Test func deletingAnAttemptNamesItAndTheWork() {
+        #expect(AttemptRow.deleteTitle(attempt: 3, workName: "Lab 1") == "Delete Attempt 3 of Lab 1?")
+    }
+
+    @Test func removingAPreparedQuestionNamesIt() {
+        #expect(PreparedQuestionsView.removalTitle(question: "What is a cookie?", workName: "Lab 1")
+            == "Remove “What is a cookie?” from Lab 1?")
+        // A long question is cut at a word, so the title stays one or two lines.
+        let long = "How does routing work in a PHP framework and what is a front controller?"
+        #expect(PreparedQuestionsView.removalTitle(question: long, workName: "Lab 2")
+            == "Remove “How does routing work in a PHP…” from Lab 2?")
+    }
 }

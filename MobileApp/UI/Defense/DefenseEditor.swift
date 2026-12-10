@@ -126,10 +126,17 @@ struct DefenseEditor: View {
                         .lineLimit(3...)
                         .disabled(isReadOnly)
                 }
-                if editedRecord != nil, workIsListed {
+                if let editedRecord, workIsListed {
                     Section {
                         Button("Delete Defense", role: .destructive) { isConfirmingDelete = true }
                             .disabled(isDeleting || isSaving)
+                            // On the button, so the dialog points at it and names the attempt.
+                            .confirmationDialog(Text(verbatim: AttemptRow.deleteTitle(attempt: editedRecord.attempt, workName: workName)),
+                                                isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+                                Button("Delete Defense", role: .destructive, action: delete)
+                            } message: {
+                                Text("The Defense of \(studentName) is removed from the Journal.")
+                            }
                     }
                 }
             }
@@ -149,11 +156,6 @@ struct DefenseEditor: View {
                 )
             }
             .onChange(of: draft) { actionError = nil }
-            .confirmationDialog("Delete this Defense?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-                Button("Delete Defense", role: .destructive, action: delete)
-            } message: {
-                Text("The Defense of \(studentName) is removed from the Journal.")
-            }
             .confirmationDialog("Discard your changes?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
                 Button("Discard Changes", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}

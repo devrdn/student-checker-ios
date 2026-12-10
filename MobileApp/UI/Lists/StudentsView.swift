@@ -86,8 +86,6 @@ struct StudentsView: View {
                 }
             }
         }
-        .removeStudentConfirmation(of: $studentToRemove, session: session, subjectID: subjectID,
-                                   onFailure: { removalError = $0 }, onRemoved: {})
         .alert("Can't remove this Student", isPresented: Binding(get: { removalError != nil }, set: { if !$0 { removalError = nil } }), presenting: removalError) { _ in
             Button("OK", role: .cancel) {}
         } message: { error in
@@ -120,6 +118,9 @@ struct StudentsView: View {
             Button("Remove Student", systemImage: "person.crop.circle.badge.minus", role: .destructive) { studentToRemove = student }
                 .disabled(session.pendingStudentIDs(subjectID: subjectID).contains(student.id))
         }
+        // On the row, so the dialog points at the Student it names.
+        .removeStudentConfirmation(of: $studentToRemove, for: student.id, session: session, subjectID: subjectID,
+                                   onFailure: { removalError = $0 }, onRemoved: {})
     }
 
     /// The Students split by Group in `groupOrder`, Students with a blank Group last. Inside a Group they are ordered
