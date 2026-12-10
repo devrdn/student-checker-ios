@@ -17,6 +17,9 @@ struct StudentView: View {
     @State private var defenseToDelete: DefenseRecord?
     @State private var studentToRemove: Student?
     @State private var actionError: (any Error)?
+    /// The screen is closing after Remove Student: the removal must not close it a second time (which could pop the
+    /// roster too) when the Student had no Defenses and so leaves nothing to show.
+    @State private var isLeaving = false
 
     var body: some View {
         let student = session.students(subjectID: subjectID).first { $0.id == studentID }
@@ -65,27 +68,34 @@ struct StudentView: View {
         .navigationTitle(Self.title(of: saved))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Open in Google Sheets", systemImage: "tablecells", action: openSpreadsheet)
-                    if let student {
-                        Section {
-                            Button("Remove Student", systemImage: "person.crop.circle.badge.minus", role: .destructive) {
-                                studentToRemove = student
-                            }
-                            .disabled(block != nil)
+            // Without a spreadsheet link "Open in Google Sheets" would do nothing: it is left out, and so is the menu
+            // when nothing else is in it (a removed Student).
+            let hasSpreadsheet = session.spreadsheetURL(subjectID: subjectID) != nil
+            if hasSpreadsheet || student != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if hasSpreadsheet {
+                            Button("Open in Google Sheets", systemImage: "tablecells", action: openSpreadsheet)
                         }
+                        if let student {
+                            Section {
+                                Button("Remove Student", systemImage: "person.crop.circle.badge.minus", role: .destructive) {
+                                    studentToRemove = student
+                                }
+                                .disabled(block != nil)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("moreMenu")
                 }
-                .accessibilityLabel("More")
-                .accessibilityIdentifier("moreMenu")
             }
         }
         // The last Defense of a removed Student is gone, and the phone forgets them with it: nothing left to show.
         .onChange(of: student == nil && sections.isEmpty) { _, isGone in
-            if isGone { dismiss() }
+            if isGone, !isLeaving { dismiss() }
         }
         .sheet(item: $editor) { request in
             DefenseEditor(model: model, session: session, subjectID: subjectID, mode: request.mode, opensQuestionBank: request.opensQuestionBank)
@@ -106,7 +116,10 @@ struct StudentView: View {
             Text("The Defense of \(Self.title(of: saved)) is removed from the Journal.")
         }
         .removeStudentConfirmation(of: $studentToRemove, session: session, subjectID: subjectID,
-                                   onFailure: { actionError = $0 }, onRemoved: { dismiss() })
+                                   onFailure: { actionError = $0 }, onRemoved: {
+                                       isLeaving = true
+                                       dismiss()
+                                   })
     }
 
     // MARK: Sections

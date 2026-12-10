@@ -118,13 +118,32 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertTrue(more.waitForExistence(timeout: 20))
         more.tap()
         app.buttons["Remove Student"].tap()
-        let confirm = app.buttons["Remove Student"]
+        // The dialog's button, not the closing menu's item of the same name.
+        let confirm = app.sheets.buttons["Remove Student"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(app.buttons.matching(identifier: "groupMenu").firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(rosterRow("Ivanova Anna", in: app).waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Petrov Ivan"].exists)
         XCTAssertFalse(rosterRow("Petrov Ivan", in: app).exists)
+    }
+
+    /// A Student who never defended leaves with their screen; the roster stays (the screen is popped once, not twice).
+    @MainActor
+    func testRemoveAStudentWithoutDefensesFromTheirScreen() throws {
+        let app = launch(arguments: ["-UITestOpen", "student"])
+        XCTAssertTrue(app.staticTexts["Not defended yet"].firstMatch.waitForExistence(timeout: 20))
+        app.buttons["moreMenu"].tap()
+        app.buttons["Remove Student"].tap()
+        let confirm = app.sheets.buttons["Remove Student"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "groupMenu").firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(rosterRow("Ivanova Anna", in: app).waitForExistence(timeout: 10))
+        XCTAssertFalse(rosterRow("Petrov Ivan", in: app).exists)
+        // Still on the roster a moment later: no second pop to the Subjects.
+        sleep(1)
+        XCTAssertTrue(app.buttons.matching(identifier: "groupMenu").firstMatch.exists)
     }
 
     /// A chip tapped in a search result opens the editor without the search keyboard; after Save the search is
