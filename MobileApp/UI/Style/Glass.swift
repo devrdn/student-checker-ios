@@ -20,6 +20,19 @@ extension View {
     }
 }
 
+extension View {
+    /// A short message floating over content, such as the sign-in confirmation. Not interactive.
+    @ViewBuilder
+    func floatingNotice() -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: .capsule)
+        } else {
+            background(.bar, in: .capsule)
+                .overlay { Capsule().strokeBorder(.separator, lineWidth: 0.5) }
+        }
+    }
+}
+
 /// Floating controls side by side, such as the + Question bar of the Defense editor. On glass
 /// they share one container, so neighbours blend and morph together instead of sampling each other.
 struct FloatingControls<Content: View>: View {

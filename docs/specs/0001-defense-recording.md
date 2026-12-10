@@ -18,6 +18,7 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
 ### Connecting a Subject to Google
 
 1. As a teacher, I want to sign in with my Google account in the app, so that the app can read and write my spreadsheets.
+1a. As a teacher, I want the app to say my sign-in worked, so that I know syncing can start.
 2. As a teacher, I want to create a **Subject** in the app by name, so that I can start recording **Defenses** for it.
 3. As a teacher, I want to connect a **Subject** to a new Google spreadsheet the app creates for me, so that I don't have to prepare anything by hand.
 4. As a teacher, I want to connect a **Subject** to an existing spreadsheet of mine, using its own sheets inside it, so that several **Subjects** can live in one spreadsheet.

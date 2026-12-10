@@ -8,6 +8,13 @@ struct ScreenHelperTests {
         #expect(ConnectExistingSheet.spreadsheetID(from: "https://docs.google.com/spreadsheets/d/abc123/edit#gid=0")?.rawValue == "abc123")
     }
 
+    @Test func signInConfirmationOnlyForANewSignIn() {
+        #expect(AccountMenu.signedInEmail(before: .signedOut, after: .signedIn(email: "a@b.c")) == "a@b.c")
+        #expect(AccountMenu.signedInEmail(before: .signedOut, after: .signedOut) == nil)
+        #expect(AccountMenu.signedInEmail(before: .signedIn(email: "a@b.c"), after: .signedIn(email: "a@b.c")) == nil)
+        #expect(AccountMenu.signedInEmail(before: .notConfigured, after: .notConfigured) == nil)
+    }
+
     @Test func spreadsheetIDFromABareID() {
         #expect(ConnectExistingSheet.spreadsheetID(from: "  abc123 ")?.rawValue == "abc123")
     }

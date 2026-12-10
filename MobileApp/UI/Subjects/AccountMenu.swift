@@ -12,6 +12,7 @@ struct AccountMenu: View {
 
     var body: some View {
         let account = model.account
+        let signedIn = if case .signedIn = account.state { true } else { false }
         Group {
             if account.isBusy {
                 ProgressView()
@@ -40,9 +41,10 @@ struct AccountMenu: View {
                     Button("Google Sheets Check") { isShowingSheetCheck = true }
                     #endif
                 } label: {
-                    Image(systemName: "person.crop.circle")
+                    Image(systemName: signedIn ? "person.crop.circle.fill" : "person.crop.circle")
                 }
                 .accessibilityLabel("Account")
+                .accessibilityValue(signedIn ? "Signed in" : "Signed out")
             }
         }
         .alert("Couldn't sign in", isPresented: isShowingSignInError, presenting: signInError.map { UserMessage.for($0) }) { message in
@@ -68,11 +70,22 @@ struct AccountMenu: View {
         Binding(get: { signInError != nil }, set: { if !$0 { signInError = nil } })
     }
 
+    /// The email to confirm: only a sign-in that just happened, not one that was already there or was cancelled.
+    static func signedInEmail(before: GoogleAccount.State, after: GoogleAccount.State) -> String? {
+        if case .signedIn = before { return nil }
+        if case .signedIn(let email) = after { return email }
+        return nil
+    }
+
     /// Signing out stopped the sync loop, so a successful sign-in starts it again while automatic sync is on.
     private func signIn() async {
         signInError = nil
         do {
+            let before = model.account.state
             try await model.account.signIn()
+            if let email = Self.signedInEmail(before: before, after: model.account.state) {
+                model.showSignInNotice(email: email)
+            }
             model.session?.requestSync()
         } catch {
             signInError = error

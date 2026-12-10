@@ -255,6 +255,14 @@ final class MobileAppUITests: XCTestCase {
     }
 
     @MainActor
+    func testSignInNoticeShowsThenGoes() throws {
+        let app = launch(arguments: ["-UITestSignInNotice"])
+        let notice = app.staticTexts["Signed in as teacher@example.com"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 20))
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 6))
+    }
+
+    @MainActor
     func testBlankNamesAddNothing() throws {
         let app = launch()
         let subject = app.staticTexts["Web development"]

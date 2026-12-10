@@ -10,6 +10,8 @@ final class AppModel {
     let session: TeacherSession?
     let store: any WorkingCopyStore
     let startupError: LocalizedStringResource?
+    /// The email of a sign-in that just worked; the Subjects screen says so for a few seconds.
+    private(set) var signInNotice: String?
     #if DEBUG
     /// The screen the UI tests open (`-UITestOpen <screen>`), set once the seed is in; the root view follows it.
     var debugScreen: UITestScreen?
@@ -84,6 +86,7 @@ final class AppModel {
                     fatalError("The UI test data could not be seeded: \(error)")
                 }
                 debugScreen = screen
+                if arguments.contains("-UITestSignInNotice") { showSignInNotice(email: "teacher@example.com") }
             }
         }
         #endif
@@ -100,6 +103,10 @@ final class AppModel {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         return FileWorkingCopyStore(url: url)
     }
+
+    func showSignInNotice(email: String) { signInNotice = email }
+
+    func clearSignInNotice() { signInNotice = nil }
 
     /// Signs the teacher out and stops the sync loop, which could only fail until the next sign-in.
     func signOut() {
