@@ -181,11 +181,12 @@ extension TeacherSession {
             let pulls: PullPolicy = syncLoop.pullsEverySubject ? .automatic : .automaticWhenDue
             syncLoop.pullsEverySubject = false
             // Stopped while syncing: the bookkeeping now belongs to whoever stopped it, or to a loop started since.
-            guard let failures = try? await syncEverySubject(pulling: pulls), !Task.isCancelled else { return }
-            lastSyncError = Self.shownFailure(of: failures)
-            if failures.isEmpty { syncLoop.delay = Self.firstRetryDelay }
-            // One Subject's permanent failure does not stop the retries for another's retryable one.
-            let retries = failures.contains(where: Self.isRetryable) || syncLoop.retriesAfterWait
+            guard let pass = try? await syncEverySubject(pulling: pulls), !Task.isCancelled else { return }
+            lastSyncError = Self.shownFailure(of: pass.standingFailures)
+            if pass.failures.isEmpty { syncLoop.delay = Self.firstRetryDelay }
+            // One Subject's permanent failure does not stop the retries for another's retryable one. A failure kept by
+            // a pull that waited out Low Data Mode is no reason to retry: the retry would only wait it out again.
+            let retries = pass.failures.contains(where: Self.isRetryable) || syncLoop.retriesAfterWait
             waits = retries && syncLoop.isInForeground
             if syncLoop.syncsAgain && syncLoop.isInForeground {
                 waits = false

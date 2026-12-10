@@ -28,6 +28,15 @@ enum PullPolicy {
     case automaticWhenDue
 }
 
+/// How a sync of one Subject that did not fail ended.
+enum SubjectSyncOutcome {
+    /// Its changes were pushed, and its lists pulled when the sync called for it.
+    case synced
+    /// Its changes were pushed, but its pull waited out Low Data Mode and sent nothing: the sync learnt nothing about
+    /// an earlier failure, which stays the Subject's `syncError`.
+    case pullDeferred
+}
+
 /// The one entry point the UI (and the tests) use: the teacher's Subjects, their lists and Defenses.
 @Observable
 final class TeacherSession {
@@ -141,28 +150,43 @@ final class TeacherSession {
     /// Updates `lastSyncError` as the sync loop does. When cancelled, throws `CancellationError` and leaves
     /// `lastSyncError` as it was.
     func syncNow() async throws {
-        let failures = try await syncEverySubject(pulling: .onDemand)
-        lastSyncError = Self.shownFailure(of: failures)
-        if let firstFailure = failures.first { throw firstFailure }
+        let pass = try await syncEverySubject(pulling: .onDemand)
+        lastSyncError = Self.shownFailure(of: pass.standingFailures)
+        if let firstFailure = pass.failures.first { throw firstFailure }
+    }
+
+    /// What one sync of every Subject ended with.
+    struct SyncPass {
+        /// Every failure of this sync, in Subject order, except those of Subjects removed or connected elsewhere
+        /// meanwhile.
+        var failures: [any Error] = []
+        /// The failure each Subject is left with, in Subject order: its failure in this sync, or the one it kept
+        /// because its pull waited out Low Data Mode (`SubjectSyncOutcome.pullDeferred`). What `lastSyncError` shows.
+        var standingFailures: [any Error] = []
     }
 
     /// Syncs every connected Subject, going on with the other Subjects when one fails, and keeps each Subject's
-    /// outcome as its `syncError` (`refreshSubject(_:)`). Every failure, in Subject order, except those of Subjects
-    /// removed or connected elsewhere meanwhile. Stops once the task is cancelled and throws `CancellationError`
-    /// instead; a stray `CancellationError` of one Subject is that Subject's transient failure (`syncFailure(_:)`).
-    func syncEverySubject(pulling pulls: PullPolicy) async throws(CancellationError) -> [any Error] {
-        var failures: [any Error] = []
+    /// outcome as its `syncError` (`refreshSubject(_:)`). Stops once the task is cancelled and throws
+    /// `CancellationError` instead; a stray `CancellationError` of one Subject is that Subject's transient failure
+    /// (`syncFailure(_:)`).
+    func syncEverySubject(pulling pulls: PullPolicy) async throws(CancellationError) -> SyncPass {
+        var pass = SyncPass()
         for subjectID in copy.subjects.map(\.subject.id) {
             guard !Task.isCancelled else { throw CancellationError() }
             let connection = (try? subjectState(subjectID))?.subject.connection
             do {
-                try await refreshSubject(subjectID, pulling: pulls)
+                if try await refreshSubject(subjectID, pulling: pulls) == .pullDeferred, let kept = syncError(subjectID: subjectID) {
+                    pass.standingFailures.append(kept)
+                }
             } catch {
                 if Task.isCancelled { throw CancellationError() }
-                if isSubject(subjectID, connectedTo: connection) { failures.append(error) }
+                if isSubject(subjectID, connectedTo: connection) {
+                    pass.failures.append(error)
+                    pass.standingFailures.append(error)
+                }
             }
         }
-        return failures
+        return pass
     }
 
     /// The failure of the Subject's last push or sync, or nil after one that succeeded (and before any).
@@ -191,13 +215,16 @@ final class TeacherSession {
 
     /// Syncs one Subject (pull to refresh, connecting) and keeps the outcome as its `syncError`; throws a failure as
     /// `syncFailure(_:)` gives it, so a stray `CancellationError` is stored and thrown as `.temporarilyUnavailable`.
-    /// A cancelled sync rethrows its error untouched and leaves the `syncError` as it was. Waits for the sync gate, so
-    /// it must never run inside work the gate already runs.
-    func refreshSubject(_ subjectID: UUID, pulling pulls: PullPolicy = .onDemand) async throws {
+    /// A cancelled sync rethrows its error untouched and leaves the `syncError` as it was, and so does a sync whose
+    /// pull waited out Low Data Mode: it learnt nothing about the failure. Waits for the sync gate, so it must never
+    /// run inside work the gate already runs.
+    @discardableResult
+    func refreshSubject(_ subjectID: UUID, pulling pulls: PullPolicy = .onDemand) async throws -> SubjectSyncOutcome {
         let connection = (try? subjectState(subjectID))?.subject.connection
         do {
-            try await syncSubject(subjectID, pulling: pulls)
-            setSyncError(nil, subjectID: subjectID)
+            let outcome = try await syncSubject(subjectID, pulling: pulls)
+            if outcome == .synced { setSyncError(nil, subjectID: subjectID) }
+            return outcome
         } catch {
             guard let failure = Self.syncFailure(error) else { throw error }
             setSyncError(failure, subjectID: subjectID, syncedConnection: connection)
@@ -207,23 +234,27 @@ final class TeacherSession {
 
     /// Once no other sync is running: pushes the Subject's pending changes, then pulls its lists if nothing is
     /// left pending and `pulls` calls for it. A pull the app makes on its own waits out Low Data Mode: it sends
-    /// nothing then, and is no failure. Does nothing for a Subject that is not connected.
-    func syncSubject(_ subjectID: UUID, pulling pulls: PullPolicy = .onDemand) async throws {
+    /// nothing then, and is no failure (`SubjectSyncOutcome.pullDeferred`). Does nothing for a Subject that is not
+    /// connected.
+    @discardableResult
+    func syncSubject(_ subjectID: UUID, pulling pulls: PullPolicy = .onDemand) async throws -> SubjectSyncOutcome {
         try await syncGate.run {
-            guard let state = try? subjectState(subjectID), state.subject.connection != nil else { return }
+            guard let state = try? subjectState(subjectID), state.subject.connection != nil else { return .synced }
             // Decided before the push: pending changes are work the Subject brings, even once they are pushed.
             let isPullDue = pulls != .automaticWhenDue || !state.outbox.isEmpty || syncError(subjectID: subjectID) != nil
                 || isLastPullOld(subjectID)
             try await pushOutbox(subjectID: subjectID)
-            guard isPullDue, (try? subjectState(subjectID))?.outbox.isEmpty == true else { return }
+            guard isPullDue, (try? subjectState(subjectID))?.outbox.isEmpty == true else { return .synced }
             guard pulls != .onDemand else {
                 try await pullLists(subjectID: subjectID)
-                return
+                return .synced
             }
             do {
                 try await DeferrableRequest.isDeferrable.withValue(true) { try await pullLists(subjectID: subjectID) }
+                return .synced
             } catch is DeferredInLowDataMode {
                 // The lists wait for the teacher's Sync, or for a due pull on a network without Low Data Mode.
+                return .pullDeferred
             }
         }
     }

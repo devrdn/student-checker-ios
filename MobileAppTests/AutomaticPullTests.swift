@@ -136,6 +136,41 @@ import Testing
         #expect(!s.session.isSyncLoopRunning)
     }
 
+    @Test func pullWaitingOutLowDataModeKeepsAFailureTheTeacherMustFix() async throws {
+        let s = try await setUp()
+        s.sheets.teacherRenameSheet(s.world.sheet(.students), to: "Old Students", in: s.spreadsheet)
+        let missing = GatewayError.sheetNotFound(s.world.sheet(.students))
+        await #expect(throws: missing) { try await s.session.syncNow() }
+        s.sheets.isInLowDataMode = true
+
+        s.minutesPass(1)
+        s.session.appBecameActive()
+        await s.settle()
+
+        // The banner stays; the line under it does not say "All changes synced".
+        let error = s.session.syncError(subjectID: s.subject.id)
+        #expect(error as? GatewayError == missing)
+        #expect(s.session.lastSyncError as? GatewayError == missing)
+        #expect(SyncStatus.line(error: error, pending: 0, syncsAutomatically: true) == nil)
+    }
+
+    @Test func pullWaitingOutLowDataModeKeepsAFailureThatMayGoAway() async throws {
+        let s = try await setUp()
+        s.sheets.requestErrors[s.spreadsheet] = .temporarilyUnavailable
+        await #expect(throws: GatewayError.temporarilyUnavailable) { try await s.session.syncNow() }
+        s.sheets.requestErrors[s.spreadsheet] = nil
+        s.sheets.isInLowDataMode = true
+
+        s.session.appBecameActive()
+        await s.settle()
+
+        #expect(s.session.syncError(subjectID: s.subject.id) as? GatewayError == .temporarilyUnavailable)
+        #expect(s.session.lastSyncError as? GatewayError == .temporarilyUnavailable)
+        // Waiting out Low Data Mode is no failure: the loop does not retry it.
+        #expect(s.sleeper.requested.isEmpty)
+        #expect(!s.session.isSyncLoopRunning)
+    }
+
     @Test func lowDataModeStillPushesChanges() async throws {
         let s = try await setUp()
         s.sheets.isInLowDataMode = true
