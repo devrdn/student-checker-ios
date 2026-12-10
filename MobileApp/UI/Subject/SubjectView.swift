@@ -198,7 +198,7 @@ struct SubjectView: View {
         .padding(.bottom, 4)
     }
 
-    /// The quiet line: offline, Google busy, sync off, or changes waiting; nothing when all is synced.
+    /// The quiet line: offline, Google busy, sync off, changes waiting, or all synced; always one line high.
     private var syncStatusLine: some View {
         SyncStatusLine(
             error: session.syncError(subjectID: subjectID),

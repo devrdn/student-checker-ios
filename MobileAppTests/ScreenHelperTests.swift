@@ -83,9 +83,14 @@ struct ScreenHelperTests {
         #expect(line(GatewayError.rateLimited, 2) == "Waiting for Google Sheets · 2 changes saved on iPhone")
         #expect(line(nil, 2, syncsAutomatically: false) == "Sync is off · 2 changes saved on iPhone")
         #expect(line(nil, 3) == "3 changes waiting to sync")
-        #expect(line(nil, 0) == nil)
         // A problem the teacher must fix has the banner instead.
         #expect(line(GatewayError.notSignedIn, 4) == nil)
+    }
+
+    /// The line is there with nothing waiting too, so the rows never move when a change comes and goes.
+    @Test func quietLineWhenNothingWaits() {
+        #expect(line(nil, 0) == "All changes synced")
+        #expect(line(nil, 0, syncsAutomatically: false) == "Sync is off")
     }
 
     @Test func bannerOnlyForProblemsTheTeacherMustFix() {
