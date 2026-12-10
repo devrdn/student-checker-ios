@@ -82,10 +82,12 @@ struct GroupSheets {
     /// never written. Cells it fills again read their Defenses from `index`, which a push shares with its cell changes.
     mutating func layOutChanges(index: inout StudentWorkIndex) async throws -> GroupSheetsLayout {
         guard var state = currentState() else { return GroupSheetsLayout() }
+        // Worked out once per state: `visits` depends only on it and on `sheets`, which this loop does not change.
+        var stateVisits = visits(state)
         var read: [String: ReadSheet] = [:]
         var hasLookedForCaseVariants = false
         while true {
-            var toRead = visits(state).map(\.title).filter { title in
+            var toRead = stateVisits.map(\.title).filter { title in
                 let key = Self.key(of: title)
                 return sheets[key] == nil && !missing.contains(key) && read[key] == nil
             }
@@ -93,7 +95,7 @@ struct GroupSheets {
                 // A sheet about to be made may exist under a title that differs only in case (the Subject's name typed
                 // in another case, or a sheet made by hand), which Sheets would refuse to add: such a sheet is that
                 // Group's sheet, read under its own title. Asked once, and only when a sheet is to be made.
-                let toMake = visits(state).filter { visit in
+                let toMake = stateVisits.filter { visit in
                     let key = Self.key(of: visit.title)
                     let isMissing = if case .missing = read[key] { true } else { missing.contains(key) }
                     return !visit.students.isEmpty && sheets[key] == nil && isMissing
@@ -107,6 +109,7 @@ struct GroupSheets {
                 if toRead.isEmpty {
                     guard let current = currentState() else { return GroupSheetsLayout() }
                     state = current
+                    stateVisits = visits(state)
                     continue
                 }
             }
@@ -119,13 +122,14 @@ struct GroupSheets {
             // holds now.
             guard let current = currentState() else { return GroupSheetsLayout() }
             state = current
+            stateVisits = visits(state)
         }
 
         // Planned on copies, kept only once every sheet is planned: a damaged sheet stops the whole layout.
         var sheets = self.sheets
         var missing = self.missing
         var layout = GroupSheetsLayout()
-        for visit in visits(state) {
+        for visit in stateVisits {
             let key = Self.key(of: visit.title)
             var sheet: GroupSheet
             if let existing = sheets[key] {
@@ -208,9 +212,6 @@ struct GroupSheets {
         for title in state.groupSheetTitles where known[Self.key(of: title)] == nil { known[Self.key(of: title)] = title }
         for sheet in sheets.values { known[Self.key(of: sheet.title)] = sheet.title }
 
-        func title(of group: String) -> String {
-            connection.groupSheetTitle(subject: state.subject.name, group: group)
-        }
         let groups = Set(state.students.map(\.group)).sorted { first, second in
             switch first.localizedStandardCompare(second) {
             case .orderedAscending: true
@@ -218,16 +219,19 @@ struct GroupSheets {
             case .orderedSame: first < second
             }
         }
+        // Each Group's title and key worked out once, not once per Student.
+        let titles = connection.groupSheetTitles(subject: state.subject.name, groups: groups)
+        let keys = titles.mapValues(Self.key(of:))
         var visits: [Visit] = []
         var positions: [String: Int] = [:]
         for group in groups {
-            let key = Self.key(of: title(of: group))
+            let key = keys[group]!
             guard positions[key] == nil else { continue }
             positions[key] = visits.count
-            visits.append(Visit(title: known[key] ?? title(of: group), students: []))
+            visits.append(Visit(title: known[key] ?? titles[group]!, students: []))
         }
         for student in sortedBySurname(state.students) {
-            visits[positions[Self.key(of: title(of: student.group))]!].students.append(student)
+            visits[positions[keys[student.group]!]!].students.append(student)
         }
         for title in state.groupSheetTitles where positions[Self.key(of: title)] == nil {
             positions[Self.key(of: title)] = visits.count

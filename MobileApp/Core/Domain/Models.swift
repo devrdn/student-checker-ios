@@ -44,9 +44,18 @@ nonisolated struct SpreadsheetConnection: Codable, Equatable, Sendable {
     /// The title of a Group's sheet (`GroupSheetLayout.title`), with " (Group)" added when it equals one of this
     /// connection's service sheet titles ignoring case, as Sheets compares titles (a Group named "Students").
     func groupSheetTitle(subject: String, group: String) -> String {
-        let title = GroupSheetLayout.title(subject: subject, group: group)
-        let isServiceTitle = SheetKind.allCases.contains { self.title(of: $0).lowercased() == title.lowercased() }
-        return isServiceTitle ? "\(title) (Group)" : title
+        groupSheetTitles(subject: subject, groups: [group])[group]!
+    }
+
+    /// `groupSheetTitle(subject:group:)` of each of `groups`, by Group: the service titles are lowercased once for all.
+    func groupSheetTitles(subject: String, groups: some Sequence<String>) -> [String: String] {
+        let serviceTitles = Set(SheetKind.allCases.map { title(of: $0).lowercased() })
+        var titles: [String: String] = [:]
+        for group in groups where titles[group] == nil {
+            let title = GroupSheetLayout.title(subject: subject, group: group)
+            titles[group] = serviceTitles.contains(title.lowercased()) ? "\(title) (Group)" : title
+        }
+        return titles
     }
 }
 
