@@ -156,4 +156,11 @@ struct ScreenHelperTests {
         // A very long name does not widen every chip past the limit; it wraps or scales inside it.
         #expect(WorkChip.sharedWidth(widestContent: 300, padding: 8, minimum: 56, maximum: 120) == 120)
     }
+
+    // MARK: The editor says which attempt it is
+
+    @Test func editorSaysNewAttemptOrWhichOneItEdits() {
+        #expect(EditorHeader.modeLine(isNew: true, attempt: 3, date: "10 Dec 2026") == "New Defense · Attempt 3")
+        #expect(EditorHeader.modeLine(isNew: false, attempt: 1, date: "10 Dec 2026") == "Editing Attempt 1 · 10 Dec 2026")
+    }
 }

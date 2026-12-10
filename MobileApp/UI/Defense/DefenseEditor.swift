@@ -22,7 +22,8 @@ struct DefenseEditor: View {
     let model: AppModel
     let session: TeacherSession
     let subjectID: UUID
-    let mode: DefenseEditorMode
+    /// A new Defense, or the saved one being edited; an earlier attempt tapped in the editor takes its place.
+    @State private var mode: DefenseEditorMode
     private let studentID: UUID
     private let workID: UUID
     @Environment(\.dismiss) private var dismiss
@@ -43,6 +44,8 @@ struct DefenseEditor: View {
     @State private var isShowingBank = false
     @State private var isConfirmingDelete = false
     @State private var isConfirmingDiscard = false
+    /// An earlier attempt the teacher tapped while the draft has changes: it opens once they agree to discard them.
+    @State private var attemptToOpen: DefenseRecord?
     /// A delete is running: Delete and Save wait for it.
     @State private var isDeleting = false
     @State private var actionError: (any Error)?
@@ -55,7 +58,7 @@ struct DefenseEditor: View {
         self.model = model
         self.session = session
         self.subjectID = subjectID
-        self.mode = mode
+        _mode = State(initialValue: mode)
         self.onSaved = onSaved
         _isShowingBank = State(initialValue: opensQuestionBank)
         let studentID: UUID, workID: UUID, draft: DefenseDraft, savedName: String?
@@ -82,10 +85,19 @@ struct DefenseEditor: View {
     }
 
     var body: some View {
+        let earlierAttempts = earlierAttempts
         NavigationStack {
             Form {
                 Section("Student") {
-                    EditorHeader(studentName: studentName, groups: groups, attempts: earlierAttempts, timeZone: session.timeZone)
+                    EditorHeader(studentName: studentName, groups: groups,
+                                 modeLine: modeLine(attemptsBefore: earlierAttempts.count), isNew: editedRecord == nil)
+                }
+                if !earlierAttempts.isEmpty {
+                    Section(editedRecord == nil ? "Earlier Attempts" : "Other Attempts") {
+                        ForEach(earlierAttempts) { record in
+                            attemptButton(record)
+                        }
+                    }
                 }
                 Section {
                     ForEach($draft.questions) { $question in
@@ -204,6 +216,37 @@ struct DefenseEditor: View {
         .font(.subheadline.weight(.semibold))
     }
 
+    /// An earlier attempt of the Student on the Work: tapping it opens that attempt here for editing, so a mark just
+    /// saved wrong is fixed without starting yet another attempt.
+    private func attemptButton(_ record: DefenseRecord) -> some View {
+        Button { open(record) } label: {
+            HStack(spacing: 8) {
+                AttemptRow(record: record, timeZone: session.timeZone)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens this attempt")
+        .confirmationDialog("Discard your changes?", isPresented: Binding(get: { attemptToOpen?.id == record.id },
+                                                                          set: { if !$0 { attemptToOpen = nil } }),
+                            titleVisibility: .visible) {
+            Button("Discard and Open Attempt \(record.attempt)", role: .destructive) { switchTo(record) }
+            Button("Keep Editing", role: .cancel) {}
+        }
+    }
+
+    private func modeLine(attemptsBefore: Int) -> String {
+        if let editedRecord {
+            return EditorHeader.modeLine(isNew: false, attempt: editedRecord.attempt,
+                                         date: AttemptRow.dateText(of: editedRecord, timeZone: session.timeZone))
+        }
+        return EditorHeader.modeLine(isNew: true, attempt: attemptsBefore + 1, date: "")
+    }
+
     private var addQuestionBar: some View {
         let prepared = session.preparedQuestions(subjectID: subjectID, workID: workID).count
         return FloatingControls {
@@ -276,6 +319,25 @@ struct DefenseEditor: View {
     private func removeQuestion(_ id: UUID) {
         guard !isReadOnly else { return }
         draft.questions.removeAll { $0.id == id }
+    }
+
+    /// Opens an earlier attempt in place of the draft, after asking when the draft has changes.
+    private func open(_ record: DefenseRecord) {
+        if hasChanges {
+            attemptToOpen = record
+        } else {
+            switchTo(record)
+        }
+    }
+
+    private func switchTo(_ record: DefenseRecord) {
+        let opened = DefenseDraft(editing: record, preparedQuestions: session.preparedQuestions(subjectID: subjectID, workID: record.workID))
+        attemptToOpen = nil
+        showsProblems = false
+        actionError = nil
+        mode = .edit(record)
+        original = opened
+        draft = opened
     }
 
     private func cancel() {

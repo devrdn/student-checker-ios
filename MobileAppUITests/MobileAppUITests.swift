@@ -319,6 +319,24 @@ final class MobileAppUITests: XCTestCase {
         XCTAssertTrue(attempt.waitForExistence(timeout: 5))
     }
 
+    /// A chip opens a new attempt and says so; an earlier attempt listed in the editor opens that attempt for editing.
+    @MainActor
+    func testEditorSaysWhichAttemptAndOpensAnEarlierOne() throws {
+        let app = launch(arguments: ["-UITestDefenses", "-UITestOpen", "roster"])
+        let chip = rosterRow("Petrov Ivan", in: app).buttons["Lab 1, grade 6, attempt 2"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 20))
+        chip.tap()
+        XCTAssertTrue(app.staticTexts["New Defense · Attempt 3"].waitForExistence(timeout: 5))
+
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Attempt 1")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.tap()
+        let editing = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Editing Attempt 1")).firstMatch
+        XCTAssertTrue(editing.waitForExistence(timeout: 5))
+        // Attempt 1 had two questions, one answered and one half.
+        XCTAssertTrue(app.staticTexts["What is a cookie?"].exists)
+    }
+
     // MARK: Steps
 
     @MainActor

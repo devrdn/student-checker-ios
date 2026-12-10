@@ -71,8 +71,10 @@ struct AttemptRow: View {
             .flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    private var dateText: String { Self.dateText(of: record, timeZone: timeZone) }
+
     /// The Defense's day as the teacher's calendar writes it; the stored "YYYY-MM-DD" when it does not parse.
-    private var dateText: String {
+    static func dateText(of record: DefenseRecord, timeZone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let parts = record.date.split(separator: "-").compactMap { Int($0) }
