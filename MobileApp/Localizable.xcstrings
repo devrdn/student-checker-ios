@@ -146,6 +146,9 @@
     "Added 1 Student" : {
 
     },
+    "All changes synced" : {
+
+    },
     "Allow access to Google Sheets when you sign in." : {
 
     },
@@ -234,10 +237,20 @@
     "Delete" : {
 
     },
+    "Delete Attempt %lld of %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete Attempt %1$lld of %2$@?"
+          }
+        }
+      }
+    },
     "Delete Defense" : {
 
     },
-    "Delete this Defense?" : {
+    "Discard and Open Attempt %lld" : {
 
     },
     "Discard Changes" : {
@@ -263,6 +276,19 @@
     },
     "Each Student gets a chip per Lab; tap one to record a Defense." : {
 
+    },
+    "Earlier Attempts" : {
+
+    },
+    "Editing Attempt %lld · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Editing Attempt %1$lld · %2$@"
+          }
+        }
+      }
     },
     "Enter a Group first." : {
 
@@ -309,6 +335,9 @@
     "Individual Work" : {
 
     },
+    "It is removed from the Journal." : {
+
+    },
     "Keep Editing" : {
 
     },
@@ -334,6 +363,9 @@
 
     },
     "New Defense" : {
+
+    },
+    "New Defense · Attempt %lld" : {
 
     },
     "New question" : {
@@ -414,6 +446,12 @@
     "Opens the Student" : {
 
     },
+    "Opens this attempt" : {
+
+    },
+    "Other Attempts" : {
+
+    },
     "Paste the link from Google Sheets. The Subject's sheets are added to it." : {
 
     },
@@ -435,7 +473,20 @@
     "Remove" : {
 
     },
+    "Remove “%@” from %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove “%1$@” from %2$@?"
+          }
+        }
+      }
+    },
     "Remove “%@” from this iPhone?" : {
+
+    },
+    "Remove “%@”?" : {
 
     },
     "Remove %@?" : {
@@ -448,9 +499,6 @@
 
     },
     "Remove Student" : {
-
-    },
-    "Remove this question from the Work?" : {
 
     },
     "Removed from the spreadsheet" : {
@@ -520,6 +568,9 @@
 
     },
     "Sync Automatically" : {
+
+    },
+    "Sync is off" : {
 
     },
     "Sync is off · %lld changes saved on iPhone" : {
