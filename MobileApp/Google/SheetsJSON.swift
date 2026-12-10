@@ -175,6 +175,18 @@ nonisolated enum SheetsJSON {
         var updateBorders: UpdateBorders?
         var addBanding: AddBanding?
         var setBasicFilter: SetBasicFilter?
+        var updateSheetProperties: UpdateSheetProperties?
+    }
+
+    /// Changes the properties of sheet `properties.sheetId` that `fields` names.
+    struct UpdateSheetProperties: Encodable {
+        var properties: SheetPropertiesUpdate
+        var fields: String
+    }
+
+    struct SheetPropertiesUpdate: Encodable {
+        var sheetId: Int
+        var gridProperties: GridProperties
     }
 
     struct AddSheet: Encodable {

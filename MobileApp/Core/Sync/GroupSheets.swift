@@ -158,7 +158,9 @@ struct GroupSheets {
                 let changes = plan(&sheet.model, title: sheet.title, students: visit.students, state: state, index: &index)
                 layout.changes += changes
                 // An inserted row or column starts plain: the sheet's cell formats are applied again, once, over the
-                // grid these changes leave (`GroupSheetStyle`).
+                // grid these changes leave (`GroupSheetStyle`). Every sheet planned here passed the header guard, so
+                // its rows are the app's: that includes a sheet the teacher made under a title differing only in case
+                // with the app's header rows, which is taken as the app's sheet and restyled like one.
                 if changes.contains(where: \.isInsert) { layout.changes.append(.restyle(sheet: sheet.title)) }
                 sheet.plannedFor = lists
             }
@@ -243,10 +245,24 @@ struct GroupSheets {
             changes.append(change)
             model.apply(change)
         }
+        /// Adds a row step. Sheets refuses to freeze every visible row, so the header rows are frozen right after the
+        /// first row below them is inserted, and unfrozen right before the last one goes. Decided from the rows read,
+        /// a lower bound of the grid's (trailing empty rows are not read): freezing after an insert is always allowed,
+        /// and an unfreeze may come without need, which the next first row puts right. A sheet that has a teacher's
+        /// row below the header before its first Student gets no freeze. No request of its own, and nothing in a
+        /// layout that keeps rows below the header (a Defense never sends one).
+        func addRowStep(_ step: LayoutStep<UUID>) {
+            let change = SheetChange(model.sheetStep(step, .rows), .rows, sheet: sheet)
+            let headerRows = SummaryLayout.firstStudentRow
+            if case .delete = change, model.rows.count == headerRows + 1 { add(.freezeRows(0, sheet: sheet)) }
+            let hadOnlyHeaderRows = model.rows.count == headerRows
+            add(change)
+            if case .insert = change, hadOnlyHeaderRows { add(.freezeRows(GroupSheetStyle.frozenRows, sheet: sheet)) }
+        }
 
         guard !students.isEmpty else {
             for step in SummaryLayout.steps(current: model.rowIDs, target: [UUID]()) {
-                add(SheetChange(model.sheetStep(step, .rows), .rows, sheet: sheet))
+                addRowStep(step)
             }
             return changes
         }
@@ -293,7 +309,7 @@ struct GroupSheets {
         var insertedStudents: Set<UUID> = []
         for step in SummaryLayout.steps(current: model.rowIDs, target: target.students.map(\.id)) {
             let sheetStep = model.sheetStep(step, .rows)
-            add(SheetChange(sheetStep, .rows, sheet: sheet))
+            addRowStep(step)
             guard case .insert(let studentID, let row) = sheetStep,
                   let student = target.students.first(where: { $0.id == studentID }) else { continue }
             // One write fills the new (blank) row: ID, Full Name and the Lab Total formula.
@@ -523,7 +539,7 @@ private struct SummaryModel {
             for (column, content) in values.enumerated() { set(content, row: row, column: column) }
         case .writeCell(let content, _, _, let row, let column, _):
             set(content, row: row, column: column)
-        case .restyle:
+        case .restyle, .freezeRows:
             break
         }
         // An insert, delete or move shifts the indices after it: found again, at the cost of the change itself.
@@ -532,7 +548,7 @@ private struct SummaryModel {
             appColumns = Self.marked(keysByColumn, from: SummaryLayout.firstWorkColumn)
         case .insert(.rows, _, _), .delete(.rows, _, _), .move(.rows, _, _, _):
             appRows = Self.marked(idsByRow, from: SummaryLayout.firstStudentRow)
-        case .writeRow, .writeCell, .restyle:
+        case .writeRow, .writeCell, .restyle, .freezeRows:
             break
         }
     }

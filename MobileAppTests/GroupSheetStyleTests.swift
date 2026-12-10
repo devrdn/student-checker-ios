@@ -37,10 +37,11 @@ struct GroupSheetStyleTests {
         return Setup(world: world, subject: subject, spreadsheet: spreadsheet)
     }
 
-    /// The style a Group sheet gets, its cell formats covering `grid`.
-    private func expectedStyle(_ grid: GridSize) -> FakeSheetStyle {
+    /// The style a Group sheet gets, its cell formats covering `grid`. Its header rows are frozen once it has a
+    /// Student row (Sheets refuses to freeze every visible row).
+    private func expectedStyle(_ grid: GridSize, frozenRows: Int = 2) -> FakeSheetStyle {
         FakeSheetStyle(headerFill: "#356854", headerText: "#FFFFFF", isHeaderBold: true, fontFamily: "Roboto Mono",
-                       bandColors: ["#FFFFFF", "#F6F8FA"], filterFromRow: 1, frozenRows: 2, frozenColumns: 2,
+                       bandColors: ["#FFFFFF", "#F6F8FA"], filterFromRow: 1, frozenRows: frozenRows, frozenColumns: 2,
                        formattedGrid: grid)
     }
 
@@ -57,7 +58,62 @@ struct GroupSheetStyleTests {
         let (_, spreadsheet) = try await world.connectedSubject()
         let noGroup = world.groupSheet("")
 
-        #expect(world.sheets.sheetStyle(noGroup, in: spreadsheet) == expectedStyle(world.sheets.gridSize(noGroup, in: spreadsheet)))
+        #expect(world.sheets.sheetStyle(noGroup, in: spreadsheet)
+                == expectedStyle(world.sheets.gridSize(noGroup, in: spreadsheet), frozenRows: 0))
+    }
+
+    @Test func firstStudentRowFreezesTheHeaderRows() async throws {
+        let world = try TestWorld()
+        let (subject, spreadsheet) = try await world.connectedSubject()
+        let noGroup = world.groupSheet("")
+
+        #expect(world.sheets.sheetStyle(noGroup, in: spreadsheet)?.frozenRows == 0)
+        world.sheets.teacherAppendRow(["", "Kozak Ivan", ""], sheet: world.sheet(.students), in: spreadsheet)
+
+        try await world.session.syncNow()
+
+        #expect(world.sheets.rows(noGroup, in: spreadsheet).dropFirst(2).map { $0[1] } == ["Kozak Ivan"])
+        #expect(world.sheets.sheetStyle(noGroup, in: spreadsheet)?.frozenRows == 2)
+        #expect(world.sheets.rowFreezes == [noGroup])
+        #expect(world.session.syncError(subjectID: subject.id) == nil)
+        #expect(!world.session.hasPendingChanges(subjectID: subject.id))
+    }
+
+    @Test func laterRowsAndDefensesSendNoFreeze() async throws {
+        let s = try await setUp()
+        let freezes = s.sheets.rowFreezes
+
+        _ = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kozak Ivan", group: "21-1", subgroup: nil)
+        await s.session.waitForPushes()
+        let reads = s.sheets.readCount, batches = s.sheets.writeBatchCount
+        _ = try await s.session.recordDefense(subjectID: s.subject.id, workID: try s.work("Lab 1").id,
+                                              studentID: try s.student("Bondar Oksana").id, questions: [], grade: 8, note: "")
+        await s.session.waitForPushes()
+
+        #expect(s.sheets.rowFreezes == freezes)
+        #expect(s.style(s.g1)?.frozenRows == 2)
+        #expect(s.sheets.readCount - reads <= 2)
+        #expect(s.sheets.writeBatchCount - batches <= 1)
+    }
+
+    @Test func lastStudentLeavingUnfreezesTheHeaderRows() async throws {
+        let s = try await setUp()
+        let g2 = s.world.groupSheet("21-2")
+
+        try await s.session.removeStudent(subjectID: s.subject.id, studentID: try s.student("Antonenko Ivan").id)
+        await s.session.waitForPushes()
+
+        // Sheets refuses to delete the last row below frozen ones, so the header rows are unfrozen first.
+        #expect(s.sheets.rows(g2, in: s.spreadsheet).count == 2)
+        #expect(s.style(g2)?.frozenRows == 0)
+        #expect(s.session.syncError(subjectID: s.subject.id) == nil)
+        #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
+
+        _ = try await s.session.addStudent(subjectID: s.subject.id, fullName: "Kozak Ivan", group: "21-2", subgroup: nil)
+        await s.session.waitForPushes()
+
+        #expect(s.style(g2)?.frozenRows == 2)
+        #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
     }
 
     @Test func serviceSheetsAreNotStyled() async throws {

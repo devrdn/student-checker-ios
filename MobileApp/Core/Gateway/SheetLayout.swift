@@ -57,9 +57,12 @@ nonisolated enum GroupSheetLayout {
         return "\(subject)-\(group)"
     }
 
-    /// `headerRows`, the ID row and column hidden, no text columns, styled (`GroupSheetStyle`).
+    /// `headerRows`, the ID row and column hidden, no text columns, styled (`GroupSheetStyle`), the ID and Full Name
+    /// columns frozen. Its rows are not frozen yet: with the ID row hidden, freezing both would freeze every visible
+    /// row, which Sheets refuses. The first Student row brings `.freezeRows` (`GroupSheets`).
     static func newSheet(title: String) -> NewSheet {
-        NewSheet(title: title, rows: headerRows, hiddenRows: [0], hiddenColumns: [0], isStyled: true)
+        NewSheet(title: title, rows: headerRows, hiddenRows: [0], hiddenColumns: [0], isStyled: true,
+                 frozenColumns: GroupSheetStyle.frozenColumns)
     }
 }
 
@@ -68,8 +71,10 @@ nonisolated enum GroupSheetLayout {
 /// borders, white and light-grey rows, and the hidden ID row, the header row, the hidden ID column and the Full Name
 /// column frozen. Colours are "#RRGGBB"; rows and columns are 0-based.
 ///
-/// The banding (whose header colour fills the header row), the filter and the frozen rows and columns are set once,
-/// when the app creates the sheet; banding and filter run from the header row, open to the right and downwards, so
+/// The banding (whose header colour fills the header row), the filter and the frozen columns are set once, when the
+/// app creates the sheet. The `frozenRows` are frozen while the sheet has a row below them, since Sheets refuses to
+/// freeze every visible row: from its first Student row on, and unfrozen before its last row below the header goes
+/// (`GroupSheets`). Banding and filter run from the header row, open to the right and downwards, so
 /// rows and columns added later are inside them. The cell formats (font, header text, borders) are set then too, and
 /// again by `SheetChange.restyle` when a layout inserts rows or columns, since an inserted row or column starts plain.
 /// A cell's own background, such as a teacher's colour or the white of a changed Work cell, shows over the banding.

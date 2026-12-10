@@ -115,11 +115,13 @@ import Testing
         ["sheetId": sheetId, "rowIndex": row, "columnIndex": column]
     }
 
-    /// `sheet` without the Group sheet look, for a test of grids, hidden flags and sheet IDs alone (the look has its
+    /// `sheet` without the Group sheet look and frozen panes, for a test of grids, hidden flags and sheet IDs alone (the look has its
     /// own tests under "Group sheet style").
     private static func unstyled(_ sheet: NewSheet) -> NewSheet {
         var sheet = sheet
         sheet.isStyled = false
+        sheet.frozenRows = 0
+        sheet.frozenColumns = 0
         return sheet
     }
 
@@ -918,7 +920,7 @@ import Testing
         let properties = try #require(sent[0].value["properties"] as? NSDictionary)
         let sheetId = try #require(properties["sheetId"] as? Int)
         #expect(properties["gridProperties"] as? NSDictionary
-                == ["rowCount": 2, "columnCount": 3, "frozenRowCount": 2, "frozenColumnCount": 2])
+                == ["rowCount": 2, "columnCount": 3, "frozenColumnCount": 2])
         #expect(Array(sent[4...].map(\.value)) == Self.cellFormats(sheetId, rows: 2, columns: 3) + Self.bandingAndFilter(sheetId))
         let banding = try #require(sent[7].value["bandedRange"] as? NSDictionary)
         let header = try #require((banding["rowProperties"] as? NSDictionary)?["headerColorStyle"] as? NSDictionary)
@@ -945,6 +947,26 @@ import Testing
         #expect(!sent[3...].contains { "\($0.value)".contains("background") })
     }
 
+    @Test func firstStudentRowFreezesTheHeaderRowsAfterItsInsert() async throws {
+        let gateway = makeGateway()
+        // A new Group sheet: the hidden ID row and the header row, nothing frozen yet.
+        try await warm(gateway, [("Algebra-21-1", 7, 2, 3)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([
+            .insert(.rows, at: 2, sheet: "Algebra-21-1"),
+            .freezeRows(2, sheet: "Algebra-21-1"),
+            .writeRow([.text("id"), .text("Kozak Ivan")], row: 2, sheet: "Algebra-21-1"),
+        ], in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        #expect(sent.map(\.kind) == ["appendDimension", "copyPaste", "updateDimensionProperties", "repeatCell",
+                                     "updateSheetProperties", "updateCells"])
+        try #require(sent.count == 6)
+        #expect(sent[4].value == ["properties": ["sheetId": 7, "gridProperties": ["frozenRowCount": 2]],
+                                  "fields": "gridProperties.frozenRowCount"])
+    }
+
     @Test func createSpreadsheetStylesItsGroupSheetInASecondRequest() async throws {
         let gateway = makeGateway()
         let sheets = [GroupSheetLayout.newSheet(title: "Algebra-No Group"), SheetKind.students.newSheet(prefix: "Algebra", style: .joined)]
@@ -961,7 +983,7 @@ import Testing
         let sent = try #require(try body(of: requests[0])["sheets"] as? [NSDictionary])
         try #require(sent.count == 2)
         #expect((sent[0]["properties"] as? NSDictionary)?["gridProperties"] as? NSDictionary
-                == ["rowCount": 2, "columnCount": 3, "frozenRowCount": 2, "frozenColumnCount": 2])
+                == ["rowCount": 2, "columnCount": 3, "frozenColumnCount": 2])
         #expect((sent[1]["properties"] as? NSDictionary)?["gridProperties"] as? NSDictionary == ["rowCount": 1, "columnCount": 4])
         let style = try batch(requests[1], in: id)
         #expect(style.map(\.kind) == Self.styleKinds)

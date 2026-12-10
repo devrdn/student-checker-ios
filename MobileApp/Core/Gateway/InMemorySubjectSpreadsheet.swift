@@ -47,10 +47,28 @@ private struct FakeSheet {
     var textColumns: Set<Int> = []
     /// Listed only in the sheet list.
     var isHidden = false
-    /// nil for a sheet created without the Group sheet look, or made by the teacher.
+    /// nil for a sheet created without the Group sheet look, or made by the teacher. Its frozen counts are those of
+    /// the sheet (`frozenRows`, `frozenColumns`), filled in by `InMemorySubjectSpreadsheet.sheetStyle(_:in:)`.
     var style: FakeSheetStyle?
+    /// Rows and columns frozen from the top and the left; they stay where they are when rows or columns change.
+    var frozenRows = 0
+    var frozenColumns = 0
 
     var gridSize: GridSize { GridSize(rows: rowCount, columns: columnCount) }
+
+    /// What Sheets answers when every visible row, or every visible column, would be frozen; nil otherwise. Sheets
+    /// refuses the request that would get there: a sheet created or a freeze set so, and (its wording not checked) a
+    /// row or column deleted or hidden so.
+    var freezeError: GatewayError? {
+        func allFrozen(_ frozen: Int, _ count: Int, _ hidden: Set<Int>) -> Bool {
+            frozen > 0 && !(frozen..<max(frozen, count)).contains { !hidden.contains($0) }
+        }
+        if allFrozen(frozenRows, rowCount, hiddenRows) { return .rejected("You can't freeze all visible rows on the sheet.") }
+        if allFrozen(frozenColumns, columnCount, hiddenColumns) {
+            return .rejected("You can't freeze all visible columns on the sheet.")
+        }
+        return nil
+    }
 
     func cell(row: Int, column: Int) -> FakeCell {
         guard row >= 0, column >= 0, row < cells.count, column < cells[row].count else { return FakeCell() }
@@ -102,6 +120,8 @@ private struct FakeSheet {
             // Sheets applies the cell formats to any sheet; only a styled sheet has a record of what they cover.
             let grid = gridSize
             style?.formattedGrid = grid
+        case .freezeRows(let count, _):
+            frozenRows = count
         }
     }
 
@@ -378,6 +398,8 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     private(set) var writeBatches: [Set<String>] = []
     /// The title of the sheet of each `.restyle` applied, in order.
     private(set) var restyles: [String] = []
+    /// The title of the sheet of each `.freezeRows` applied, in order.
+    private(set) var rowFreezes: [String] = []
     var readCount: Int { reads.count }
     var writeBatchCount: Int { writeBatches.count }
     /// The next reading request parks before it connects (`parkNextRead()`).
@@ -400,8 +422,14 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             if let error = Self.duplicateTitleError(in: sheets.map(\.title)) { throw error }
             if !sheets.isEmpty, sheets.allSatisfy(\.isHidden) { throw Self.everySheetHiddenError }
             let created = makeSpreadsheet(title: title)
+            do {
+                try addSheetsNow(sheets, in: created)
+            } catch {
+                // A sheet Sheets refuses (such as one with every visible row frozen) leaves nothing behind either.
+                spreadsheets.removeAll { $0.id == created }
+                throw error
+            }
             id = created
-            try addSheetsNow(sheets, in: created)
             return []
         }
         return id!
@@ -449,16 +477,19 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             let index = try spreadsheetIndex(spreadsheet)
             // Applied to a copy, which replaces the spreadsheet only if every change succeeded.
             var copy = spreadsheets[index]
-            var restyled: [String] = []
+            var restyled: [String] = [], frozen: [String] = []
             for change in changes {
                 guard let sheetIndex = copy.sheets.firstIndex(where: { $0.title == change.sheet }) else {
                     throw GatewayError.sheetNotFound(change.sheet)
                 }
                 try copy.sheets[sheetIndex].apply(change)
+                if let error = copy.sheets[sheetIndex].freezeError { throw error }
                 if case .restyle(let sheet) = change { restyled.append(sheet) }
+                if case .freezeRows(_, let sheet) = change { frozen.append(sheet) }
             }
             spreadsheets[index] = copy
             restyles += restyled
+            rowFreezes += frozen
             return Set(changes.map(\.sheet))
         }
     }
@@ -543,7 +574,14 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
 
     /// The sheet's look; nil for a sheet the app created unstyled, or the teacher made.
     func sheetStyle(_ sheet: String, in spreadsheet: SpreadsheetID) -> FakeSheetStyle? {
-        try! withSheet(sheet, in: spreadsheet) { $0.style }
+        try! withSheet(sheet, in: spreadsheet) { sheet in
+            sheet.style.map { style in
+                var style = style
+                style.frozenRows = sheet.frozenRows
+                style.frozenColumns = sheet.frozenColumns
+                return style
+            }
+        }
     }
 
     /// The sheet is hidden: listed only in Sheets' sheet list.
@@ -677,9 +715,12 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
                 sheet.style = FakeSheetStyle(
                     headerFill: GroupSheetStyle.headerFill, headerText: GroupSheetStyle.headerText, isHeaderBold: true,
                     fontFamily: GroupSheetStyle.fontFamily, bandColors: GroupSheetStyle.bandColors,
-                    filterFromRow: GroupSheetStyle.headerRow, frozenRows: GroupSheetStyle.frozenRows,
-                    frozenColumns: GroupSheetStyle.frozenColumns, formattedGrid: sheet.gridSize)
+                    filterFromRow: GroupSheetStyle.headerRow, frozenRows: new.frozenRows,
+                    frozenColumns: new.frozenColumns, formattedGrid: sheet.gridSize)
             }
+            sheet.frozenRows = new.frozenRows
+            sheet.frozenColumns = new.frozenColumns
+            if let error = sheet.freezeError { throw error }
             copy.sheets.append(sheet)
         }
         if !sheets.isEmpty, !copy.sheets.contains(where: { !$0.isHidden }) { throw Self.everySheetHiddenError }

@@ -363,6 +363,35 @@ struct InMemorySpreadsheetTests {
         #expect(sheets.writeBatchCount == 2)
     }
 
+    @Test func freezingEveryVisibleRowOrColumnIsRefused() async throws {
+        let sheets = InMemorySubjectSpreadsheet()
+        let rowsMessage = "You can't freeze all visible rows on the sheet."
+        let columnsMessage = "You can't freeze all visible columns on the sheet."
+        // Row 1 is hidden, so freezing two rows freezes every visible one.
+        let frozenRows = NewSheet(title: "R", rows: [["ID", "x"], ["", "Name"]], hiddenRows: [0], hiddenColumns: [], frozenRows: 2)
+        let frozenColumns = NewSheet(title: "C", rows: [["ID", "Name"]], hiddenRows: [], hiddenColumns: [0], frozenColumns: 2)
+
+        await #expect(throws: GatewayError.rejected(rowsMessage)) { _ = try await sheets.createSpreadsheet(title: "T", sheets: [frozenRows]) }
+        await #expect(throws: GatewayError.rejected(columnsMessage)) { _ = try await sheets.createSpreadsheet(title: "T", sheets: [frozenColumns]) }
+        #expect(sheets.spreadsheetTitles == [])
+
+        // A Group sheet is created with its columns frozen; its rows can be frozen once a row below them shows.
+        let id = try await sheets.createSpreadsheet(title: "T", sheets: [GroupSheetLayout.newSheet(title: "G")])
+        #expect(sheets.sheetStyle("G", in: id)?.frozenRows == 0)
+        #expect(sheets.sheetStyle("G", in: id)?.frozenColumns == 2)
+        await #expect(throws: GatewayError.rejected(rowsMessage)) { try await sheets.batchUpdate([.freezeRows(2, sheet: "G")], in: id) }
+        try await sheets.batchUpdate([.insert(.rows, at: 2, sheet: "G"), .freezeRows(2, sheet: "G")], in: id)
+        #expect(sheets.sheetStyle("G", in: id)?.frozenRows == 2)
+        #expect(sheets.rowFreezes == ["G"])
+
+        // Deleting the last row below the frozen ones is refused too, unless the rows are unfrozen first.
+        await #expect(throws: GatewayError.rejected(rowsMessage)) { try await sheets.batchUpdate([.delete(.rows, at: 2, sheet: "G")], in: id) }
+        try await sheets.batchUpdate([.freezeRows(0, sheet: "G"), .delete(.rows, at: 2, sheet: "G")], in: id)
+        #expect(sheets.gridSize("G", in: id) == GridSize(rows: 2, columns: 3))
+        #expect(sheets.sheetStyle("G", in: id)?.frozenRows == 0)
+        #expect(sheets.rowFreezes == ["G", "G"])
+    }
+
     @Test func restyleCoversTheCurrentGrid() async throws {
         let sheets = InMemorySubjectSpreadsheet()
         let id = try await sheets.createSpreadsheet(title: "T", sheets: [

@@ -77,13 +77,17 @@ enum SheetChange: Equatable, Sendable {
     case writeCell(CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int, sheet: String)
     /// Applies a Group sheet's cell formats (`GroupSheetStyle`) again over its grid as the earlier changes left it:
     /// the font on every cell, the header row's text bold and white, the borders. Backgrounds, values and notes stay;
-    /// so do the banding, the filter and the frozen rows and columns, which are set once, when the sheet is created.
+    /// so do the banding, the filter and the frozen rows and columns.
     case restyle(sheet: String)
+    /// Freezes the sheet's first `count` rows (0 unfreezes them). Sheets refuses it, and any later change of the
+    /// batch, when every visible row would then be frozen.
+    case freezeRows(Int, sheet: String)
 
     var sheet: String {
         switch self {
         case .insert(_, _, let sheet), .delete(_, _, let sheet), .move(_, _, _, let sheet),
-             .writeRow(_, _, let sheet), .writeCell(_, _, _, _, _, let sheet), .restyle(let sheet):
+             .writeRow(_, _, let sheet), .writeCell(_, _, _, _, _, let sheet), .restyle(let sheet),
+             .freezeRows(_, let sheet):
             sheet
         }
     }
@@ -100,6 +104,10 @@ nonisolated struct NewSheet: Equatable, Sendable {
     var textColumns: Set<Int> = []
     var isHidden: Bool = false
     var isStyled: Bool = false
+    /// Rows and columns frozen from the top and the left. Sheets refuses a sheet whose every visible row (or column)
+    /// would be frozen.
+    var frozenRows: Int = 0
+    var frozenColumns: Int = 0
 }
 
 nonisolated struct SpreadsheetInfo: Equatable, Sendable {

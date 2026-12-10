@@ -101,6 +101,8 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
             return SheetsRequests.styleRequests(of: sheet, sheetId: properties.sheetId)
         }
         guard !requests.isEmpty else { return }
+        // Deliberately swallowed (controller's ruling): a refused or failed styling leaves the sheets plain, while
+        // throwing would lose the spreadsheet just made and a retry would create another.
         try? await post(requests, to: spreadsheet)
     }
 
