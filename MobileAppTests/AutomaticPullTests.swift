@@ -195,6 +195,30 @@ import Testing
         #expect(s.lists("Antonenko Ivan"))
     }
 
+    @Test func signingInPullsInLowDataMode() async throws {
+        let s = try await setUp()
+        s.sheets.isInLowDataMode = true
+        s.teacherAddsStudent("Antonenko Ivan")
+
+        // As after signing in again.
+        s.session.requestSync()
+        await s.settle()
+
+        #expect(s.lists("Antonenko Ivan"))
+    }
+
+    @Test func turningSyncOnPullsInLowDataMode() async throws {
+        let s = try await setUp()
+        s.session.setSyncsAutomatically(false)
+        s.sheets.isInLowDataMode = true
+        s.teacherAddsStudent("Antonenko Ivan")
+
+        s.session.setSyncsAutomatically(true)
+        await s.settle()
+
+        #expect(s.lists("Antonenko Ivan"))
+    }
+
     // MARK: Network and foreground
 
     @Test func networkReturnInTheBackgroundDoesNothing() async throws {

@@ -41,7 +41,8 @@ extension TeacherSession {
         }
     }
 
-    /// Syncs every Subject now, pulling each (after a sign-in, on turning the switch on); after a retryable failure
+    /// Syncs every Subject now, pulling each over any network, Low Data Mode included: the teacher has just signed in
+    /// or turned the switch on, and waits for the data (`PullPolicy.onDemand`). After a retryable failure
     /// keeps retrying after 5, 10, 20 … 300 s while in the foreground. While a sync runs, the loop syncs once more after
     /// it while the app is in the foreground; a loop waiting to retry syncs at once instead. Does nothing while
     /// automatic sync is off.
@@ -178,7 +179,7 @@ extension TeacherSession {
             }
             syncLoop.syncsAgain = false
             syncLoop.retriesAfterWait = false
-            let pulls: PullPolicy = syncLoop.pullsEverySubject ? .automatic : .automaticWhenDue
+            let pulls: PullPolicy = syncLoop.pullsEverySubject ? .onDemand : .automaticWhenDue
             syncLoop.pullsEverySubject = false
             // Stopped while syncing: the bookkeeping now belongs to whoever stopped it, or to a loop started since.
             guard let pass = try? await syncEverySubject(pulling: pulls), !Task.isCancelled else { return }

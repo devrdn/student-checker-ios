@@ -19,10 +19,9 @@ enum TeacherSessionError: Error, Equatable {
 /// Which Subjects a sync pulls. A pull runs only once nothing is left pending (it never overwrites a change). A pull
 /// the app makes on its own is skipped in Low Data Mode (`DeferrableRequest`); pushes always go.
 enum PullPolicy {
-    /// The teacher asked (Sync, pull to refresh, connecting): every Subject, over any network.
+    /// The teacher asked for the data: Sync, pull to refresh, connecting, and `requestSync()` (a sign-in, the switch
+    /// turned on). Every Subject, over any network, Low Data Mode included.
     case onDemand
-    /// The app on its own, after `requestSync()` (a sign-in, the switch turned on): every Subject.
-    case automatic
     /// The app on its own, on coming to the foreground, when the network returns, or retrying after a wait: only a
     /// Subject that had changes pending, whose last sync failed, or whose last pull is `pullInterval` old.
     case automaticWhenDue
@@ -233,7 +232,7 @@ final class TeacherSession {
     }
 
     /// Once no other sync is running: pushes the Subject's pending changes, then pulls its lists if nothing is
-    /// left pending and `pulls` calls for it. A pull the app makes on its own waits out Low Data Mode: it sends
+    /// left pending and `pulls` calls for it. A due pull the app makes on its own waits out Low Data Mode: it sends
     /// nothing then, and is no failure (`SubjectSyncOutcome.pullDeferred`). Does nothing for a Subject that is not
     /// connected.
     @discardableResult
