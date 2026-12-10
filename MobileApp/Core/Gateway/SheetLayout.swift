@@ -13,7 +13,7 @@ enum SheetKind: String, CaseIterable, Codable, Sendable {
         switch self {
         case .students: [["ID", "Full Name", "Group", "Subgroup"]]
         case .works: [["ID", "Name", "Kind"]]
-        case .questions: [["ID", "Work ID", "Text"]]
+        case .questions: [["ID", "Work", "Text"]]
         case .journal: [["Defense ID", "Date", "Student ID", "Student", "Group", "Subgroup",
                          "Work", "Attempt", "Grade", "Answered", "Questions", "Comments"]]
         case .summary: [["ID", "", "", SummaryLayout.labTotalMarker], ["", "Full Name", "Group", SummaryLayout.labTotalHeader]]

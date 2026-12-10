@@ -1,6 +1,8 @@
 import SwiftUI
 
 /// The questions the teacher prepared for one Work: add one at the top, remove with a swipe, a context menu or Edit mode (after a confirmation).
+/// Below them, the Subject's rows of the Questions sheet the last pull could not use, with the reason; "Load from Google
+/// Sheets" and pull to refresh load the spreadsheet at once.
 struct PreparedQuestionsView: View {
     let model: AppModel
     let session: TeacherSession
@@ -10,10 +12,12 @@ struct PreparedQuestionsView: View {
     @State private var newQuestion = ""
     @State private var removing: PreparedQuestion?
     @State private var actionError: (any Error)?
+    @State private var isLoading = false
 
     var body: some View {
         let questions = session.preparedQuestions(subjectID: subjectID, workID: workID)
         let workName = session.works(subjectID: subjectID).first { $0.id == workID }?.name ?? ""
+        let skippedRows = session.skippedQuestionRows(subjectID: subjectID)
         List {
             if let actionError {
                 Section {
@@ -47,6 +51,22 @@ struct PreparedQuestionsView: View {
                     Text("Questions you prepare here are offered while you record a defense of this Work.")
                 }
             }
+            if !skippedRows.isEmpty {
+                Section {
+                    ForEach(skippedRows, id: \.rowNumber) { row in
+                        Label {
+                            Text(verbatim: Self.skippedRowText(row))
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                } header: {
+                    Text("Not loaded from Google Sheets")
+                } footer: {
+                    Text("Fix these rows in the Questions sheet, then load again.")
+                }
+            }
         }
         .navigationTitle(workName)
         .navigationBarTitleDisplayMode(.inline)
@@ -54,7 +74,20 @@ struct PreparedQuestionsView: View {
             if !questions.isEmpty {
                 ToolbarItem(placement: .primaryAction) { EditButton() }
             }
+            ToolbarItem(placement: .secondaryAction) {
+                Button {
+                    Task { await load() }
+                } label: {
+                    if isLoading {
+                        Label { Text("Load from Google Sheets") } icon: { ProgressView() }
+                    } else {
+                        Label("Load from Google Sheets", systemImage: "arrow.down.circle")
+                    }
+                }
+                .disabled(isLoading || session.spreadsheetURL(subjectID: subjectID) == nil)
+            }
         }
+        .refreshable { await load() }
         .onChange(of: newQuestion) { actionError = nil }
         .questionRemovalConfirmation(workName: workName, removing: $removing, remove: remove)
     }
@@ -71,6 +104,29 @@ struct PreparedQuestionsView: View {
         }
         if workName.isEmpty { return String(localized: "Remove “\(text)”?") }
         return String(localized: "Remove “\(text)” from \(workName)?")
+    }
+
+    /// What the Prepared Questions screen says about a row of the Questions sheet the app could not use.
+    static func skippedRowText(_ row: SkippedQuestionRow) -> String {
+        let number = row.rowNumber
+        switch row.reason {
+        case .noText: return String(localized: "Row \(number): the Text column is empty.")
+        case .noWork: return String(localized: "Row \(number): no Work is given.")
+        case .unknownWork(let name): return String(localized: "Row \(number): no Work is named “\(name)”.")
+        case .removedWork: return String(localized: "Row \(number): its Work is no longer in the Works sheet.")
+        }
+    }
+
+    /// Loads the Subject's lists from its spreadsheet now; a failure shows in the banner.
+    private func load() async {
+        actionError = nil
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            try await session.refreshSubject(subjectID)
+        } catch {
+            actionError = error
+        }
     }
 
     private func add() {

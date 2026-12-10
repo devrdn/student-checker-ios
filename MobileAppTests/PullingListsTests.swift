@@ -170,6 +170,7 @@ struct PullingListsTests {
         let row = world.sheets.rows(world.sheet(.questions), in: spreadsheet)[1]
         #expect(row[0] == questions[0].id.uuidString)
         #expect(row[1] == lab1.id.uuidString)
+        #expect(world.session.skippedQuestionRows(subjectID: subject.id) == [.init(rowNumber: 3, reason: .unknownWork("Lab 9"))])
     }
 
     @Test func pullOfflineKeepsLists() async throws {

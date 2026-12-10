@@ -41,6 +41,7 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
 18. As a teacher, I want the app to refuse a second **Individual Work** in a **Subject**, so that the **Summary** layout stays as I expect.
 19. As a teacher, I want to write **Prepared Questions** for a **Work** in the spreadsheet or in the app, so that I can pick them quickly during a **Defense**.
 20. As a teacher, I want rows I add by hand in the spreadsheet (without an ID) to be recognised and given IDs by the app, so that I don't have to invent IDs.
+20a. As a teacher, I want questions I typed in the spreadsheet that the app cannot use listed on the Prepared Questions screen with their row and the reason, and a way to load the spreadsheet at once.
 
 ### Group roster and the Student screen
 
@@ -115,7 +116,7 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
 - **Spreadsheet layout** (created by the app; when **Subjects** share a spreadsheet, each sheet name is prefixed with the **Subject** name):
   - *Students*: hidden ID, Full Name, Group, Subgroup.
   - *Works*: hidden ID, Name, Kind (`Lab` / `Individual`). Row order is the column order of **Labs** in the **Summary**. At most one `Individual` row.
-  - *Questions*: hidden ID, Work ID, Text.
+  - *Questions*: hidden ID, Work (the Work's name or ID; the app writes its ID), Text.
   - *Journal*: one row per **Defense**: Defense ID (hidden), Date, Student ID (hidden), Student, Group, Subgroup, Work, Attempt, Grade, Answered, Questions (each question with its result, one per line), Comments.
   - *Summary*: Full Name, Group, then one column per **Lab**, then **Lab Total**, then the **Individual Work** column (if any).
 - **IDs.** Every **Student**, **Work**, **Prepared Question** and **Defense** has a stable UUID stored in a hidden column. Rows the teacher added by hand without an ID get one assigned and written back on the next pull. Everything the phone records refers to IDs, never names, so renames and group moves in the spreadsheet are safe.

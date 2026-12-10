@@ -19,8 +19,12 @@ extension TeacherSession {
         ((try? subjectState(subjectID))?.questions ?? []).filter { $0.workID == workID }
     }
 
+    /// The Questions sheet's header as the app wrote it before the Work column took names: rewritten by the next pull.
+    private static let oldQuestionsHeader = ["ID", "Work ID", "Text"]
+
     /// Replaces the Subject's Students, Works and Prepared Questions with what the spreadsheet holds,
-    /// writing IDs for hand-added rows back into it, then lays out the Summary for them. A Student the spreadsheet no
+    /// writing IDs for hand-added rows back into it, then lays out the Summary for them. The Questions sheet's rows the
+    /// app cannot use replace the Subject's `skippedQuestionRows` along with the lists. A Student the spreadsheet no
     /// longer lists is kept among the removed Students while the phone holds Defenses of theirs; one it lists again
     /// leaves them. Throws `summaryLayoutDamaged`, writing nothing into the Summary, when its header rows are not where
     /// the app put them. A pull that got as far as replacing the lists is recorded in `lastPulls`.
@@ -42,10 +46,14 @@ extension TeacherSession {
         var questionClaims = IDClaims(sheet: questionsSheet)
         let students = StudentsSheet.decode(studentRows, claims: &studentClaims)
         let works = WorksSheet.decode(workRows, claims: &workClaims)
-        let questions = QuestionsSheet.decode(questionRows, works: works, claims: &questionClaims)
+        let (questions, skippedQuestions) = QuestionsSheet.decode(questionRows, works: works, claims: &questionClaims)
 
-        // IDs for hand-added rows go back in one request; the lists are replaced only if it succeeds.
-        let claimed = studentClaims.changes + workClaims.changes + questionClaims.changes
+        // IDs for hand-added rows go back in one request, with the Questions header of an older version of the app;
+        // the lists are replaced only if it succeeds.
+        var claimed = studentClaims.changes + workClaims.changes + questionClaims.changes
+        if read[2].first == Self.oldQuestionsHeader, let header = SheetKind.questions.headerRows.first {
+            claimed.append(.writeRow(header.map(CellContent.text), row: 0, sheet: questionsSheet.title))
+        }
         if !claimed.isEmpty {
             try await gateway.batchUpdate(claimed, in: spreadsheet)
         }
@@ -78,6 +86,10 @@ extension TeacherSession {
             $0.subjects[index].works = works
             $0.subjects[index].questions = questions
             $0.subjects[index].keepRemovedStudents(formerlyListed: listed)
+        }
+        // Not for a Subject disconnected or connected elsewhere during the awaits: `disconnect` cleared its rows.
+        if isSubject(subjectID, connectedTo: connection) {
+            setSkippedQuestionRows(skippedQuestions, subjectID: subjectID)
         }
         lastPulls[subjectID] = now()
     }

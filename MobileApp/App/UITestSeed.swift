@@ -65,6 +65,17 @@ enum UITestSeed {
         _ = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: ivan.id, questions: [], grade: 6, note: "")
     }
 
+    /// Launch argument `-UITestSkippedQuestions`, after `seed`: the teacher types a question of "Lab 9", which is no
+    /// Work, and a "Lab 1" row without text into the Questions sheet (rows 4 and 5), and the app syncs.
+    static func seedSkippedQuestions(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet) async throws {
+        guard let spreadsheet = session.subjects.first(where: { $0.name == "Web development" })?.connection?.spreadsheetID else {
+            throw TeacherSessionError.notConnected
+        }
+        sheets.teacherAppendRow(["", "Lab 9", "What is REST?"], sheet: SheetKind.questions.rawValue, in: spreadsheet)
+        sheets.teacherAppendRow(["", "Lab 1", ""], sheet: SheetKind.questions.rawValue, in: spreadsheet)
+        try await session.syncNow()
+    }
+
     /// For `UITestScreen.emptySubject`, after `seed` and before going offline (connecting needs the spreadsheet): a
     /// second Subject "Databases", connected, with nothing in its lists.
     static func seedEmptySubject(_ session: TeacherSession) async throws {

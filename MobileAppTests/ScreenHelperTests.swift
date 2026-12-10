@@ -178,4 +178,12 @@ struct ScreenHelperTests {
         #expect(PreparedQuestionsView.removalTitle(question: long, workName: "Lab 2")
             == "Remove “How does routing work in a PHP…” from Lab 2?")
     }
+
+    @Test func skippedRowTexts() {
+        #expect(PreparedQuestionsView.skippedRowText(.init(rowNumber: 3, reason: .noText)) == "Row 3: the Text column is empty.")
+        #expect(PreparedQuestionsView.skippedRowText(.init(rowNumber: 4, reason: .noWork)) == "Row 4: no Work is given.")
+        #expect(PreparedQuestionsView.skippedRowText(.init(rowNumber: 5, reason: .unknownWork("L1"))) == "Row 5: no Work is named “L1”.")
+        #expect(PreparedQuestionsView.skippedRowText(.init(rowNumber: 6, reason: .removedWork))
+            == "Row 6: its Work is no longer in the Works sheet.")
+    }
 }

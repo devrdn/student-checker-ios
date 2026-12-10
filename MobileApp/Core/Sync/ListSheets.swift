@@ -37,21 +37,57 @@ enum WorksSheet {
     }
 }
 
-/// Columns: ID, Work ID, Text.
+/// A row of the Questions sheet the app could not use, and why.
+nonisolated struct SkippedQuestionRow: Equatable, Sendable {
+    enum Reason: Equatable, Sendable {
+        /// The Text column is blank.
+        case noText
+        /// The Work column is blank.
+        case noWork
+        /// The Work column names no Work; holds the name as typed, with extra spaces removed.
+        case unknownWork(String)
+        /// The Work column holds the ID of a Work no longer in the Works sheet.
+        case removedWork
+    }
+
+    /// 1-based, as Google Sheets numbers rows.
+    let rowNumber: Int
+    let reason: Reason
+}
+
+/// Columns: ID, Work, Text. The Work column holds the Work's ID; a teacher may type the Work's name instead, which
+/// matches ignoring case and extra spaces and is replaced by the ID.
 enum QuestionsSheet {
-    static func decode(_ rows: [SheetRow], works: [Work], claims: inout IDClaims) -> [PreparedQuestion] {
+    /// The questions in sheet order, and the rows that hold something but cannot be used, in sheet order. A row whose
+    /// Work and Text are both blank (a question cleared by hand) is skipped without being reported.
+    static func decode(_ rows: [SheetRow], works: [Work], claims: inout IDClaims) -> (questions: [PreparedQuestion], skipped: [SkippedQuestionRow]) {
         var questions: [PreparedQuestion] = []
+        var skipped: [SkippedQuestionRow] = []
         for row in rows {
             let text = row.text(2).trimmingCharacters(in: .whitespacesAndNewlines)
             let workCell = normalizedName(row.text(1))
-            let work = UUID(sheetCell: workCell).flatMap { id in works.first { $0.id == id } }
-                ?? works.first { $0.name.caseInsensitiveCompare(workCell) == .orderedSame }
-            guard !text.isEmpty, let work else { continue }
+            func skip(_ reason: SkippedQuestionRow.Reason) {
+                skipped.append(SkippedQuestionRow(rowNumber: row.row + 1, reason: reason))
+            }
+            if workCell.isEmpty, text.isEmpty { continue }
+            if text.isEmpty { skip(.noText); continue }
+            if workCell.isEmpty { skip(.noWork); continue }
+            let typedID = UUID(sheetCell: workCell)
+            let work: Work
+            if let typedID {
+                guard let found = works.first(where: { $0.id == typedID }) else { skip(.removedWork); continue }
+                work = found
+            } else {
+                guard let found = works.first(where: { $0.name.caseInsensitiveCompare(workCell) == .orderedSame }) else {
+                    skip(.unknownWork(workCell)); continue
+                }
+                work = found
+            }
             // The Work cell is written only when it does not hold the Work's ID (a retyped ID stays as typed).
-            let rewriting: [CellContent]? = UUID(sheetCell: workCell) == work.id ? nil : [.id(work.id)]
+            let rewriting: [CellContent]? = typedID == work.id ? nil : [.id(work.id)]
             questions.append(PreparedQuestion(id: claims.claim(row, rewriting: rewriting), workID: work.id, text: text))
         }
-        return questions
+        return (questions, skipped)
     }
 
     static func cells(_ question: PreparedQuestion) -> [CellContent] {

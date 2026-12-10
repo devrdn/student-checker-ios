@@ -58,6 +58,9 @@ final class TeacherSession {
     /// `refreshSubject(_:)` (the sync loop, `syncNow()`, pull to refresh, connecting) and by the push after a change
     /// (Push.swift).
     private(set) var subjectSyncErrors: [UUID: any Error] = [:]
+    /// Each Subject's rows of the Questions sheet that its last pull could not use, in sheet order (Pull.swift). Kept
+    /// only in memory; removed when the Subject is disconnected or removed.
+    private(set) var skippedQuestionRowsBySubject: [UUID: [SkippedQuestionRow]] = [:]
     /// The pushes started by changes that have not ended yet (Push.swift).
     let backgroundPushes = BackgroundPushes()
     /// Waits between sync retries; throws when its task is cancelled.
@@ -124,6 +127,7 @@ final class TeacherSession {
         _ = try subjectState(subjectID)
         commit { $0.subjects[$0.indexOfSubject(subjectID)].subject.connection = nil }
         setSyncError(nil, subjectID: subjectID)
+        setSkippedQuestionRows([], subjectID: subjectID)
     }
 
     /// Deletes the Subject's lists, Defenses and pending changes from the phone; its spreadsheet stays as it is.
@@ -135,6 +139,7 @@ final class TeacherSession {
         studentsBySurname[subjectID] = nil
         lastPulls[subjectID] = nil
         setSyncError(nil, subjectID: subjectID)
+        setSkippedQuestionRows([], subjectID: subjectID)
         // Nothing is left to sync; a later request (a new Subject, a connect) starts the loop again. This runs on the
         // main actor outside the sync gate and only cancels, so it never waits on it.
         if copy.subjects.isEmpty { stopSyncing() }
@@ -205,6 +210,19 @@ final class TeacherSession {
             // Checked first, so a success with nothing to clear does not count as a change for observers.
             subjectSyncErrors[subjectID] = nil
         }
+    }
+
+    /// The rows of the Subject's Questions sheet that its last pull could not use, in sheet order; none before any
+    /// pull, after a disconnect and once the Subject is removed.
+    func skippedQuestionRows(subjectID: UUID) -> [SkippedQuestionRow] {
+        skippedQuestionRowsBySubject[subjectID] ?? []
+    }
+
+    /// Keeps `rows` as the Subject's skipped question rows; set by a pull when it replaces the lists.
+    func setSkippedQuestionRows(_ rows: [SkippedQuestionRow], subjectID: UUID) {
+        // Checked first, so a pull that found the same rows does not count as a change for observers.
+        guard skippedQuestionRows(subjectID: subjectID) != rows else { return }
+        skippedQuestionRowsBySubject[subjectID] = rows.isEmpty ? nil : rows
     }
 
     /// The Subject is on the phone and connected to `connection`, or not connected when it is nil.

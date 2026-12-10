@@ -305,6 +305,9 @@
     "Enter the question." : {
 
     },
+    "Fix these rows in the Questions sheet, then load again." : {
+
+    },
     "Full Name" : {
 
     },
@@ -351,6 +354,9 @@
 
     },
     "Labs" : {
+
+    },
+    "Load from Google Sheets" : {
 
     },
     "Mark %lld questions" : {
@@ -411,6 +417,9 @@
 
     },
     "Not defended yet" : {
+
+    },
+    "Not loaded from Google Sheets" : {
 
     },
     "Not marked" : {
@@ -517,6 +526,25 @@
 
     },
     "Result" : {
+
+    },
+    "Row %lld: its Work is no longer in the Works sheet." : {
+
+    },
+    "Row %lld: no Work is given." : {
+
+    },
+    "Row %lld: no Work is named “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Row %1$lld: no Work is named “%2$@”."
+          }
+        }
+      }
+    },
+    "Row %lld: the Text column is empty." : {
 
     },
     "Save" : {

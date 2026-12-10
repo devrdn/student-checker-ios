@@ -242,6 +242,19 @@ final class MobileAppUITests: XCTestCase {
     }
 
     @MainActor
+    func testSkippedQuestionRowsAreListed() throws {
+        let app = launch(arguments: ["-UITestSkippedQuestions", "-UITestOpen", "questions"])
+        XCTAssertTrue(app.staticTexts["Row 4: no Work is named “Lab 9”."].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Row 5: the Text column is empty."].exists)
+        let load = app.buttons["Load from Google Sheets"]
+        if !load.exists {
+            // A secondary action can sit in the navigation bar's overflow menu.
+            app.navigationBars.buttons["More"].firstMatch.tap()
+        }
+        XCTAssertTrue(load.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testBlankNamesAddNothing() throws {
         let app = launch()
         let subject = app.staticTexts["Web development"]
