@@ -84,6 +84,10 @@ nonisolated enum SheetsRequests {
                     fields += ["userEnteredFormat.backgroundColor", "userEnteredFormat.backgroundColorStyle"]
                 }
                 requests.append(updateCells(sheetId, row: row, column: column, cells: [cell], fields: fields))
+            case .restyle:
+                // Over the grid as the changes before it left it, so rows and columns inserted earlier in the batch
+                // are covered.
+                requests += cellFormatRequests(sheetId: sheetId, grid: (grid.rowCount, grid.columnCount))
             }
             grids[title] = grid
         }
@@ -95,9 +99,69 @@ nonisolated enum SheetsRequests {
     static func title(of change: SheetChange) -> String {
         switch change {
         case .insert(_, _, let sheet), .delete(_, _, let sheet), .move(_, _, _, let sheet),
-             .writeRow(_, _, let sheet), .writeCell(_, _, _, _, _, let sheet):
+             .writeRow(_, _, let sheet), .writeCell(_, _, _, _, _, let sheet), .restyle(let sheet):
             sheet
         }
+    }
+
+    // MARK: Group sheet style
+
+    /// The look of a new Group sheet (`GroupSheetStyle`) of `grid` rows × columns: its cell formats, then the banding
+    /// and the basic filter. Banding and filter start at the header row and are open to the right and downwards, so
+    /// rows and columns added later are inside them without another request; the banding's header colour fills the
+    /// header row. The frozen rows and columns go in the sheet's properties (`properties(of:sheetId:)`).
+    static func styleRequests(sheetId: Int, grid: (rows: Int, columns: Int)) -> [SheetsJSON.Request] {
+        let range = SheetsJSON.GridRange(sheetId: sheetId, startRowIndex: GroupSheetStyle.headerRow)
+        let banding = SheetsJSON.BandingProperties(
+            headerColorStyle: colorStyle(GroupSheetStyle.headerFill),
+            firstBandColorStyle: colorStyle(GroupSheetStyle.bandColors[0]),
+            secondBandColorStyle: colorStyle(GroupSheetStyle.bandColors[1]))
+        return cellFormatRequests(sheetId: sheetId, grid: grid) + [
+            // The sheet ID is unique in the spreadsheet, and the app adds one banded range per sheet.
+            SheetsJSON.Request(addBanding: SheetsJSON.AddBanding(bandedRange: SheetsJSON.BandedRange(
+                bandedRangeId: sheetId, range: range, rowProperties: banding))),
+            SheetsJSON.Request(setBasicFilter: SheetsJSON.SetBasicFilter(filter: SheetsJSON.BasicFilter(range: range))),
+        ]
+    }
+
+    /// The cell formats of a Group sheet over `grid` rows × columns: the font on the whole sheet, the header row's
+    /// text bold and white, and thin borders from the header row down. They name only those fields, so values, notes,
+    /// number formats and backgrounds (a teacher's colour, the white of a changed Work cell) stay as they are.
+    static func cellFormatRequests(sheetId: Int, grid: (rows: Int, columns: Int)) -> [SheetsJSON.Request] {
+        let header = GroupSheetStyle.headerRow
+        var requests = [
+            SheetsJSON.Request(repeatCell: SheetsJSON.RepeatCell(
+                range: SheetsJSON.GridRange(sheetId: sheetId),
+                cell: SheetsJSON.CellData(userEnteredFormat: SheetsJSON.CellFormat(
+                    textFormat: SheetsJSON.TextFormat(fontFamily: GroupSheetStyle.fontFamily))),
+                fields: "userEnteredFormat.textFormat.fontFamily")),
+            SheetsJSON.Request(repeatCell: SheetsJSON.RepeatCell(
+                range: SheetsJSON.GridRange(sheetId: sheetId, startRowIndex: header, endRowIndex: header + 1),
+                cell: SheetsJSON.CellData(userEnteredFormat: SheetsJSON.CellFormat(
+                    textFormat: SheetsJSON.TextFormat(bold: true, foregroundColorStyle: colorStyle(GroupSheetStyle.headerText)))),
+                fields: "userEnteredFormat.textFormat.bold,userEnteredFormat.textFormat.foregroundColorStyle")),
+        ]
+        // A grid with no row below the hidden ID row has nothing to draw borders on.
+        if grid.rows > header, grid.columns > 0 {
+            let border = SheetsJSON.Border(style: "SOLID", colorStyle: colorStyle(GroupSheetStyle.borderColor))
+            requests.append(SheetsJSON.Request(updateBorders: SheetsJSON.UpdateBorders(
+                range: SheetsJSON.GridRange(sheetId: sheetId, startRowIndex: header, endRowIndex: grid.rows,
+                                            startColumnIndex: 0, endColumnIndex: grid.columns),
+                top: border, bottom: border, left: border, right: border, innerHorizontal: border, innerVertical: border)))
+        }
+        return requests
+    }
+
+    /// The style requests of `sheet` once added with the ID `sheetId`; none for a sheet that is not styled.
+    static func styleRequests(of sheet: NewSheet, sheetId: Int) -> [SheetsJSON.Request] {
+        sheet.isStyled ? styleRequests(sheetId: sheetId, grid: gridSize(of: sheet)) : []
+    }
+
+    /// "#RRGGBB" as Google's colour: each channel divided by 255.
+    private static func colorStyle(_ hex: String) -> SheetsJSON.ColorStyle {
+        let value = Int(hex.dropFirst(), radix: 16) ?? 0
+        let channel = { (shift: Int) in Double(value >> shift & 0xFF) / 255 }
+        return SheetsJSON.ColorStyle(rgbColor: SheetsJSON.Color(red: channel(16), green: channel(8), blue: channel(0)))
     }
 
     /// One row of `cells` from (`row`, `column`); the parts of each cell in `fields` are written or cleared.
@@ -144,7 +208,8 @@ nonisolated enum SheetsRequests {
         }
     }
 
-    /// The requests that add `sheet` with the ID `sheetId` and fill it, and the grid it starts with.
+    /// The requests that add `sheet` with the ID `sheetId`, fill it and, when it is styled, style it, and the grid it
+    /// starts with.
     static func addSheet(_ sheet: NewSheet, sheetId: Int) -> (requests: [SheetsJSON.Request], grid: SheetGrid) {
         let size = gridSize(of: sheet)
         var requests = [
@@ -164,6 +229,7 @@ nonisolated enum SheetsRequests {
                 range: gridRange(sheetId, .columns, column), cell: SheetsJSON.CellData(userEnteredFormat: textFormat),
                 fields: "userEnteredFormat.numberFormat")))
         }
+        requests += styleRequests(of: sheet, sheetId: sheetId)
         return (requests, SheetGrid(sheetId: sheetId, rowCount: size.rows, columnCount: size.columns))
     }
 
@@ -177,10 +243,13 @@ nonisolated enum SheetsRequests {
         return SheetsJSON.SheetWithGrid(properties: properties(of: sheet, sheetId: nil), data: [grid])
     }
 
+    /// A styled sheet's properties freeze its first rows and columns (`GroupSheetStyle`).
     private static func properties(of sheet: NewSheet, sheetId: Int?) -> SheetsJSON.NewSheetProperties {
         let size = gridSize(of: sheet)
-        return SheetsJSON.NewSheetProperties(sheetId: sheetId, title: sheet.title,
-                                             gridProperties: SheetsJSON.GridProperties(rowCount: size.rows, columnCount: size.columns),
+        let grid = SheetsJSON.GridProperties(rowCount: size.rows, columnCount: size.columns,
+                                             frozenRowCount: sheet.isStyled ? GroupSheetStyle.frozenRows : nil,
+                                             frozenColumnCount: sheet.isStyled ? GroupSheetStyle.frozenColumns : nil)
+        return SheetsJSON.NewSheetProperties(sheetId: sheetId, title: sheet.title, gridProperties: grid,
                                              hidden: sheet.isHidden ? true : nil)
     }
 

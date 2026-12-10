@@ -39,6 +39,9 @@ nonisolated enum SheetsJSON {
     struct GridProperties: Codable {
         var rowCount: Int?
         var columnCount: Int?
+        /// Sent only for a sheet created with frozen rows or columns.
+        var frozenRowCount: Int?
+        var frozenColumnCount: Int?
     }
 
     struct GridData: Decodable {
@@ -81,6 +84,13 @@ nonisolated enum SheetsJSON {
         var backgroundColor: Color?
         /// Wins over `backgroundColor`; the Sheets UI stores a fill here.
         var backgroundColorStyle: ColorStyle?
+        var textFormat: TextFormat?
+    }
+
+    struct TextFormat: Encodable {
+        var fontFamily: String?
+        var bold: Bool?
+        var foregroundColorStyle: ColorStyle?
     }
 
     struct NumberFormat: Encodable {
@@ -162,6 +172,9 @@ nonisolated enum SheetsJSON {
         var repeatCell: RepeatCell?
         var copyPaste: CopyPaste?
         var updateCells: UpdateCells?
+        var updateBorders: UpdateBorders?
+        var addBanding: AddBanding?
+        var setBasicFilter: SetBasicFilter?
     }
 
     struct AddSheet: Encodable {
@@ -238,5 +251,50 @@ nonisolated enum SheetsJSON {
         var start: GridCoordinate
         var rows: [RowData]
         var fields: String
+    }
+
+    /// Sets the borders of `range`: its outer edges and the lines between its rows and its columns. A border left out
+    /// stays as it is.
+    struct UpdateBorders: Encodable {
+        var range: GridRange
+        var top: Border?
+        var bottom: Border?
+        var left: Border?
+        var right: Border?
+        var innerHorizontal: Border?
+        var innerVertical: Border?
+    }
+
+    struct Border: Encodable {
+        /// "SOLID" is a thin line.
+        var style: String
+        var colorStyle: ColorStyle
+    }
+
+    struct AddBanding: Encodable {
+        var bandedRange: BandedRange
+    }
+
+    /// Alternating row colours over `range`; its first row takes the header colour. A cell's own background shows
+    /// over the banding.
+    struct BandedRange: Encodable {
+        var bandedRangeId: Int
+        var range: GridRange
+        var rowProperties: BandingProperties
+    }
+
+    struct BandingProperties: Encodable {
+        var headerColorStyle: ColorStyle?
+        var firstBandColorStyle: ColorStyle?
+        var secondBandColorStyle: ColorStyle?
+    }
+
+    struct SetBasicFilter: Encodable {
+        var filter: BasicFilter
+    }
+
+    /// The sheet's filter: arrows on the first row of `range`.
+    struct BasicFilter: Encodable {
+        var range: GridRange
     }
 }

@@ -115,6 +115,14 @@ import Testing
         ["sheetId": sheetId, "rowIndex": row, "columnIndex": column]
     }
 
+    /// `sheet` without the Group sheet look, for a test of grids, hidden flags and sheet IDs alone (the look has its
+    /// own tests under "Group sheet style").
+    private static func unstyled(_ sheet: NewSheet) -> NewSheet {
+        var sheet = sheet
+        sheet.isStyled = false
+        return sheet
+    }
+
     // MARK: Reads
 
     @Test func readRowsAsksForAllSheetsInOneRequestAndTrims() async throws {
@@ -641,7 +649,7 @@ import Testing
 
     @Test func createSpreadsheetSendsTheFiveSheetsWithExactGridsAndHiddenIDs() async throws {
         let gateway = makeGateway()
-        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil, style: .spaced) } + [GroupSheetLayout.newSheet(title: "Summary")]
+        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil, style: .spaced) } + [Self.unstyled(GroupSheetLayout.newSheet(title: "Summary"))]
         let created = sheets.enumerated().map { index, sheet in
             let columns = sheet.rows.map(\.count).max() ?? 1
             return #"{"properties":\#(Self.properties(sheet.title, id: 100 + index, rows: sheet.rows.count, columns: columns))}"#
@@ -812,7 +820,7 @@ import Testing
         transport.enqueue(json: "{}")
         transport.enqueue(json: "{}")
 
-        try await gateway.addSheets([SheetKind.journal.newSheet(prefix: nil, style: .spaced), GroupSheetLayout.newSheet(title: "Summary")], in: spreadsheet)
+        try await gateway.addSheets([SheetKind.journal.newSheet(prefix: nil, style: .spaced), Self.unstyled(GroupSheetLayout.newSheet(title: "Summary"))], in: spreadsheet)
         try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "Journal")], in: spreadsheet)
 
         let requests = transport.requests
@@ -858,6 +866,128 @@ import Testing
         try await gateway.batchUpdate([], in: spreadsheet)
 
         #expect(transport.requests.isEmpty)
+    }
+
+    // MARK: Group sheet style
+
+    /// A colour as the adapter sends it: each channel of `hex` divided by 255.
+    private static func color(_ hex: Int) -> NSDictionary {
+        ["red": Double(hex >> 16 & 0xFF) / 255, "green": Double(hex >> 8 & 0xFF) / 255, "blue": Double(hex & 0xFF) / 255]
+    }
+
+    /// The cell formats of a Group sheet over a grid of `rows` × `columns`: the font everywhere, the header row's text
+    /// bold and white, thin borders below the hidden ID row.
+    private static func cellFormats(_ sheetId: Int, rows: Int, columns: Int) -> [NSDictionary] {
+        let border: NSDictionary = ["style": "SOLID", "colorStyle": ["rgbColor": color(0xB7B7B7)]]
+        return [
+            ["range": ["sheetId": sheetId], "cell": ["userEnteredFormat": ["textFormat": ["fontFamily": "Roboto Mono"]]],
+             "fields": "userEnteredFormat.textFormat.fontFamily"],
+            ["range": ["sheetId": sheetId, "startRowIndex": 1, "endRowIndex": 2],
+             "cell": ["userEnteredFormat": ["textFormat": ["bold": true, "foregroundColorStyle": ["rgbColor": color(0xFFFFFF)]]]],
+             "fields": "userEnteredFormat.textFormat.bold,userEnteredFormat.textFormat.foregroundColorStyle"],
+            ["range": ["sheetId": sheetId, "startRowIndex": 1, "endRowIndex": rows, "startColumnIndex": 0, "endColumnIndex": columns],
+             "top": border, "bottom": border, "left": border, "right": border, "innerHorizontal": border, "innerVertical": border],
+        ]
+    }
+
+    /// The banding and the basic filter of a Group sheet, open to the right and downwards from the header row.
+    private static func bandingAndFilter(_ sheetId: Int) -> [NSDictionary] {
+        let range: NSDictionary = ["sheetId": sheetId, "startRowIndex": 1]
+        return [
+            ["bandedRange": ["bandedRangeId": sheetId, "range": range, "rowProperties": [
+                "headerColorStyle": ["rgbColor": color(0x356854)],
+                "firstBandColorStyle": ["rgbColor": color(0xFFFFFF)],
+                "secondBandColorStyle": ["rgbColor": color(0xF6F8FA)],
+            ]]],
+            ["filter": ["range": range]],
+        ]
+    }
+
+    private static let styleKinds = ["repeatCell", "repeatCell", "updateBorders", "addBanding", "setBasicFilter"]
+
+    @Test func addingAGroupSheetStylesIt() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Algebra-Students", 1, 3, 4)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.addSheets([GroupSheetLayout.newSheet(title: "Algebra-21-1")], in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        #expect(sent.map(\.kind) == ["addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties"] + Self.styleKinds)
+        try #require(sent.count == 9)
+        let properties = try #require(sent[0].value["properties"] as? NSDictionary)
+        let sheetId = try #require(properties["sheetId"] as? Int)
+        #expect(properties["gridProperties"] as? NSDictionary
+                == ["rowCount": 2, "columnCount": 3, "frozenRowCount": 2, "frozenColumnCount": 2])
+        #expect(Array(sent[4...].map(\.value)) == Self.cellFormats(sheetId, rows: 2, columns: 3) + Self.bandingAndFilter(sheetId))
+        let banding = try #require(sent[7].value["bandedRange"] as? NSDictionary)
+        let header = try #require((banding["rowProperties"] as? NSDictionary)?["headerColorStyle"] as? NSDictionary)
+        #expect(header == ["rgbColor": ["red": Double(0x35) / 255, "green": Double(0x68) / 255, "blue": Double(0x54) / 255]])
+        // No style request touches a cell's background, so a colour set by hand or the white of a changed cell stays.
+        #expect(!sent[4...].contains { "\($0.value)".contains("background") })
+    }
+
+    @Test func restyleCoversColumnsInsertedEarlierInTheBatch() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Algebra-21-1", 7, 4, 5)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.insert(.columns, at: 4, sheet: "Algebra-21-1"), .restyle(sheet: "Algebra-21-1")],
+                                      in: spreadsheet)
+
+        let sent = try batch(try #require(transport.requests.last))
+        #expect(sent.map(\.kind) == ["insertDimension", "updateDimensionProperties", "repeatCell",
+                                     "repeatCell", "repeatCell", "updateBorders"])
+        try #require(sent.count == 6)
+        #expect(Array(sent[3...].map(\.value)) == Self.cellFormats(7, rows: 4, columns: 6))
+        let borders = try #require(sent[5].value["range"] as? NSDictionary)
+        #expect(borders["endColumnIndex"] as? Int == 5 + 1)
+        #expect(!sent[3...].contains { "\($0.value)".contains("background") })
+    }
+
+    @Test func createSpreadsheetStylesItsGroupSheetInASecondRequest() async throws {
+        let gateway = makeGateway()
+        let sheets = [GroupSheetLayout.newSheet(title: "Algebra-No Group"), SheetKind.students.newSheet(prefix: "Algebra", style: .joined)]
+        // Google may answer with a title in another case; titles are unique ignoring case.
+        let noGroup = Self.properties("Algebra-No group", id: 0, rows: 2, columns: 3)
+        let students = Self.properties("Algebra-Students", id: 41, rows: 1, columns: 4)
+        transport.enqueue(json: #"{"spreadsheetId":"new-id","sheets":[{"properties":\#(noGroup)},{"properties":\#(students)}]}"#)
+        transport.enqueue(json: "{}")
+
+        let id = try await gateway.createSpreadsheet(title: "Algebra", sheets: sheets)
+
+        let requests = transport.requests
+        try #require(requests.count == 2)
+        let sent = try #require(try body(of: requests[0])["sheets"] as? [NSDictionary])
+        try #require(sent.count == 2)
+        #expect((sent[0]["properties"] as? NSDictionary)?["gridProperties"] as? NSDictionary
+                == ["rowCount": 2, "columnCount": 3, "frozenRowCount": 2, "frozenColumnCount": 2])
+        #expect((sent[1]["properties"] as? NSDictionary)?["gridProperties"] as? NSDictionary == ["rowCount": 1, "columnCount": 4])
+        let style = try batch(requests[1], in: id)
+        #expect(style.map(\.kind) == Self.styleKinds)
+        #expect(style.map(\.value) == Self.cellFormats(0, rows: 2, columns: 3) + Self.bandingAndFilter(0))
+    }
+
+    @Test func unstyledSheetsGetNoStyleRequests() async throws {
+        let gateway = makeGateway()
+        let services = SheetKind.allCases.map { $0.newSheet(prefix: "Algebra", style: .joined) }
+        let visible = NewSheet(title: "Algebra-Notes", rows: [["Notes"]], hiddenRows: [], hiddenColumns: [])
+        transport.enqueue(json: #"{"spreadsheetId":"new-id","sheets":[]}"#)
+        transport.enqueue(json: "{}")
+        transport.enqueue(json: "{}")
+
+        let id = try await gateway.createSpreadsheet(title: "Algebra", sheets: [visible] + services)
+        try await gateway.addSheets([SheetKind.works.newSheet(prefix: "Geometry", style: .joined)], in: id)
+        try await gateway.batchUpdate([.insert(.rows, at: 1, sheet: "Geometry-Works")], in: id)
+
+        // No styling request after the creation: the next two are the added sheet and the batch.
+        let requests = transport.requests
+        try #require(requests.count == 3)
+        let created = try #require(try body(of: requests[0])["sheets"] as? [NSDictionary])
+        #expect(!created.contains { "\($0)".contains("frozen") })
+        let sent = try requests[1...].flatMap { try batch($0, in: id) }
+        #expect(!sent.contains { ["updateBorders", "addBanding", "setBasicFilter"].contains($0.kind) })
+        #expect(!sent.contains { "\($0.value)".contains("fontFamily") || "\($0.value)".contains("frozen") })
     }
 
     // MARK: Batch writes

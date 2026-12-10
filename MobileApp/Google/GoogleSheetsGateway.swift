@@ -84,7 +84,24 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         guard let id = response.spreadsheetId else { throw GatewayError.rejected("Google's answer has no spreadsheet ID.") }
         let spreadsheet = SpreadsheetID(rawValue: id)
         remember(response.sheets ?? [], in: spreadsheet, listsEverySheet: true)
+        await style(sheets, createdAs: response.sheets ?? [], in: spreadsheet)
         return spreadsheet
+    }
+
+    /// Styles the styled sheets among `sheets` with one more request, each found by its title among the sheets
+    /// Google created (in any case); no request when none is styled. These are the requests an added sheet gets
+    /// (`SheetsRequests.styleRequests`), so both paths style alike. A failure leaves the sheets plain instead of
+    /// failing the creation, since the spreadsheet exists and trying again would make another.
+    private func style(_ sheets: [NewSheet], createdAs created: [SheetsJSON.Sheet], in spreadsheet: SpreadsheetID) async {
+        let requests = sheets.filter(\.isStyled).flatMap { sheet -> [SheetsJSON.Request] in
+            guard let properties = (created.first { $0.properties.title == sheet.title }
+                                    ?? created.first { Self.isSameTitle($0.properties.title, sheet.title) })?.properties else {
+                return []
+            }
+            return SheetsRequests.styleRequests(of: sheet, sheetId: properties.sheetId)
+        }
+        guard !requests.isEmpty else { return }
+        try? await post(requests, to: spreadsheet)
     }
 
     func url(of spreadsheet: SpreadsheetID) -> URL {

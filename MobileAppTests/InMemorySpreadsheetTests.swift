@@ -362,4 +362,35 @@ struct InMemorySpreadsheetTests {
         #expect(sheets.isSheetHidden("H2", in: id))
         #expect(sheets.writeBatchCount == 2)
     }
+
+    @Test func restyleCoversTheCurrentGrid() async throws {
+        let sheets = InMemorySubjectSpreadsheet()
+        let id = try await sheets.createSpreadsheet(title: "T", sheets: [
+            GroupSheetLayout.newSheet(title: "G"), NewSheet(title: "Plain", rows: [["a"]], hiddenRows: [], hiddenColumns: []),
+        ])
+        let created = try #require(sheets.sheetStyle("G", in: id))
+        #expect(created.formattedGrid == GridSize(rows: 2, columns: 3))
+        #expect(sheets.sheetStyle("Plain", in: id) == nil)
+
+        try await sheets.batchUpdate([
+            .insert(.rows, at: 2, sheet: "G"),
+            .insert(.columns, at: 3, sheet: "G"),
+            .restyle(sheet: "G"),
+            .insert(.rows, at: 3, sheet: "G"),
+        ], in: id)
+
+        // The cell formats cover the grid as the batch held it at the restyle; inserts do not move them.
+        var restyled = created
+        restyled.formattedGrid = GridSize(rows: 3, columns: 4)
+        #expect(sheets.sheetStyle("G", in: id) == restyled)
+        #expect(sheets.gridSize("G", in: id) == GridSize(rows: 4, columns: 4))
+        #expect(sheets.restyles == ["G"])
+
+        // All or none: a batch that fails records no restyle.
+        await #expect(throws: GatewayError.indexOutOfRange) {
+            try await sheets.batchUpdate([.restyle(sheet: "G"), .delete(.rows, at: 99, sheet: "G")], in: id)
+        }
+        #expect(sheets.restyles == ["G"])
+        #expect(sheets.sheetStyle("G", in: id) == restyled)
+    }
 }

@@ -75,19 +75,23 @@ enum SheetChange: Equatable, Sendable {
     case writeRow([CellContent], row: Int, sheet: String)
     /// `whiteBackground: false` leaves the background as it is.
     case writeCell(CellContent, note: NoteUpdate, whiteBackground: Bool, row: Int, column: Int, sheet: String)
+    /// Applies a Group sheet's cell formats (`GroupSheetStyle`) again over its grid as the earlier changes left it:
+    /// the font on every cell, the header row's text bold and white, the borders. Backgrounds, values and notes stay;
+    /// so do the banding, the filter and the frozen rows and columns, which are set once, when the sheet is created.
+    case restyle(sheet: String)
 
     var sheet: String {
         switch self {
         case .insert(_, _, let sheet), .delete(_, _, let sheet), .move(_, _, _, let sheet),
-             .writeRow(_, _, let sheet), .writeCell(_, _, _, _, _, let sheet):
+             .writeRow(_, _, let sheet), .writeCell(_, _, _, _, _, let sheet), .restyle(let sheet):
             sheet
         }
     }
 }
 
 /// A sheet to create: its title, its rows of text, which rows and columns are hidden, which columns stay plain
-/// text (so "21-1" is never read as a date), and whether the sheet itself is hidden (listed only in the sheet list).
-/// Sheets refuses a spreadsheet whose every sheet is hidden.
+/// text (so "21-1" is never read as a date), whether the sheet itself is hidden (listed only in the sheet list), and
+/// whether it gets the Group sheet look (`GroupSheetStyle`). Sheets refuses a spreadsheet whose every sheet is hidden.
 nonisolated struct NewSheet: Equatable, Sendable {
     var title: String
     var rows: [[String]]
@@ -95,6 +99,7 @@ nonisolated struct NewSheet: Equatable, Sendable {
     var hiddenColumns: Set<Int>
     var textColumns: Set<Int> = []
     var isHidden: Bool = false
+    var isStyled: Bool = false
 }
 
 nonisolated struct SpreadsheetInfo: Equatable, Sendable {
@@ -104,7 +109,8 @@ nonisolated struct SpreadsheetInfo: Equatable, Sendable {
 
 /// The teacher's Google spreadsheet as the app sees it. All rows and columns are 0-based.
 protocol SubjectSpreadsheetGateway: AnyObject {
-    /// One request: the spreadsheet with exactly `sheets`, each with a grid of exactly its rows and widest row.
+    /// One request: the spreadsheet with exactly `sheets`, each with a grid of exactly its rows and widest row; and
+    /// one more that styles the styled ones (`NewSheet.isStyled`), when there are any.
     func createSpreadsheet(title: String, sheets: [NewSheet]) async throws -> SpreadsheetID
     func url(of spreadsheet: SpreadsheetID) -> URL
     func info(of spreadsheet: SpreadsheetID) async throws -> SpreadsheetInfo

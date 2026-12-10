@@ -22,6 +22,18 @@ struct GridSize: Equatable {
     var columns: Int
 }
 
+/// The look of a sheet the app created styled (`GroupSheetStyle`), as Sheets would show it: header fill (the
+/// banding's header colour), header text colour and weight, font, band colours, the row the basic filter starts on,
+/// the frozen rows and columns, and the grid the cell formats (font, header text, borders) last covered. Rows and
+/// columns inserted since are outside `formattedGrid` until a `.restyle`; banding and filter are open-ended, so they
+/// cover them anyway.
+struct FakeSheetStyle: Equatable {
+    var headerFill: String, headerText: String, isHeaderBold: Bool, fontFamily: String, bandColors: [String]
+    var filterFromRow: Int, frozenRows: Int, frozenColumns: Int
+    /// The grid the cell formats last covered.
+    var formattedGrid: GridSize
+}
+
 /// A sheet's cells inside a grid of `rowCount` × `columnCount`. Rows may be ragged and `cells` may be shorter than the
 /// grid; a missing cell is an empty cell. Hidden flags move with their row or column.
 private struct FakeSheet {
@@ -35,6 +47,8 @@ private struct FakeSheet {
     var textColumns: Set<Int> = []
     /// Listed only in the sheet list.
     var isHidden = false
+    /// nil for a sheet created without the Group sheet look, or made by the teacher.
+    var style: FakeSheetStyle?
 
     var gridSize: GridSize { GridSize(rows: rowCount, columns: columnCount) }
 
@@ -84,6 +98,10 @@ private struct FakeSheet {
         case .writeRow(let values, let row, _): try writeRow(values, at: row)
         case .writeCell(let content, let note, let whiteBackground, let row, let column, _):
             try writeCell(content, note: note, whiteBackground: whiteBackground, row: row, column: column)
+        case .restyle:
+            // Sheets applies the cell formats to any sheet; only a styled sheet has a record of what they cover.
+            let grid = gridSize
+            style?.formattedGrid = grid
         }
     }
 
@@ -358,6 +376,8 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     private(set) var reads: [String] = []
     /// For each mutating request that applied, the titles of the sheets it changed.
     private(set) var writeBatches: [Set<String>] = []
+    /// The title of the sheet of each `.restyle` applied, in order.
+    private(set) var restyles: [String] = []
     var readCount: Int { reads.count }
     var writeBatchCount: Int { writeBatches.count }
     /// The next reading request parks before it connects (`parkNextRead()`).
@@ -429,13 +449,16 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             let index = try spreadsheetIndex(spreadsheet)
             // Applied to a copy, which replaces the spreadsheet only if every change succeeded.
             var copy = spreadsheets[index]
+            var restyled: [String] = []
             for change in changes {
                 guard let sheetIndex = copy.sheets.firstIndex(where: { $0.title == change.sheet }) else {
                     throw GatewayError.sheetNotFound(change.sheet)
                 }
                 try copy.sheets[sheetIndex].apply(change)
+                if case .restyle(let sheet) = change { restyled.append(sheet) }
             }
             spreadsheets[index] = copy
+            restyles += restyled
             return Set(changes.map(\.sheet))
         }
     }
@@ -516,6 +539,11 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
 
     func isColumnHidden(_ column: Int, sheet: String, in spreadsheet: SpreadsheetID) -> Bool {
         try! withSheet(sheet, in: spreadsheet) { $0.hiddenColumns.contains(column) }
+    }
+
+    /// The sheet's look; nil for a sheet the app created unstyled, or the teacher made.
+    func sheetStyle(_ sheet: String, in spreadsheet: SpreadsheetID) -> FakeSheetStyle? {
+        try! withSheet(sheet, in: spreadsheet) { $0.style }
     }
 
     /// The sheet is hidden: listed only in Sheets' sheet list.
@@ -645,6 +673,13 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             }
             sheet.rowCount = max(minimumGrid.rows, new.rows.count)
             sheet.columnCount = max(minimumGrid.columns, new.rows.map(\.count).max() ?? 0)
+            if new.isStyled {
+                sheet.style = FakeSheetStyle(
+                    headerFill: GroupSheetStyle.headerFill, headerText: GroupSheetStyle.headerText, isHeaderBold: true,
+                    fontFamily: GroupSheetStyle.fontFamily, bandColors: GroupSheetStyle.bandColors,
+                    filterFromRow: GroupSheetStyle.headerRow, frozenRows: GroupSheetStyle.frozenRows,
+                    frozenColumns: GroupSheetStyle.frozenColumns, formattedGrid: sheet.gridSize)
+            }
             copy.sheets.append(sheet)
         }
         if !sheets.isEmpty, !copy.sheets.contains(where: { !$0.isHidden }) { throw Self.everySheetHiddenError }

@@ -48,7 +48,8 @@ struct GroupSheetsLayout: Equatable {
 /// Final Grades travel with their cells; then only the app's own cells whose content differs are written. Each planned
 /// change sees the sheet as the ones before it left it, and a row or column is inserted before anything is written
 /// into it. A Student who changes Group leaves one sheet and joins another, which gets their cells from the Defenses
-/// on the phone.
+/// on the phone. A sheet's changes that insert a row or column end with one `.restyle` of it; no other change does,
+/// so a Defense never restyles (`GroupSheetStyle`).
 struct GroupSheets {
     let connection: SpreadsheetConnection
     private let gateway: any SubjectSpreadsheetGateway
@@ -154,7 +155,11 @@ struct GroupSheets {
 
             let lists = SheetLists(students: visit.students, works: state.works)
             if lists != sheet.plannedFor {
-                layout.changes += plan(&sheet.model, title: sheet.title, students: visit.students, state: state, index: &index)
+                let changes = plan(&sheet.model, title: sheet.title, students: visit.students, state: state, index: &index)
+                layout.changes += changes
+                // An inserted row or column starts plain: the sheet's cell formats are applied again, once, over the
+                // grid these changes leave (`GroupSheetStyle`).
+                if changes.contains(where: \.isInsert) { layout.changes.append(.restyle(sheet: sheet.title)) }
                 sheet.plannedFor = lists
             }
             sheets[key] = sheet
@@ -518,6 +523,8 @@ private struct SummaryModel {
             for (column, content) in values.enumerated() { set(content, row: row, column: column) }
         case .writeCell(let content, _, _, let row, let column, _):
             set(content, row: row, column: column)
+        case .restyle:
+            break
         }
         // An insert, delete or move shifts the indices after it: found again, at the cost of the change itself.
         switch change {
@@ -525,7 +532,7 @@ private struct SummaryModel {
             appColumns = Self.marked(keysByColumn, from: SummaryLayout.firstWorkColumn)
         case .insert(.rows, _, _), .delete(.rows, _, _), .move(.rows, _, _, _):
             appRows = Self.marked(idsByRow, from: SummaryLayout.firstStudentRow)
-        case .writeRow, .writeCell:
+        case .writeRow, .writeCell, .restyle:
             break
         }
     }
@@ -569,6 +576,10 @@ private struct SummaryModel {
 }
 
 private extension SheetChange {
+    var isInsert: Bool {
+        if case .insert = self { true } else { false }
+    }
+
     /// The sheet change that makes `step`, whose indices are the sheet's.
     init<ID>(_ step: LayoutStep<ID>, _ dimension: Dimension, sheet: String) {
         switch step {
