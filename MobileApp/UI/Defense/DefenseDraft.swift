@@ -1,7 +1,7 @@
 import Foundation
 
 /// An Asked Question while the Defense is being edited. It starts unmarked (`result == nil`), so a forgotten mark
-/// never reaches the Journal or the Summary: the core's `AnswerResult` has no unmarked case.
+/// never reaches the Journal or a Group sheet: the core's `AnswerResult` has no unmarked case.
 struct DraftQuestion: Identifiable, Equatable {
     let id: UUID
     var source: QuestionSource

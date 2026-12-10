@@ -55,9 +55,10 @@ struct UserMessageTests {
 
     // MARK: Session errors
 
-    @Test func damagedSummaryOffersTheSpreadsheet() {
-        #expect(text(TeacherSessionError.summaryLayoutDamaged) == "The Summary sheet's layout was changed by hand. Restore it to sync.")
-        #expect(action(TeacherSessionError.summaryLayoutDamaged) == .openSpreadsheet)
+    @Test func damagedGroupSheetNamesItAndOffersTheSpreadsheet() {
+        let error = TeacherSessionError.sheetLayoutDamaged("Web development-21-1")
+        #expect(text(error) == "The layout of the sheet “Web development-21-1” was changed by hand. Restore it to sync.")
+        #expect(action(error) == .openSpreadsheet)
     }
 
     @Test(arguments: [TeacherSessionError.unknownStudent, .unknownWork])
@@ -133,7 +134,7 @@ struct UserMessageTests {
         let all: [TeacherSessionError] = [
             .emptyName, .duplicateSubjectName, .unknownSubject, .notConnected, .alreadyConnected,
             .secondIndividualWork, .unknownWork, .unknownStudent, .unknownQuestion, .unknownDefense,
-            .invalidGrade, .invalidScore, .emptyQuestion, .summaryLayoutDamaged, .hasPendingChanges,
+            .invalidGrade, .invalidScore, .emptyQuestion, .sheetLayoutDamaged("Web development-21-1"), .hasPendingChanges,
             .studentHasPendingChanges, .emptyGroup,
         ]
         // The screens prevent these or handle them themselves.

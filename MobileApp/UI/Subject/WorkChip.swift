@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One Work in a roster row: its name over the latest Defense's value, as the Summary cell shows it. A Grade sits in
+/// One Work in a roster row: its name over the latest Defense's value, as its Group sheet cell shows it. A Grade sits in
 /// a filled capsule, a share of answers or a score is plain, "—" means not defended yet, and a small "×2" counts the
 /// attempts. Tapping it starts a new Defense of the Student on the Work. Content, not a floating control: no glass.
 ///
@@ -61,7 +61,7 @@ struct WorkChip: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
         case "":
-            // A Defense with neither questions nor a Grade puts nothing in the Summary: it only counts as defended.
+            // A Defense with neither questions nor a Grade puts nothing in the Group sheet: it only counts as defended.
             Image(systemName: "checkmark")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Rules for turning recorded Defenses into what the teacher sees: attempt numbers, answer summaries, Journal text
-/// and Summary cells.
+/// and Group sheet cells.
 enum DefenseRules {
     /// In the order recorded: by `recordedAt`, ties by position in `defenses` (the order they were saved).
     static func orderedByRecording(_ defenses: [Defense]) -> [Defense] {
@@ -55,12 +55,12 @@ enum DefenseRules {
         return .text("\(answered)/\(questions.count)")
     }
 
-    /// The question lines of the Journal and the Summary note: "<text> — <result>".
+    /// The question lines of the Journal and the Group sheet cell note: "<text> — <result>".
     static func questionLines(_ questions: [AskedQuestion]) -> [String] {
         questions.map { "\($0.text) — \(resultText($0.result))" }
     }
 
-    // MARK: Summary
+    // MARK: Group sheet cells
 
     /// A Student's Work cell: the latest Defense's Grade, or else its answered summary; empty with no Defense.
     static func summaryValue(latest: Defense?) -> CellContent {

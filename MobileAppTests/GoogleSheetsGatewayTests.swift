@@ -219,6 +219,22 @@ import Testing
         #expect(query("ranges", of: requests[2]) == ["'Summary'"])
     }
 
+    @Test func readContentsGivesNilForAMissingSheetBeforeOneThatExists() async throws {
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "Unable to parse range: 'Gone'"))
+        transport.enqueue(json: Self.infoJSON(sheets: ["Web development-21-1"]))
+        transport.enqueue(json: #"""
+        {"sheets":[{"properties":\#(Self.properties("Web development-21-1", id: 5)),
+          "data":[{"rowData":[{"values":[{"userEnteredValue":{"stringValue":"ID"}}]}]}]}]}
+        """#)
+
+        let contents = try await makeGateway().readContents(sheets: ["Gone", "Web development-21-1"], in: spreadsheet)
+
+        #expect(contents == [nil, [[.text("ID")]]])
+        let requests = transport.requests
+        try #require(requests.count == 3)
+        #expect(query("ranges", of: requests[2]) == ["'Web development-21-1'"])
+    }
+
     @Test func readContentsOfOnlyMissingSheetsSkipsTheReRead() async throws {
         transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "Unable to parse range: 'Gone'"))
         transport.enqueue(json: Self.infoJSON(sheets: ["Summary"]))
@@ -596,7 +612,7 @@ import Testing
 
     @Test func createSpreadsheetSendsTheFiveSheetsWithExactGridsAndHiddenIDs() async throws {
         let gateway = makeGateway()
-        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil) }
+        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil) } + [GroupSheetLayout.newSheet(title: "Summary")]
         let created = sheets.enumerated().map { index, sheet in
             let columns = sheet.rows.map(\.count).max() ?? 1
             return #"{"properties":\#(Self.properties(sheet.title, id: 100 + index, rows: sheet.rows.count, columns: columns))}"#
@@ -623,19 +639,18 @@ import Testing
         #expect(sent.map { ($0["properties"] as? NSDictionary)?["title"] as? String }
                 == ["Students", "Works", "Questions", "Journal", "Summary"])
 
-        #expect(sent[4]["properties"] as? NSDictionary == ["title": "Summary", "gridProperties": ["rowCount": 2, "columnCount": 4]])
+        #expect(sent[4]["properties"] as? NSDictionary == ["title": "Summary", "gridProperties": ["rowCount": 2, "columnCount": 3]])
         let summary = try #require((sent[4]["data"] as? [NSDictionary])?.first)
         #expect((sent[4]["data"] as? [NSDictionary])?.count == 1)
         #expect(summary["startRow"] as? Int == 0)
         #expect(summary["startColumn"] as? Int == 0)
         #expect((summary["rowMetadata"] as? [NSDictionary])?.map { $0["hiddenByUser"] as? Bool } == [true, false])
-        #expect((summary["columnMetadata"] as? [NSDictionary])?.map { $0["hiddenByUser"] as? Bool } == [true, false, false, false])
+        #expect((summary["columnMetadata"] as? [NSDictionary])?.map { $0["hiddenByUser"] as? Bool } == [true, false, false])
         let summaryRows = try #require(summary["rowData"] as? [NSDictionary])
         try #require(summaryRows.count == 2)
         let id0: NSDictionary = ["userEnteredValue": ["stringValue": "ID"]]
         let marker: NSDictionary = ["userEnteredValue": ["stringValue": SummaryLayout.labTotalMarker]]
-        let textOnly: NSDictionary = ["userEnteredFormat": ["numberFormat": ["type": "TEXT"]]]
-        #expect(summaryRows[0]["values"] as? [NSDictionary] == [id0, NSDictionary(), textOnly, marker])
+        #expect(summaryRows[0]["values"] as? [NSDictionary] == [id0, NSDictionary(), marker])
 
         #expect(sent[3]["properties"] as? NSDictionary == ["title": "Journal", "gridProperties": ["rowCount": 1, "columnCount": 12]])
         let journal = try #require((sent[3]["data"] as? [NSDictionary])?.first)
@@ -650,7 +665,7 @@ import Testing
 
     @Test func createSpreadsheetFormatsGroupAndSubgroupAsText() async throws {
         let gateway = makeGateway()
-        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil) }
+        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil) } + [GroupSheetLayout.newSheet(title: "Summary")]
         transport.enqueue(json: #"{"spreadsheetId":"new-id","sheets":[]}"#)
 
         _ = try await gateway.createSpreadsheet(title: "Web development", sheets: sheets)
@@ -671,9 +686,9 @@ import Testing
         #expect(students.first?.count == 4)
         #expect(students.first?.map { $0 == text } == [false, false, true, true])
         #expect(students.first?[1] == nil)
-        // Journal: Group and Subgroup (E and F); Summary: Group (C).
+        // Journal: Group and Subgroup (E and F); Summary: none.
         #expect(try formats(3).first?.enumerated().filter { $0.element == text }.map(\.offset) == [4, 5])
-        #expect(try formats(4).flatMap { $0.enumerated().filter { $0.element == text }.map(\.offset) } == [2, 2])
+        #expect(try formats(4).flatMap { $0.enumerated().filter { $0.element == text }.map(\.offset) } == [])
         #expect(try formats(1).flatMap { $0 }.allSatisfy { $0 == nil })
         // A text cell keeps its value next to the format.
         let group = try #require(((sent[0]["data"] as? [NSDictionary])?.first?["rowData"] as? [NSDictionary])?.first?["values"] as? [NSDictionary])[2]
@@ -735,7 +750,7 @@ import Testing
         transport.enqueue(json: "{}")
         transport.enqueue(json: "{}")
 
-        try await gateway.addSheets([SheetKind.journal.newSheet(prefix: nil), SheetKind.summary.newSheet(prefix: nil)], in: spreadsheet)
+        try await gateway.addSheets([SheetKind.journal.newSheet(prefix: nil), GroupSheetLayout.newSheet(title: "Summary")], in: spreadsheet)
         try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "Journal")], in: spreadsheet)
 
         let requests = transport.requests
@@ -744,9 +759,8 @@ import Testing
         let sent = try batch(requests[1])
         #expect(sent.map(\.kind) == ["addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties",
                                      "repeatCell", "repeatCell",
-                                     "addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties",
-                                     "repeatCell"])
-        try #require(sent.count == 11)
+                                     "addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties"])
+        try #require(sent.count == 10)
         let journalProperties = try #require(sent[0].value["properties"] as? NSDictionary)
         let journalID = try #require(journalProperties["sheetId"] as? Int)
         let summaryProperties = try #require(sent[6].value["properties"] as? NSDictionary)
@@ -757,7 +771,7 @@ import Testing
         }
         #expect(journalID != summaryID)
         #expect(journalProperties == ["sheetId": journalID, "title": "Journal", "gridProperties": ["rowCount": 1, "columnCount": 12]])
-        #expect(summaryProperties == ["sheetId": summaryID, "title": "Summary", "gridProperties": ["rowCount": 2, "columnCount": 4]])
+        #expect(summaryProperties == ["sheetId": summaryID, "title": "Summary", "gridProperties": ["rowCount": 2, "columnCount": 3]])
 
         #expect(sent[1].value["start"] as? NSDictionary == Self.start(journalID, row: 0, column: 0))
         #expect(sent[1].value["fields"] as? String == "userEnteredValue")

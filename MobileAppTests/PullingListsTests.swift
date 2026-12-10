@@ -69,8 +69,8 @@ struct PullingListsTests {
 
     @Test func failedSummaryLayoutOnPullLeavesTheListsAsTheyWere() async throws {
         let world = try TestWorld()
-        let (subject, spreadsheet) = try await world.connectedSubject()
-        // A Work row that already has its ID, so the only request the pull writes is the Summary's layout.
+        let (subject, spreadsheet) = try await world.connectedSubject(students: [["", "Shevchenko Taras", "21-1"]])
+        // A Work row that already has its ID, so the only request the pull writes is the Group sheet's layout.
         let lab = UUID()
         world.sheets.teacherAppendRow([lab.uuidString, "Lab 1", "Lab"], sheet: world.sheet(.works), in: spreadsheet)
         world.sheets.failNextBatchBeforeApplying = true
@@ -80,7 +80,7 @@ struct PullingListsTests {
         #expect(world.session.works(subjectID: subject.id).isEmpty)
         try await world.session.syncNow()
         #expect(world.session.works(subjectID: subject.id).map(\.id) == [lab])
-        #expect(world.sheets.rows(world.sheet(.summary), in: spreadsheet)[0].contains(lab.uuidString))
+        #expect(world.sheets.rows(world.groupSheet("21-1"), in: spreadsheet)[0].contains(lab.uuidString))
     }
 
     @Test func groupsAndSubgroupsComeFromStudents() async throws {

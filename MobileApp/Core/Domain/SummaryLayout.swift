@@ -1,6 +1,6 @@
 import Foundation
 
-/// One structural change to a list of IDs (Summary columns or rows), with array semantics.
+/// One structural change to a list of IDs (Group sheet columns or rows), with array semantics.
 enum LayoutStep<ID: Hashable>: Equatable {
     case delete(at: Int)
     case insert(id: ID, at: Int)
@@ -17,14 +17,14 @@ enum LayoutStep<ID: Hashable>: Equatable {
     }
 }
 
-/// Where the app's block sits in the Summary and how it changes. The block's columns run from D to the last
+/// Where the app's block sits in a Group sheet and how it changes. The block's columns run from C to the last
 /// column with an app marker (a Work ID or LAB_TOTAL) in the hidden row 1; its rows run from row 3 to the last row
 /// with a Student ID in column A. Other columns and rows, inside the block or after it, are the teacher's.
 enum SummaryLayout {
-    static let labTotalMarker = "LAB_TOTAL"
-    static let labTotalHeader = "Lab Total"
-    /// 0-based: column D.
-    static let firstWorkColumn = 3
+    nonisolated static let labTotalMarker = "LAB_TOTAL"
+    nonisolated static let labTotalHeader = "Lab Total"
+    /// 0-based: column C, right after Full Name.
+    static let firstWorkColumn = 2
     /// 0-based: row 3.
     static let firstStudentRow = 2
 

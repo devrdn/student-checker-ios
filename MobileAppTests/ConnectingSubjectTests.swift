@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 struct ConnectingSubjectTests {
-    private let allSheets = ["Students", "Works", "Questions", "Journal", "Summary"]
+    private let allSheets = ["Students", "Works", "Questions", "Journal"]
 
     @Test func createSubjectTrimsName() throws {
         let world = try TestWorld()
@@ -36,17 +36,11 @@ struct ConnectingSubjectTests {
             "Defense ID", "Date", "Student ID", "Student", "Group", "Subgroup",
             "Work", "Attempt", "Grade", "Answered", "Questions", "Comments",
         ])
-        #expect(world.sheets.rows("Summary", in: id) == [
-            ["ID", "", "", "LAB_TOTAL"],
-            ["", "Full Name", "Group", "Lab Total"],
-        ])
         for sheet in allSheets {
             #expect(world.sheets.isColumnHidden(0, sheet: sheet, in: id))
         }
         #expect(world.sheets.isColumnHidden(2, sheet: "Journal", in: id))
         #expect(!world.sheets.isColumnHidden(1, sheet: "Journal", in: id))
-        #expect(world.sheets.isRowHidden(0, sheet: "Summary", in: id))
-        #expect(!world.sheets.isRowHidden(1, sheet: "Summary", in: id))
         #expect(world.session.spreadsheetURL(subjectID: subject.id) == world.sheets.url(of: id))
     }
 
@@ -56,7 +50,7 @@ struct ConnectingSubjectTests {
         try await world.session.connectToNewSpreadsheet(subjectID: subject.id)
 
         let id = try #require(world.session.subjects[0].connection?.spreadsheetID)
-        let expected: [String: Set<Int>] = ["Students": [2, 3], "Works": [], "Questions": [], "Journal": [4, 5], "Summary": [2]]
+        let expected: [String: Set<Int>] = ["Students": [2, 3], "Works": [], "Questions": [], "Journal": [4, 5]]
         for (sheet, columns) in expected {
             let text = (0..<12).filter { world.sheets.isTextColumn($0, sheet: sheet, in: id) }
             #expect(Set(text) == columns, "\(sheet)")
@@ -97,7 +91,7 @@ struct ConnectingSubjectTests {
 
         try await world.session.connectToExistingSpreadsheet(subjectID: databases.id, spreadsheetID: id)
 
-        #expect(world.sheets.sheetTitles(of: id) == allSheets + allSheets.map { "Databases - \($0)" })
+        #expect(world.sheets.sheetTitles(of: id) == allSheets + ["Algorithms-21-1"] + allSheets.map { "Databases - \($0)" })
         #expect(world.session.subjects[1].connection?.sheetPrefix == "Databases")
         #expect(world.sheets.rows("Students", in: id).dropFirst().map { $0[1] } == ["Shevchenko Taras"])
         #expect(world.session.students(subjectID: databases.id).isEmpty)
@@ -111,12 +105,12 @@ struct ConnectingSubjectTests {
 
         try await world.session.connectToExistingSpreadsheet(subjectID: again.id, spreadsheetID: id)
 
-        #expect(world.sheets.sheetTitles(of: id) == allSheets)
+        #expect(world.sheets.sheetTitles(of: id) == allSheets + ["Algorithms-21-1"])
         #expect(world.session.subjects[0].connection?.sheetPrefix == nil)
         #expect(world.session.students(subjectID: again.id).map(\.fullName) == ["Shevchenko Taras"])
     }
 
-    @Test func newSpreadsheetIsCreatedWithItsFiveSheetsInOneRequest() async throws {
+    @Test func newSpreadsheetIsCreatedWithItsFourSheetsInOneRequest() async throws {
         let world = try TestWorld()
         let subject = try world.session.createSubject(name: "Web development")
 
@@ -124,7 +118,7 @@ struct ConnectingSubjectTests {
 
         let id = try #require(world.session.subjects[0].connection?.spreadsheetID)
         #expect(world.sheets.sheetTitles(of: id) == allSheets)
-        // Nothing is written after the creation: an empty Subject has no Summary layout to write.
+        // Nothing is written after the creation: an empty Subject has no Group sheet to lay out.
         #expect(world.sheets.writeBatches.first == [])
         #expect(world.sheets.writeBatchCount == 1)
     }
@@ -142,7 +136,7 @@ struct ConnectingSubjectTests {
         }
         try world.session.disconnect(subjectID: subject.id)
         try await world.session.connectToExistingSpreadsheet(subjectID: subject.id, spreadsheetID: id)
-        #expect(world.sheets.sheetTitles(of: id).count == 5)
+        #expect(world.sheets.sheetTitles(of: id).count == 4)
         #expect(world.sheets.sheetTitles(of: id) == allSheets.map { "Web development - \($0)" })
     }
 
@@ -159,12 +153,12 @@ struct ConnectingSubjectTests {
         try await session.connectToExistingSpreadsheet(subjectID: subject.id, spreadsheetID: id)
 
         #expect(world.sheets.spreadsheetTitles == ["Web development"])
-        #expect(world.sheets.sheetTitles(of: id) == allSheets)
+        #expect(world.sheets.sheetTitles(of: id) == allSheets + [world.groupSheet("21-1")])
         #expect(session.students(subjectID: subject.id) == [student])
         #expect(session.works(subjectID: subject.id) == [lab1])
         #expect(session.previousDefenses(subjectID: subject.id, studentID: student.id, workID: lab1.id).map(\.id) == [defense.id])
         #expect(world.sheets.rows("Journal", in: id).dropFirst().map(\.first) == [defense.id.uuidString])
-        #expect(world.sheets.cell("Summary", "D3", in: id).content == .number(7))
+        #expect(world.sheets.cell(world.groupSheet("21-1"), "C3", in: id).content == .number(7))
     }
 
     @Test func disconnectKeepsSpreadsheet() async throws {

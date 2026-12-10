@@ -3,25 +3,25 @@
 Use a scratch Google account or a spreadsheet you can throw away. Every step names what you do and what you should see. The app's "Google Sheets Check" screen has the buttons. In Debug builds it opens from the account menu (the person icon at the top left of the Subjects list), as "Google Sheets Check", in a sheet. The section "Screens" at the end checks the real screens.
 
 - **M1: Sign in.** Tap "Sign In with Google". The consent screen asks for access to Google Sheets. After you accept, the screen shows "Signed in as" and your email.
-- **M2: Run Check.** Tap "Run Check". The new spreadsheet has exactly Students, Works, Questions, Journal and Summary, and no "Sheet1". Column A is hidden in every sheet, column C too in the Journal, and row 1 in the Summary.
+- **M2: Run Check.** Tap "Run Check". The new spreadsheet has exactly Students, Works, Questions, Journal and the Group sheet 21-1 (titled `Sheet Check <date>-21-1`), with no "Summary" and no "Sheet1". Column A is hidden in every sheet, column C too in the Journal, and row 1 in the Group sheet 21-1.
 - **M3: Text stays text.** `21-1` and `1/3` show as typed, left-aligned (text), not as dates.
   - Type `21-1` by hand into the Group of a row the app added, and of a row you added in Sheets: both stay text.
-  - Type a grade by hand into a Summary Work column the app added: it is a number and Lab Total counts it.
+  - Type a grade by hand into a Work column the app added to the Group sheet 21-1: it is a number and Lab Total counts it.
   - A row the app appends carries the previous row's data validation (for example a dropdown), as rows Sheets inserts do.
-- **M4: Summary values.**
+- **M4: Values on the Group sheet 21-1.**
   - Ivanova on Lab 1 shows `1.5/2`; Petrov on Lab 1 shows `8`; both cells are white.
   - Ivanova's note has one block with "Questions:" and "Comments:" bullets.
   - The Lab Total is a formula.
-- **M5: Hand colours survive.** Colour Petrov's Summary row red by hand, then tap "Add Student". Aaronson's new row (sorted first) is not red, and Petrov's row is still red.
-- **M6: Add Lab.** Tap "Add Lab". A "Lab 3" column appears before Lab Total, and every Lab Total formula is now `=IFERROR(AVERAGE(<Lab 1>:<Lab 3>),"")`.
+- **M5: Hand colours survive.** Colour Petrov's row on the Group sheet 21-1 red by hand, then tap "Add Student". Aaronson's new row (sorted first) is not red, and Petrov's row is still red.
+- **M6: Add Lab.** Tap "Add Lab". A "Lab 3" column appears before Lab Total on the Group sheet 21-1, and every Lab Total formula is now `=IFERROR(AVERAGE(<Lab 1>:<Lab 3>),"")`.
   - Write down the formula text the sheet shows; it is the evidence for the Lab Total item of Plan 5 (see `docs/superpowers/plans/plan-5-carry-over.md`, Step 6). Record it in one line starting `- **M6 results.**`, followed by one formula text per action of Step 6, in order (after the formula typed in H3, after inserting the column at E, after deleting the column of the original F3, after moving the column of D3 two places right, and after inserting a column inside the range formula). Task 13 of Plan 5 checks for that line and stops without it. No one has run this check yet, so the line does not exist.
   - Experiments with the Decision 12 sheet rules (Plan 5, Task 7), same line or a line `- **Decision 12 results.**`: shrink a range to one column (delete a column inside `C3:D3`) and move a range end (move the column holding the end of a range), and write down the range text Sheets shows each time. Also try adding a sheet whose title differs from an existing one only in case, and write down whether Sheets' rejection message echoes the new title's own casing (unverified).
   - Type a number over one Lab Total, tap "Add Lab" again, and check that the typed number stays.
-- **M7: Order is restored.** Move Ivanova's Summary row to the bottom by hand, then tap "Sync Now". The rows are back in surname order.
+- **M7: Order is restored.** Move Ivanova's row on the Group sheet 21-1 to the bottom by hand, then tap "Sync Now". The rows are back in surname order.
 - **M8: Offline.** Turn the Mac's Wi-Fi off, then tap "Record Defense for Ivanova". "Pending changes" is 2 or more. Turn Wi-Fi on: within about 5-10 s pending drops to 0 and the Journal has the retake as Attempt 2.
 - **M9: Missing sheet.** Rename the Journal sheet by hand, then tap "Sync Now". The error reads as a missing sheet and pending stays. Rename it back and tap "Sync Now": pending is 0.
 - **M10: Signed out.** Tap "Sign Out", then "Sync Now". The error says the teacher is not signed in.
-- **M11: White wins over the teacher's colour.** Colour Ivanova's Lab 1 Summary cell green by hand, then tap "Record Defense for Ivanova" and "Sync Now". The cell is white again, and its note has one more block.
+- **M11: White wins over the teacher's colour.** Colour Ivanova's Lab 1 cell on the Group sheet 21-1 green by hand, then tap "Record Defense for Ivanova" and "Sync Now". The cell is white again, and its note has one more block.
 
 ## Screens
 
@@ -42,6 +42,7 @@ Run these on a phone or a simulator on iOS 26 or later (the glass look), with a 
 - **S13: Confirmations name what goes.** Swipe an attempt on the Student screen and tap Delete: the dialog says "Delete Attempt 2 of Lab 1?" and points at that row. Remove a Prepared Question (swipe, long press, or Edit): the alert says "Remove “<the question>” from <the Work>?". In the question bank tap Edit: only one confirming button (Done goes away while editing), and Edit is not offered when every prepared question is already asked.
 - **S14: Questions typed in Google Sheets.** Show the hidden Questions sheet, type a question under Work/Text with a Work's name in another case, one with an unknown Work and one with no text. Within 5 minutes of the last sync tap "Load from Google Sheets" on that Work's Prepared Questions: the first appears and column B now holds an ID; the other two are listed with their row numbers and reasons; fix one and load again, and it moves up into the questions.
 - **S15 (Sign-in confirmation):** sign in from the account menu. "Signed in as <email>" shows at the bottom of Subjects and goes away by itself after about 3 s, and the account icon is filled. Cancel Google's sheet: nothing shows. With VoiceOver on, the confirmation is read.
+- **S16 (Group sheets):** add Students in two Groups and one without a Group, then sync. There is one sheet per Group plus `<Subject>-No Group`, each with only its Students, and an old Subject's `Summary` is unchanged. Move a Student to another Group in the Students sheet and sync: the row leaves the old sheet and appears on the new one with its values and notes, while a colour set on the old row does not follow. Rename a Group sheet and record a Defense: the sheet comes back.
 
 ### Also check
 

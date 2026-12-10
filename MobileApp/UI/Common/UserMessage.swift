@@ -50,8 +50,8 @@ struct UserMessage: Equatable {
     /// No `default`: a new case must get a message here (or be listed as one the screens handle themselves).
     private static func forSession(_ error: TeacherSessionError) -> UserMessage {
         switch error {
-        case .summaryLayoutDamaged:
-            UserMessage("The Summary sheet's layout was changed by hand. Restore it to sync.", action: .openSpreadsheet)
+        case .sheetLayoutDamaged(let title):
+            UserMessage("The layout of the sheet “\(title)” was changed by hand. Restore it to sync.", action: .openSpreadsheet)
         case .unknownStudent, .unknownWork:
             UserMessage("A change refers to a Student or Work that's no longer in the spreadsheet.", action: .openSpreadsheet)
         case .secondIndividualWork:

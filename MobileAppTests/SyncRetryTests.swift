@@ -510,11 +510,11 @@ import Testing
 
     @Test func pushRefusedByTheCoreStartsNoRetry() async throws {
         let s = try await setUp()
-        s.sheets.teacherDeleteRow(at: 1, sheet: s.world.sheet(.summary), in: s.spreadsheet)
+        s.sheets.teacherDeleteRow(at: 1, sheet: s.world.groupSheet("21-1"), in: s.spreadsheet)
         try await s.record()
         await s.settle()
 
-        #expect(s.session.lastSyncError as? TeacherSessionError == .summaryLayoutDamaged)
+        #expect(s.session.lastSyncError as? TeacherSessionError == .sheetLayoutDamaged(s.world.groupSheet("21-1")))
         #expect(s.sleeper.requested.isEmpty)
         #expect(!s.session.isSyncLoopRunning)
         #expect(s.pending)

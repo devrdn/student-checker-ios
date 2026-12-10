@@ -26,7 +26,7 @@ struct DefenseRecord: Identifiable, Equatable {
     let date: String
     let attempt: Int
     let recordedAt: Date
-    /// What this Defense puts in the Summary cell: its Grade, or "answered/asked", or the rounded score average.
+    /// What this Defense puts in its Group sheet cell: its Grade, or "answered/asked", or the rounded score average.
     let value: String
     let askedQuestions: [AskedQuestion]
     let grade: Int?
@@ -43,7 +43,7 @@ extension TeacherSession {
         return DefenseRules.orderedByRecording(defenses).map { record(of: $0, in: state) }
     }
 
-    /// Saves a Defense of the Student on the Subject's Work and queues its Journal row and Summary cell.
+    /// Saves a Defense of the Student on the Subject's Work and queues its Journal row and Group sheet cell.
     /// Typed questions become Prepared Questions of the Work unless it already has one with the same text.
     func recordDefense(subjectID: UUID, workID: UUID, studentID: UUID, questions: [AskedQuestionInput], grade: Int?, note: String) async throws -> DefenseRecord {
         let state = try subjectState(subjectID)
@@ -193,7 +193,7 @@ extension TeacherSession {
         )
     }
 
-    /// What the Defense puts in the Summary cell, as text.
+    /// What the Defense puts in its Group sheet cell, as text.
     func summaryText(of defense: Defense) -> String {
         switch DefenseRules.summaryValue(latest: defense) {
         // Exact: the Summary number is always whole (a Grade, or `answeredSummary`'s rounded score average).

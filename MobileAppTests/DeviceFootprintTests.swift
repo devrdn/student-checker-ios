@@ -145,7 +145,7 @@ struct DeviceFootprintTests {
     // MARK: Requests
 
     @Test func savingDefenseCostsAsManyRequestsForAnyNumberOfStudents() async throws {
-        // One Summary read and one Journal ID-column read make one batch.
+        // One read of the Group sheets and one Journal ID-column read make one batch.
         let small = try await requestsForOneDefense(studentCount: 10)
         let large = try await requestsForOneDefense(studentCount: 100)
         #expect(large.reads == small.reads)
@@ -169,15 +169,15 @@ struct DeviceFootprintTests {
 
         try await s.session.syncNow()
 
-        // Push: Summary and the ID columns; pull: the three lists in one read, and Summary.
+        // Push: the Group sheets and the ID columns; pull: the three lists in one read, and the Group sheets.
         #expect(s.sheets.writeBatchCount - batches <= 3)
         #expect(s.sheets.readCount - reads <= 4)
         #expect(s.journal.dropFirst().count == 31)
-        #expect(s.sheets.cell(s.world.sheet(.summary), "D4", in: s.spreadsheet).content == .number(10))
+        #expect(s.sheets.cell(s.world.groupSheet("21-1"), "C3", in: s.spreadsheet).content == .number(10))
         #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
     }
 
-    @Test func firstPullOfReferenceListsSendsTwoBatches() async throws {
+    @Test func firstPullOfReferenceListsSendsThreeBatchesAndThreeReads() async throws {
         let world = try TestWorld()
         let (_, spreadsheet) = try await world.connectedSubject()
         let lists = ReferenceDataSet.teacherRows()
@@ -188,11 +188,17 @@ struct DeviceFootprintTests {
 
         try await world.session.syncNow()
 
-        #expect(world.sheets.writeBatchCount - batches <= 2)
-        #expect(world.sheets.readCount - reads <= 2)
-        let summary = world.sheets.rows(world.sheet(.summary), in: spreadsheet)
-        #expect(summary.count == 502)
-        #expect(summary[1] == ["", "Full Name", "Group"] + (1...29).map { "Lab \($0)" } + ["Lab Total", "Coursework"])
+        // Writes: the IDs, the 20 new Group sheets, and their layout. Reads: the lists, the Group sheets, and the
+        // spreadsheet's titles, asked once because Group sheets are to be made (a title may differ only in case).
+        #expect(world.sheets.writeBatchCount - batches <= 3)
+        #expect(world.sheets.readCount - reads <= 3)
+        let groups = Set(lists.students.map { $0[2] })
+        #expect(groups.count == 20)
+        for group in groups {
+            let rows = world.sheets.rows(world.groupSheet(group), in: spreadsheet)
+            #expect(rows.count == 27)
+            #expect(rows[1] == ["", "Full Name"] + (1...29).map { "Lab \($0)" } + ["Lab Total", "Coursework"])
+        }
         let settled = world.sheets.writeBatchCount
         try await world.session.syncNow()
         #expect(world.sheets.writeBatchCount == settled)

@@ -54,6 +54,11 @@ final class TestWorld {
     /// The unprefixed title of a sheet in a spreadsheet the app created.
     func sheet(_ kind: SheetKind) -> String { kind.rawValue }
 
+    /// The title of a Group's sheet.
+    func groupSheet(_ group: String, of subject: String = "Web development") -> String {
+        GroupSheetLayout.title(subject: subject, group: group)
+    }
+
     /// A Subject connected to a new spreadsheet, with the given rows added by the teacher and pulled.
     func connectedSubject(_ name: String = "Web development", students: [[String]] = [], works: [[String]] = [], questions: [[String]] = []) async throws -> (subject: Subject, spreadsheet: SpreadsheetID) {
         let subject = try session.createSubject(name: name)

@@ -40,8 +40,8 @@ nonisolated enum SheetsRequests {
                 // keeps the number format, so a text column stays text in rows the app adds; an appended row has no
                 // neighbour to inherit from, so it copies the format of the row before first (PASTE_FORMAT also carries
                 // that row's data validation, as insertDimension's inheritFromBefore already does). A column resets all
-                // of it: the first Work column of the Summary sits right after the text Group column, and grades typed
-                // there must stay numbers.
+                // of it: a Work column the app adds to a Group sheet must not inherit a neighbour's text format, since
+                // grades typed there must stay numbers.
                 let keepsNumberFormat = if case .rows = dimension { true } else { false }
                 if appended, index > 0, keepsNumberFormat {
                     requests.append(SheetsJSON.Request(copyPaste: SheetsJSON.CopyPaste(

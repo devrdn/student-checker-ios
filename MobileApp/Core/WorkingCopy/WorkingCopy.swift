@@ -5,7 +5,7 @@ import Foundation
 nonisolated enum OutboxOperation: Codable, Equatable, Sendable {
     case upsertStudent(UUID), upsertWork(UUID), upsertQuestion(UUID), deleteQuestion(UUID),
          upsertJournal(UUID), deleteJournal(UUID), refreshSummaryCell(studentID: UUID, workID: UUID)
-    /// The teacher removed the Student in the app: their Students row and Summary row go (version 2 on).
+    /// The teacher removed the Student in the app: their Students row and Group sheet row go (version 2 on).
     case deleteStudent(UUID)
 }
 
@@ -20,9 +20,14 @@ nonisolated struct SubjectState: Codable, Equatable, Sendable {
     /// phone holds Defenses of theirs, as they were when they left; kept up by `keepRemovedStudents(formerlyListed:)`.
     /// A Student removed before version 2 is not among them.
     var removedStudents: [Student] = []
+    /// The Group sheets the app lays out and reads on every layout besides those of the Groups the Students have now,
+    /// as the last successful layout left them: the Group sheets that had Students (`GroupSheets`). Emptied when the
+    /// Subject is connected or disconnected.
+    var groupSheetTitles: [String] = []
 
     init(subject: Subject, students: [Student] = [], works: [Work] = [], questions: [PreparedQuestion] = [],
-         defenses: [Defense] = [], outbox: [OutboxOperation] = [], removedStudents: [Student] = []) {
+         defenses: [Defense] = [], outbox: [OutboxOperation] = [], removedStudents: [Student] = [],
+         groupSheetTitles: [String] = []) {
         self.subject = subject
         self.students = students
         self.works = works
@@ -30,6 +35,7 @@ nonisolated struct SubjectState: Codable, Equatable, Sendable {
         self.defenses = defenses
         self.outbox = outbox
         self.removedStudents = removedStudents
+        self.groupSheetTitles = groupSheetTitles
     }
 
     init(from decoder: any Decoder) throws {
@@ -41,6 +47,7 @@ nonisolated struct SubjectState: Codable, Equatable, Sendable {
         defenses = try container.decodeIfPresent([Defense].self, forKey: .defenses) ?? []
         outbox = try container.decodeIfPresent([OutboxOperation].self, forKey: .outbox) ?? []
         removedStudents = try container.decodeIfPresent([Student].self, forKey: .removedStudents) ?? []
+        groupSheetTitles = try container.decodeIfPresent([String].self, forKey: .groupSheetTitles) ?? []
     }
 
     /// Call after the Students or Defenses changed: `formerlyListed`, the Students listed before the change, who are

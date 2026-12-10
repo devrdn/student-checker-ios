@@ -1,7 +1,7 @@
 import Foundation
 
 /// The automatic cleanup at app launch, at most once every 24 hours: leftover temporary and cached files, and local
-/// data that belongs to no Subject. Defenses of existing Subjects are never removed: they are the source of Summary
+/// data that belongs to no Subject. Defenses of existing Subjects are never removed: they are the source of Group sheet
 /// notes and Attempt Numbers.
 extension TeacherSession {
     /// Empties the two directories (keeping the directories themselves), unless the last cleanup was less than 24

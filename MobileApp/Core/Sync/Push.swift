@@ -78,19 +78,23 @@ extension TeacherSession {
     /// succeeded, and only while it is still at the front. Works on the live working copy, so changes made meanwhile
     /// are kept (and pushed by this loop too). Call only while holding `syncGate`.
     ///
-    /// One `SummarySheet` serves the whole push: it reads the Summary at most once, and a failed batch ends the push
-    /// and the module with it (ruling 7). One index of the Defenses serves its Summary cells, made again only after a
-    /// Defense changed.
+    /// One `GroupSheets` serves the whole push: it reads each Group sheet at most once, and a failed batch ends the
+    /// push and the module with it (ruling 7). One index of the Defenses serves its Work cells, made again only after
+    /// a Defense changed. After each run, the Subject keeps the Group sheets its last layout left with Students.
     func pushOutbox(subjectID: UUID) async throws {
-        var summary: SummarySheet?
+        var groupSheets: GroupSheets?
         var defenses = StudentWorkIndex()
         while let (connection, candidates) = nextRun(subjectID) {
-            let run = try await pushRun(candidates, summary: &summary, index: &defenses, subjectID: subjectID, connection: connection)
+            let run = try await pushRun(candidates, groupSheets: &groupSheets, index: &defenses, subjectID: subjectID, connection: connection)
+            let titles = groupSheets.flatMap { $0.connection == connection ? $0.sheetTitles : nil }
             // Saved with the next change or on the way to the background: lost in a crash, the run is pushed again,
-            // which writes the same rows and cells by ID.
+            // which writes the same rows and cells by ID, and lays out the Group sheets the older titles call for.
             commit(savingLater: true) { copy in
-                guard let index = copy.subjects.firstIndex(where: { $0.subject.id == subjectID }),
-                      copy.subjects[index].outbox.starts(with: run) else { return }
+                guard let index = copy.subjects.firstIndex(where: { $0.subject.id == subjectID }) else { return }
+                if let titles, copy.subjects[index].subject.connection == connection {
+                    copy.subjects[index].groupSheetTitles = titles
+                }
+                guard copy.subjects[index].outbox.starts(with: run) else { return }
                 copy.subjects[index].outbox.removeFirst(run.count)
             }
         }
@@ -107,22 +111,25 @@ extension TeacherSession {
     /// Sends the longest prefix of `candidates` that can be built as one batch and returns that prefix. Throws when
     /// not even the first operation can be built.
     ///
-    /// When Students, Works or Summary cells are among the candidates, the batch opens with the Summary's layout
-    /// for the lists on the phone now (ruling 12); `summary` is made the first time, and again when the Subject is
-    /// now connected elsewhere. Then each ID-keyed sheet's ID column is read once, and the operations' changes follow
-    /// in outbox order.
-    private func pushRun(_ candidates: [OutboxOperation], summary: inout SummarySheet?, index: inout StudentWorkIndex,
+    /// When Students, Works or Work cells are among the candidates, the batch opens with the Group sheets' layout
+    /// for the lists on the phone now (ruling 12), and the Group sheets it needs are added first; `groupSheets` is
+    /// made the first time, and again when the Subject is now connected elsewhere. Then each ID-keyed sheet's ID
+    /// column is read once, and the operations' changes follow in outbox order.
+    private func pushRun(_ candidates: [OutboxOperation], groupSheets: inout GroupSheets?, index: inout StudentWorkIndex,
                          subjectID: UUID, connection: SpreadsheetConnection) async throws -> [OutboxOperation] {
         var changes: [SheetChange] = []
-        if candidates.contains(where: \.needsSummaryLayout) {
-            var sheet = summary.flatMap { $0.connection == connection ? $0 : nil }
-                ?? summarySheet(subjectID: subjectID, connection: connection)
-            changes = try await sheet.layOutChanges(index: &index)
-            summary = sheet
+        var newSheets: [NewSheet] = []
+        if candidates.contains(where: \.needsGroupSheetLayout) {
+            var sheets = groupSheets.flatMap { $0.connection == connection ? $0 : nil }
+                ?? self.groupSheets(subjectID: subjectID, connection: connection)
+            let layout = try await sheets.layOutChanges(index: &index)
+            changes = layout.changes
+            newSheets = layout.newSheets
+            groupSheets = sheets
         }
         var plans: [SheetKind: IDColumnPlan] = [:]
         let sheets = SheetKind.allCases
-            .filter { kind in kind != .summary && candidates.contains { $0.sheet == kind } }
+            .filter { kind in candidates.contains { $0.sheet == kind } }
             .map { IDKeyedSheet($0, in: connection) }
         if !sheets.isEmpty {
             let columns = try await gateway.readColumn(0, sheets: sheets.map(\.title), in: connection.spreadsheetID)
@@ -132,7 +139,7 @@ extension TeacherSession {
         }
         // Taken after the reads, so the rows and cells hold what is on the phone now.
         let state = try subjectState(subjectID)
-        // Every Summary cell of the run reads its Defenses from the push's index, asked for only when there is such a
+        // Every Work cell of the run reads its Defenses from the push's index, asked for only when there is such a
         // cell.
         let isRefreshing = candidates.contains { if case .refreshSummaryCell = $0 { true } else { false } }
         let defenses = isRefreshing ? index.defenses(state.defenses) : [:]
@@ -145,24 +152,25 @@ extension TeacherSession {
                     built += 1
                     continue
                 }
-                changes += try self.changes(for: operation, in: state, defenses: defenses, plans: &plans, summary: &summary)
+                changes += try self.changes(for: operation, in: state, defenses: defenses, plans: &plans, groupSheets: &groupSheets)
             } catch {
                 if built == 0 { throw error }
                 break
             }
             built += 1
         }
+        try await gateway.addSheets(newSheets, in: connection.spreadsheetID)
         if !changes.isEmpty { try await gateway.batchUpdate(changes, in: connection.spreadsheetID) }
         return Array(candidates.prefix(built))
     }
 
     /// The changes that write `operation` as the item is on the phone now. An upsert whose item is no longer on the
     /// phone gives none, which drops it. A Journal upsert whose row cannot be built throws instead. `defenses` holds
-    /// `state.defenses` by Student and Work; a Summary cell needs it.
+    /// `state.defenses` by Student and Work; a Work cell needs it.
     private func changes(for operation: OutboxOperation, in state: SubjectState, defenses: [StudentWork: [Defense]],
-                         plans: inout [SheetKind: IDColumnPlan], summary: inout SummarySheet?) throws -> [SheetChange] {
+                         plans: inout [SheetKind: IDColumnPlan], groupSheets: inout GroupSheets?) throws -> [SheetChange] {
         func row(_ write: RowWrite?) -> [SheetChange] {
-            write.map { plans[operation.sheet]!.changes(for: $0) } ?? []
+            write.map { plans[operation.sheet!]!.changes(for: $0) } ?? []
         }
         switch operation {
         case .upsertStudent(let id):
@@ -172,7 +180,7 @@ extension TeacherSession {
         case .upsertQuestion(let id):
             return row(state.questions.first { $0.id == id }.map { .upsert(id: id, cells: QuestionsSheet.cells($0)) })
         case .deleteStudent(let id), .deleteQuestion(let id), .deleteJournal(let id):
-            // A removed Student's Summary row went with the run's layout, which follows the Students on the phone.
+            // A removed Student's Group sheet row went with the run's layout, which follows the Students on the phone.
             return row(.delete(id: id))
         case .upsertJournal(let id):
             guard let defense = state.defenses.first(where: { $0.id == id }) else { return [] }
@@ -182,9 +190,9 @@ extension TeacherSession {
             }
             return row(.upsert(id: id, cells: cells))
         case .refreshSummaryCell(let studentID, let workID):
-            // The run laid the Summary out first, since this operation needs it; with no model it cannot be planned.
-            guard summary != nil else { throw TeacherSessionError.notConnected }
-            return try summary!.cellChanges(studentID: studentID, workID: workID, in: state, defenses: defenses)
+            // The run laid the Group sheets out first, since this operation needs it; with no models it cannot be planned.
+            guard groupSheets != nil else { throw TeacherSessionError.notConnected }
+            return try groupSheets!.cellChanges(studentID: studentID, workID: workID, in: state, defenses: defenses)
         }
     }
 }
@@ -238,19 +246,20 @@ final class BackgroundPushes {
 }
 
 extension OutboxOperation {
-    /// The sheet the operation writes to.
-    var sheet: SheetKind {
+    /// The service sheet the operation writes to; nil for a Work cell, which is on the Student's Group sheet (the
+    /// case keeps its old name, which saved outboxes hold).
+    var sheet: SheetKind? {
         switch self {
         case .upsertStudent, .deleteStudent: .students
         case .upsertWork: .works
         case .upsertQuestion, .deleteQuestion: .questions
         case .upsertJournal, .deleteJournal: .journal
-        case .refreshSummaryCell: .summary
+        case .refreshSummaryCell: nil
         }
     }
 
-    /// Operations that need the Summary laid out for the current lists before they are pushed.
-    var needsSummaryLayout: Bool {
+    /// Operations that need the Group sheets laid out for the current lists before they are pushed.
+    var needsGroupSheetLayout: Bool {
         switch self {
         case .upsertStudent, .deleteStudent, .upsertWork, .refreshSummaryCell: true
         case .upsertQuestion, .deleteQuestion, .upsertJournal, .deleteJournal: false

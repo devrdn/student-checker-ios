@@ -634,6 +634,9 @@
     "The Defense of %@ is removed from the Journal." : {
 
     },
+    "The layout of the sheet “%@” was changed by hand. Restore it to sync." : {
+
+    },
     "The saved data could not be read: %@" : {
 
     },
@@ -649,10 +652,7 @@
     "The spreadsheet stays as it is. This iPhone stops syncing with it." : {
 
     },
-    "The Summary sheet's layout was changed by hand. Restore it to sync." : {
-
-    },
-    "They leave the Students sheet and the Summary. Their Defenses stay in the Journal." : {
+    "They leave the Students sheet and their Group sheet. Their Defenses stay in the Journal." : {
 
     },
     "This data was saved by a newer version of the app. Update the app to open it." : {

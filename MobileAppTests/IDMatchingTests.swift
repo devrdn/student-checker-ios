@@ -4,8 +4,8 @@ import Testing
 
 @MainActor
 struct IDMatchingTests {
-    /// Students Shevchenko (Summary row 4) and Antonenko (row 3); Works Lab 1 (column D), Coursework and Lab 2,
-    /// so the Summary's columns D…G are Lab 1, Lab 2, Lab Total and Coursework.
+    /// Students Shevchenko (21-1) and Antonenko (21-2), each in row 3 of their Group sheet; Works Lab 1 (column C),
+    /// Coursework and Lab 2, so a Group sheet's columns C…F are Lab 1, Lab 2, Lab Total and Coursework.
     private func setUp() async throws -> (world: TestWorld, subject: Subject, spreadsheet: SpreadsheetID, shevchenko: Student, lab1: Work) {
         let world = try TestWorld()
         let (subject, spreadsheet) = try await world.connectedSubject(
@@ -38,31 +38,31 @@ struct IDMatchingTests {
 
     @Test func retypedSummaryRowIDKeepsRow() async throws {
         let (world, subject, spreadsheet, shevchenko, lab1) = try await setUp()
-        let summary = world.sheet(.summary)
-        world.sheets.teacherSetCell(retyped(shevchenko.id), "A4", sheet: summary, in: spreadsheet)
-        world.sheets.teacherSetCell(.number(9), "E4", sheet: summary, in: spreadsheet)
+        let summary = world.groupSheet("21-1")
+        world.sheets.teacherSetCell(retyped(shevchenko.id), "A3", sheet: summary, in: spreadsheet)
+        world.sheets.teacherSetCell(.number(9), "D3", sheet: summary, in: spreadsheet)
 
         _ = try await world.session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: shevchenko.id, questions: [], grade: 7, note: "")
         await world.session.waitForPushes()
 
-        #expect(world.sheets.cell(summary, "D4", in: spreadsheet).content == .number(7))
-        #expect(world.sheets.cell(summary, "E4", in: spreadsheet).content == .number(9))
-        #expect(world.sheets.rows(summary, in: spreadsheet).count == 4)
-        #expect(world.sheets.cell(summary, "A4", in: spreadsheet).content == retyped(shevchenko.id))
+        #expect(world.sheets.cell(summary, "C3", in: spreadsheet).content == .number(7))
+        #expect(world.sheets.cell(summary, "D3", in: spreadsheet).content == .number(9))
+        #expect(world.sheets.rows(summary, in: spreadsheet).count == 3)
+        #expect(world.sheets.cell(summary, "A3", in: spreadsheet).content == retyped(shevchenko.id))
     }
 
     @Test func retypedSummaryColumnIDKeepsColumn() async throws {
         let (world, _, spreadsheet, _, lab1) = try await setUp()
-        let summary = world.sheet(.summary)
-        world.sheets.teacherSetCell(retyped(lab1.id), "D1", sheet: summary, in: spreadsheet)
-        world.sheets.teacherSetCell(.number(9), "D3", sheet: summary, in: spreadsheet)
+        let summary = world.groupSheet("21-2")
+        world.sheets.teacherSetCell(retyped(lab1.id), "C1", sheet: summary, in: spreadsheet)
+        world.sheets.teacherSetCell(.number(9), "C3", sheet: summary, in: spreadsheet)
 
         try await world.session.syncNow()
 
-        #expect(world.sheets.cell(summary, "D3", in: spreadsheet).content == .number(9))
-        #expect(world.sheets.rows(summary, in: spreadsheet)[1] == ["", "Full Name", "Group", "Lab 1", "Lab 2", "Lab Total", "Coursework"])
-        #expect(world.sheets.cell(summary, "F3", in: spreadsheet).content == .formula("=IFERROR(AVERAGE(D3:E3),\"\")"))
-        #expect(world.sheets.cell(summary, "D1", in: spreadsheet).content == retyped(lab1.id))
+        #expect(world.sheets.cell(summary, "C3", in: spreadsheet).content == .number(9))
+        #expect(world.sheets.rows(summary, in: spreadsheet)[1] == ["", "Full Name", "Lab 1", "Lab 2", "Lab Total", "Coursework"])
+        #expect(world.sheets.cell(summary, "E3", in: spreadsheet).content == .formula("=IFERROR(AVERAGE(C3:D3),\"\")"))
+        #expect(world.sheets.cell(summary, "C1", in: spreadsheet).content == retyped(lab1.id))
     }
 
     @Test func retypedWorkIDInQuestionStaysAsTyped() async throws {

@@ -57,8 +57,8 @@ struct PerformanceTests {
         #expect(time < .milliseconds(100), "recording a Defense took \(time)")
     }
 
-    /// Adding a Lab inserts a Summary column and rewrites every Student's Lab Total, so the layout work runs over
-    /// 500 rows and 30 columns with 3000 Defenses on the phone.
+    /// Adding a Lab inserts a column into every Group sheet and rewrites every Student's Lab Total, so the layout work
+    /// runs over 500 rows of 20 sheets and 30 columns with 3000 Defenses on the phone.
     @Test func addingALabToTheReferenceSubjectUnder300ms() async throws {
         let s = try await setUp()
         s.world.sheets.isOffline = false
@@ -70,13 +70,13 @@ struct PerformanceTests {
             _ = try await s.session.addWork(subjectID: s.data.subject.id, name: "Extra \(added)", kind: .lab)
             await s.session.waitForPushes()
         }
-        let headers = s.world.sheets.rows(s.world.sheet(.summary), in: spreadsheet)[1]
+        let headers = s.world.sheets.rows(s.world.groupSheet(s.data.students[0].group), in: spreadsheet)[1]
         #expect((1...5).allSatisfy { headers.contains("Extra \($0)") })
         #expect(!s.session.hasPendingChanges(subjectID: s.data.subject.id))
         #expect(time < .milliseconds(50), "adding a Lab took \(time)")
     }
 
-    /// Each run records one Defense and pushes it: its Journal row and its Summary cell, with 500 Students, 30 Works
+    /// Each run records one Defense and pushes it: its Journal row and its Group sheet cell, with 500 Students, 30 Works
     /// and 3000 Defenses on the phone.
     @Test func pushingOneDefenseOfTheReferenceSubjectUnder100ms() async throws {
         let s = try await setUp()

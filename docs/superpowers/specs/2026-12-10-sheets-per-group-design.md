@@ -57,7 +57,7 @@ The teacher tried Plan 5 against real Google Sheets and found the spreadsheet do
 ## Left to the builder
 
 - Exact Sheets API requests for styling (repeatCell, updateBorders, addBanding, setBasicFilter, updateSheetProperties gridProperties.frozen*), as long as they run only at creation and when columns change.
-- How the connection records which titles a Subject uses (old fixed titles vs new prefixed ones) and how Group sheets are found again (by title; a renamed Group sheet is recreated — same rule as a missing sheet today, shown as a banner).
+- How the connection records which titles a Subject uses (old fixed titles vs new prefixed ones) and how Group sheets are found again (by title; a renamed or deleted Group sheet is recreated on the next sync and filled from the phone, with no banner: recreating it is the fix, and the renamed sheet keeps the teacher's data — plan Decision 3).
 - How skipped question rows reach the screen.
 
 ## Rulings (controller's calls — the teacher may overturn)

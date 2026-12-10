@@ -1,12 +1,12 @@
 import Foundation
 
-/// The five sheets the app keeps per Subject.
+/// The four service sheets the app keeps per Subject; the Students' rows and Work cells are on the Group sheets
+/// (`GroupSheetLayout`).
 enum SheetKind: String, CaseIterable, Codable, Sendable {
     case students = "Students"
     case works = "Works"
     case questions = "Questions"
     case journal = "Journal"
-    case summary = "Summary"
 
     /// Rows written when the sheet is created.
     var headerRows: [[String]] {
@@ -16,13 +16,10 @@ enum SheetKind: String, CaseIterable, Codable, Sendable {
         case .questions: [["ID", "Work", "Text"]]
         case .journal: [["Defense ID", "Date", "Student ID", "Student", "Group", "Subgroup",
                          "Work", "Attempt", "Grade", "Answered", "Questions", "Comments"]]
-        case .summary: [["ID", "", "", SummaryLayout.labTotalMarker], ["", "Full Name", "Group", SummaryLayout.labTotalHeader]]
         }
     }
 
-    var hiddenRows: Set<Int> {
-        self == .summary ? [0] : []
-    }
+    var hiddenRows: Set<Int> { [] }
 
     var hiddenColumns: Set<Int> {
         self == .journal ? [0, 2] : [0]
@@ -33,7 +30,6 @@ enum SheetKind: String, CaseIterable, Codable, Sendable {
         switch self {
         case .students: [2, 3]
         case .journal: [4, 5]
-        case .summary: [2]
         case .works, .questions: []
         }
     }
@@ -44,5 +40,24 @@ extension SheetKind {
     func newSheet(prefix: String?) -> NewSheet {
         NewSheet(title: SpreadsheetConnection.title(of: self, prefix: prefix), rows: headerRows,
                  hiddenRows: hiddenRows, hiddenColumns: hiddenColumns, textColumns: textColumns)
+    }
+}
+
+/// A Group sheet: one per Group of a Subject, holding that Group's Students and their Work cells (`GroupSheets`).
+/// Work IDs and `LAB_TOTAL` in the hidden row 1, Student IDs in the hidden column A.
+nonisolated enum GroupSheetLayout {
+    /// What a title says in place of a blank Group.
+    static let noGroupName = "No Group"
+    static let headerRows: [[String]] = [["ID", "", SummaryLayout.labTotalMarker], ["", "Full Name", SummaryLayout.labTotalHeader]]
+
+    /// "<subject>-<group>"; a blank group is "<subject>-No Group".
+    static func title(subject: String, group: String) -> String {
+        let group = group.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? noGroupName : group
+        return "\(subject)-\(group)"
+    }
+
+    /// `headerRows`, the ID row and column hidden, no text columns.
+    static func newSheet(title: String) -> NewSheet {
+        NewSheet(title: title, rows: headerRows, hiddenRows: [0], hiddenColumns: [0])
     }
 }

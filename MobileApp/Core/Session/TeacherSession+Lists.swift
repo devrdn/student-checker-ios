@@ -70,7 +70,7 @@ extension TeacherSession {
         }
     }
 
-    /// Removes the Student from the list and queues the removal of their Students row and Summary row. Their
+    /// Removes the Student from the list and queues the removal of their Students row and Group sheet row. Their
     /// Defenses stay on the phone and in the Journal; the phone keeps the Student's name while it holds any of them
     /// (`removedStudents(subjectID:)`). Refused while changes about the Student wait to reach the spreadsheet
     /// (`pendingStudentIDs(subjectID:)`): their Journal rows are written from the listed Student.

@@ -14,7 +14,7 @@ nonisolated struct GroupChoice: Hashable, Codable, Sendable {
 /// A Student's state on one Work, as the roster shows it.
 struct WorkMark: Identifiable, Equatable {
     let work: Work
-    /// What the Summary cell shows: the latest Defense's Grade, `answered/asked` or score; nil with no Defense.
+    /// What the Group sheet cell shows: the latest Defense's Grade, `answered/asked` or score; nil with no Defense.
     let value: String?
     /// The latest Defense has a Grade, so `value` is that Grade.
     let isGrade: Bool
@@ -50,7 +50,7 @@ extension TeacherSession {
         }
     }
 
-    /// The Works in the Summary's column order: Labs in Works-sheet order, then the Individual Work.
+    /// The Works in the Group sheets' column order: Labs in Works-sheet order, then the Individual Work.
     func rosterWorks(subjectID: UUID) -> [Work] {
         let works = works(subjectID: subjectID)
         return works.filter { $0.kind == .lab } + works.filter { $0.kind == .individual }
@@ -90,7 +90,7 @@ extension TeacherSession {
     }
 
     /// The Students that changes waiting to reach the spreadsheet are about: their Students row (written or
-    /// removed), a Summary cell of theirs, or the Journal row of one of their Defenses. A Student whose removal waits
+    /// removed), a Group sheet cell of theirs, or the Journal row of one of their Defenses. A Student whose removal waits
     /// is no longer listed, so it never stops `removeStudent` itself.
     func pendingStudentIDs(subjectID: UUID) -> Set<UUID> {
         guard let state = try? subjectState(subjectID) else { return [] }
@@ -159,8 +159,8 @@ struct StudentWork: Hashable {
     }
 }
 
-/// `StudentWork.index` of the Defenses last asked for, made again only when they differ: a push lays out the Summary
-/// and writes its cells from one index while no Defense changed in between.
+/// `StudentWork.index` of the Defenses last asked for, made again only when they differ: a push lays out the Group
+/// sheets and writes their cells from one index while no Defense changed in between.
 struct StudentWorkIndex {
     private var indexed: [Defense] = []
     private var index: [StudentWork: [Defense]] = [:]

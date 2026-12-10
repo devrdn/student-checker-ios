@@ -5,8 +5,9 @@ enum TeacherSessionError: Error, Equatable {
     case emptyName, duplicateSubjectName, unknownSubject, notConnected, alreadyConnected,
          secondIndividualWork, unknownWork, unknownStudent, unknownQuestion, unknownDefense,
          invalidGrade, invalidScore, emptyQuestion
-    /// The Summary's header rows were moved or removed by hand; the app writes nothing into it until they are back.
-    case summaryLayoutDamaged
+    /// The header rows of the Group sheet of this title were moved or removed by hand, or the teacher's own sheet has
+    /// its title; the app writes nothing into it until they are back.
+    case sheetLayoutDamaged(String)
     /// Removing the Subject would lose changes that have not reached its spreadsheet yet.
     case hasPendingChanges
     /// Removing the Student would stall the changes about them that have not reached the spreadsheet yet: their
@@ -99,15 +100,16 @@ final class TeacherSession {
         return subject
     }
 
-    /// Creates a spreadsheet titled with the Subject's name, with the Subject's sheets unprefixed.
+    /// Creates a spreadsheet titled with the Subject's name, with the Subject's four service sheets unprefixed. Its
+    /// Group sheets come with its Students.
     func connectToNewSpreadsheet(subjectID: UUID) async throws {
         let subject = try disconnectedSubject(subjectID)
         let spreadsheetID = try await gateway.createSpreadsheet(title: subject.name, sheets: SheetKind.allCases.map { $0.newSheet(prefix: nil) })
         try await connect(subject, to: SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: nil))
     }
 
-    /// Adds the Subject's sheets, prefixed with its name, to a spreadsheet the teacher already has. The five
-    /// unprefixed sheets are used as they are only when they are this Subject's: the spreadsheet is titled with the
+    /// Adds the Subject's service sheets, prefixed with its name, to a spreadsheet the teacher already has. The four
+    /// unprefixed ones are used as they are only when they are this Subject's: the spreadsheet is titled with the
     /// Subject's name (the app created it for a Subject of that name) and no other Subject on the phone uses them.
     func connectToExistingSpreadsheet(subjectID: UUID, spreadsheetID: SpreadsheetID) async throws {
         let subject = try disconnectedSubject(subjectID)
@@ -121,11 +123,15 @@ final class TeacherSession {
         try await connect(subject, to: usesUnprefixed ? unprefixed : SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: subject.name))
     }
 
-    /// Keeps the spreadsheet and its sheets; only the phone forgets the connection, and the Subject's sync failure
-    /// with it.
+    /// Keeps the spreadsheet and its sheets; only the phone forgets the connection, its Group sheets, and the Subject's
+    /// sync failure with it.
     func disconnect(subjectID: UUID) throws {
         _ = try subjectState(subjectID)
-        commit { $0.subjects[$0.indexOfSubject(subjectID)].subject.connection = nil }
+        commit {
+            let index = $0.indexOfSubject(subjectID)
+            $0.subjects[index].subject.connection = nil
+            $0.subjects[index].groupSheetTitles = []
+        }
         setSyncError(nil, subjectID: subjectID)
         setSkippedQuestionRows([], subjectID: subjectID)
     }
@@ -292,7 +298,12 @@ final class TeacherSession {
         try await ensureSheets(of: connection)
         // Another call may have connected the Subject while the gateway was busy.
         _ = try disconnectedSubject(subject.id)
-        commit { $0.subjects[$0.indexOfSubject(subject.id)].subject.connection = connection }
+        commit {
+            let index = $0.indexOfSubject(subject.id)
+            $0.subjects[index].subject.connection = connection
+            // The Group sheets of another spreadsheet are none of this one's.
+            $0.subjects[index].groupSheetTitles = []
+        }
         // Changes made before a disconnect are still pending: they go to this spreadsheet before the pull.
         try await refreshSubject(subject.id)
     }
@@ -310,7 +321,7 @@ final class TeacherSession {
     }
 
     /// `students`, a list of the Subject's Students, by surname: the last sort for the Subject when it was of the same
-    /// list, otherwise sorted now and kept as the Subject's (a push and a pull lay out the Summary from it too).
+    /// list, otherwise sorted now and kept as the Subject's (a push and a pull lay out the Group sheets from it too).
     func sortedBySurname(_ students: [Student], subjectID: UUID) -> [Student] {
         if let cached = studentsBySurname[subjectID], cached.unsorted == students { return cached.sorted }
         let sorted = students.sortedBySurname()

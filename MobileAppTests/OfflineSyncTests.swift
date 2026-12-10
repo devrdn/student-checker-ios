@@ -4,7 +4,8 @@ import Testing
 
 @MainActor
 struct OfflineSyncTests {
-    /// The Subject as in Task 7: Shevchenko (21-1, Summary row 4) and Antonenko (21-2); Lab 1 (column D),
+    /// The Subject as in Task 7: Shevchenko (21-1, row 3 of its Group sheet) and Antonenko (21-2, row 3 of its
+    /// Group sheet); Lab 1 (column C),
     /// Coursework, Lab 2; Defenses are recorded on Lab 1.
     @MainActor private struct Setup {
         let world: TestWorld
@@ -17,7 +18,7 @@ struct OfflineSyncTests {
         var sheets: InMemorySubjectSpreadsheet { world.sheets }
         var journal: [[String]] { sheets.rows(world.sheet(.journal), in: spreadsheet) }
         var pending: Bool { world.session.hasPendingChanges(subjectID: subject.id) }
-        func cell(_ a1: String) -> FakeCell { sheets.cell(world.sheet(.summary), a1, in: spreadsheet) }
+        func cell(_ a1: String, group: String = "21-1") -> FakeCell { sheets.cell(world.groupSheet(group), a1, in: spreadsheet) }
 
         @discardableResult
         func record(_ student: Student, _ questions: [AskedQuestionInput] = [], grade: Int? = nil) async throws -> DefenseRecord {
@@ -63,9 +64,9 @@ struct OfflineSyncTests {
         try await s.session.syncNow()
 
         #expect(s.journal.count == 2)
-        #expect(s.cell("D4").content == .text("2.5/3"))
-        #expect(s.cell("D4").background == .white)
-        let note = try #require(s.cell("D4").note)
+        #expect(s.cell("C3").content == .text("2.5/3"))
+        #expect(s.cell("C3").background == .white)
+        let note = try #require(s.cell("C3").note)
         #expect(!note.contains("----------"))
         #expect(!s.pending)
     }
@@ -96,7 +97,7 @@ struct OfflineSyncTests {
         let rows = s.journal.dropFirst()
         #expect(rows.count == 1)
         #expect(rows.first?.first == defense.id.uuidString)
-        let note = try #require(s.cell("D4").note)
+        let note = try #require(s.cell("C3").note)
         #expect(!note.contains("----------"))
         #expect(!s.pending)
     }
@@ -111,9 +112,10 @@ struct OfflineSyncTests {
         let before = s.sheets.reads.count
         try await s.session.syncNow()
         // One read for the push, one for the pull's layout.
-        #expect(s.sheets.reads.dropFirst(before).filter { $0 == s.world.sheet(.summary) }.count == 2)
-        #expect(s.cell("D4").content == .number(7))
-        #expect(s.cell("D3").content == .number(8))
+        let groupSheets = [s.world.groupSheet("21-1"), s.world.groupSheet("21-2")].joined(separator: ", ")
+        #expect(s.sheets.reads.dropFirst(before).filter { $0 == groupSheets }.count == 2)
+        #expect(s.cell("C3").content == .number(7))
+        #expect(s.cell("C3", group: "21-2").content == .number(8))
         #expect(!s.pending)
     }
 
@@ -125,11 +127,11 @@ struct OfflineSyncTests {
         await s.session.waitForPushes()
         s.sheets.isOffline = false
         try await s.session.syncNow()
-        // Summary rows: Antonenko 3, Kovalenko 4, Shevchenko 5.
-        #expect(s.cell("A4").content == .text(kovalenko.id.uuidString))
-        #expect(s.cell("D4").content == .number(9))
-        #expect(s.cell("D4").background == .white)
-        #expect(s.cell("D5").content == .empty)
+        // Rows of 21-1: Kovalenko 3, Shevchenko 4.
+        #expect(s.cell("A3").content == .text(kovalenko.id.uuidString))
+        #expect(s.cell("C3").content == .number(9))
+        #expect(s.cell("C3").background == .white)
+        #expect(s.cell("C4").content == .empty)
     }
 
     @Test func syncNowOfflineThrows() async throws {
@@ -163,7 +165,7 @@ struct OfflineSyncTests {
         #expect(rows.first?.first == a.id.uuidString)
         #expect(rows.first?[7] == "1")
         #expect(rows.first?[8] == "6")
-        #expect(s.cell("D4").content == .number(6))
+        #expect(s.cell("C3").content == .number(6))
         #expect(!s.pending)
     }
 

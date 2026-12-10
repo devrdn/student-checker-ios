@@ -264,7 +264,7 @@ extension View {
                 }
             }
         } message: { _ in
-            Text("They leave the Students sheet and the Summary. Their Defenses stay in the Journal.")
+            Text("They leave the Students sheet and their Group sheet. Their Defenses stay in the Journal.")
         }
     }
 }

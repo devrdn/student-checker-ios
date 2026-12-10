@@ -24,6 +24,11 @@ struct RemovingStudentTests {
             rows(kind).contains { $0.first == id.uuidString }
         }
 
+        /// The Group sheet of 21-1 has a row whose first cell is the ID.
+        func hasGroupSheetRow(id: UUID) -> Bool {
+            world.sheets.rows(world.groupSheet("21-1"), in: spreadsheet).contains { $0.first == id.uuidString }
+        }
+
         func remove(_ student: Student) async throws {
             try await session.removeStudent(subjectID: subject.id, studentID: student.id)
         }
@@ -62,15 +67,15 @@ struct RemovingStudentTests {
     @Test func removingAStudentDeletesTheirRowsAndKeepsTheJournal() async throws {
         let s = try await setUp()
         #expect(s.hasRow(.students, id: s.petrov.id))
-        #expect(s.hasRow(.summary, id: s.petrov.id))
+        #expect(s.hasGroupSheetRow(id: s.petrov.id))
 
         try await s.remove(s.petrov)
         await s.session.waitForPushes()
 
         #expect(!s.hasRow(.students, id: s.petrov.id))
-        #expect(!s.hasRow(.summary, id: s.petrov.id))
+        #expect(!s.hasGroupSheetRow(id: s.petrov.id))
         #expect(s.hasRow(.students, id: s.shevchenko.id))
-        #expect(s.hasRow(.summary, id: s.shevchenko.id))
+        #expect(s.hasGroupSheetRow(id: s.shevchenko.id))
         #expect(s.hasRow(.journal, id: s.defense.id))
         #expect(!s.isListed(s.petrov))
         #expect(!s.session.roster(subjectID: s.subject.id, choice: nil, query: "").contains { $0.student.id == s.petrov.id })
@@ -183,7 +188,7 @@ struct RemovingStudentTests {
         try await s.session.syncNow()
 
         #expect(!s.hasRow(.students, id: s.petrov.id))
-        #expect(!s.hasRow(.summary, id: s.petrov.id))
+        #expect(!s.hasGroupSheetRow(id: s.petrov.id))
         #expect(s.hasRow(.journal, id: s.defense.id))
         #expect(s.session.pendingChangeCount(subjectID: s.subject.id) == 0)
     }

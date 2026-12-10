@@ -11,7 +11,7 @@ A teacher examines students orally on their **Works** (**Labs** and an **Individ
 
 An iPhone/iPad app (English UI) in which the teacher opens a **Subject**, picks a **Group** (remembered between launches) and sees its **Students** with their state on every **Work**. One tap on a **Work** of a **Student** starts a **Defense**; the **Work** is chosen per **Defense**, not per pair. In the editor the teacher picks **Prepared Questions** or writes new ones, marks each **Answer Result**, and optionally gives a **Defense Grade** 1–10 and a **Defense Note**; a **Grade** alone is enough to save. A **Student** screen lists every attempt on every **Work**. The teacher can also remove a **Student** in the app. The app works without a network and syncs when it can.
 
-Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own Google account, which is the master copy (see ADR 0001). The app creates the sheets it needs, reads the lists of **Students**, **Works** and **Prepared Questions** from it, writes every **Defense** to the **Journal**, and keeps the **Summary** up to date: each **Work** cell shows the latest **Defense**, the cell note holds the full history, and a new **Defense** turns the cell white so the teacher knows to review it and set the **Final Grade** and colour by hand.
+Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own Google account, which is the master copy (see ADR 0001). The app creates the sheets it needs, reads the lists of **Students**, **Works** and **Prepared Questions** from it, writes every **Defense** to the **Journal**, and keeps one sheet per **Group** up to date: each **Work** cell shows the latest **Defense**, the cell note holds the full history, and a new **Defense** turns the cell white so the teacher knows to review it and set the **Final Grade** and colour by hand.
 
 ## User Stories
 
@@ -22,7 +22,7 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
 2. As a teacher, I want to create a **Subject** in the app by name, so that I can start recording **Defenses** for it.
 3. As a teacher, I want to connect a **Subject** to a new Google spreadsheet the app creates for me, so that I don't have to prepare anything by hand.
 4. As a teacher, I want to connect a **Subject** to an existing spreadsheet of mine, using its own sheets inside it, so that several **Subjects** can live in one spreadsheet.
-5. As a teacher, I want the app to create the **Students**, **Works**, **Questions**, **Journal** and **Summary** sheets with the right columns, so that I never have to set up the layout myself.
+5. As a teacher, I want the app to create the **Students**, **Works**, **Questions** and **Journal** sheets and a sheet per **Group** with the right columns, so that I never have to set up the layout myself.
 6. As a teacher sharing one spreadsheet between **Subjects**, I want each **Subject**'s sheets prefixed with the **Subject** name, so that they don't clash.
 7. As a teacher, I want to open the connected spreadsheet from the app, so that I can jump to it quickly.
 8. As a teacher, I want to disconnect a **Subject** from its spreadsheet without deleting the spreadsheet, so that I can reconnect or switch later.
@@ -35,11 +35,11 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
 12. As a teacher, I want **Groups** and **Subgroups** to come from the **Students** list itself, so that I don't maintain a separate list of them.
 13. As a teacher, I want **Students** sorted by surname (the first word of the full name), so that lists match my paper journal.
 14. As a teacher, I want to fix a typo in a **Student**'s name or move them to another **Group** in the spreadsheet without breaking their recorded **Defenses**, so that I can keep the list tidy.
-15. As a teacher, I want a **Student** I removed from the **Students** sheet to disappear from search and from the **Summary** while their **Defenses** stay in the **Journal**, so that history is never lost.
-15a. As a teacher, I want to remove a **Student** in the app, so that their row leaves the **Students** sheet and the **Summary** while their **Defenses** stay in the **Journal**.
+15. As a teacher, I want a **Student** I removed from the **Students** sheet to disappear from search and from the **Student**'s **Group** sheet while their **Defenses** stay in the **Journal**, so that history is never lost.
+15a. As a teacher, I want to remove a **Student** in the app, so that their row leaves the **Students** sheet and the **Student**'s **Group** sheet while their **Defenses** stay in the **Journal**.
 16. As a teacher, I want to add **Works** in the spreadsheet or in the app with a name and a kind (**Lab** or **Individual Work**), so that I can define what students defend.
-17. As a teacher, I want the order of **Labs** in the **Summary** to follow the order in the **Works** sheet, so that I control the column order.
-18. As a teacher, I want the app to refuse a second **Individual Work** in a **Subject**, so that the **Summary** layout stays as I expect.
+17. As a teacher, I want the order of **Labs** in the **Group** sheets to follow the order in the **Works** sheet, so that I control the column order.
+18. As a teacher, I want the app to refuse a second **Individual Work** in a **Subject**, so that the **Group** sheet layout stays as I expect.
 19. As a teacher, I want to write **Prepared Questions** for a **Work** in the spreadsheet or in the app, so that I can pick them quickly during a **Defense**.
 20. As a teacher, I want rows I add by hand in the spreadsheet (without an ID) to be recognised and given IDs by the app, so that I don't have to invent IDs.
 20a. As a teacher, I want questions I typed in the spreadsheet that the app cannot use listed on the Prepared Questions screen with their row and the reason, and a way to load the spreadsheet at once.
@@ -67,7 +67,7 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
 36. As a teacher, I want to save a **Defense** with a **Defense Grade** alone, without any **Asked Question**, and even without a **Defense Note**, so that I'm never forced to fill everything.
 37. As a teacher, I want every **Defense** of the same **Student** on the same **Work** kept separately with an **Attempt Number**, so that retakes don't erase history.
 38. As a teacher, I want to open a saved **Defense** and change its results, grade or note, so that I can fix mistakes.
-39. As a teacher, I want to delete a **Defense** recorded by mistake, so that it disappears from the **Journal** and the **Summary**.
+39. As a teacher, I want to delete a **Defense** recorded by mistake, so that it disappears from the **Journal** and the **Student**'s **Group** sheet.
 
 ### Offline and sync
 
@@ -82,13 +82,13 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
 ### What lands in the spreadsheet
 
 45. As a teacher, I want every **Defense** written as one row in the **Journal**, with date, **Student**, **Group**, **Work**, **Attempt Number**, **Defense Grade**, answered count, **Asked Questions** with results and **Defense Note**, so that I have the full record.
-46. As a teacher, I want the **Summary** to list **Students** as rows sorted by surname with **Labs** as columns, then the **Lab Total**, then the **Individual Work**, so that I see the whole picture at a glance.
-47. As a teacher, I want a **Summary** cell to show the **Defense Grade** of the latest **Defense** when there is one, so that the cell shows my judgement.
-48. As a teacher, I want a **Summary** cell without a **Defense Grade** to show answered over asked (half counts as 0.5, e.g. "1.5/3") when all **Answer Results** are statuses, so that I see how the student did.
-49. As a teacher, I want a **Summary** cell without a **Defense Grade** to show the rounded average of the **Asked Questions** when any of them has a score (answered = 10, half = 5, not answered = 1), so that mixed marking still gives one number.
-50. As a teacher, I want a **Summary** cell with no **Defense** to stay empty, so that blanks mean "not defended".
-51. As a teacher, I want the note of a **Summary** cell to list every **Defense** of that **Student** on that **Work**, newest first, with date, attempt, grade or answered count, questions with results, and comments, so that I can review the history without opening the **Journal**.
-52. As a teacher, I want the app to set a **Summary** cell's background to white whenever a new **Defense** changes it, so that I can see which cells need my review.
+46. As a teacher, I want each **Group** sheet to list its **Students** as rows sorted by surname with **Labs** as columns, then the **Lab Total**, then the **Individual Work**, so that I see the whole picture at a glance.
+47. As a teacher, I want a **Group** sheet cell to show the **Defense Grade** of the latest **Defense** when there is one, so that the cell shows my judgement.
+48. As a teacher, I want a **Group** sheet cell without a **Defense Grade** to show answered over asked (half counts as 0.5, e.g. "1.5/3") when all **Answer Results** are statuses, so that I see how the student did.
+49. As a teacher, I want a **Group** sheet cell without a **Defense Grade** to show the rounded average of the **Asked Questions** when any of them has a score (answered = 10, half = 5, not answered = 1), so that mixed marking still gives one number.
+50. As a teacher, I want a **Group** sheet cell with no **Defense** to stay empty, so that blanks mean "not defended".
+51. As a teacher, I want the note of a **Group** sheet cell to list every **Defense** of that **Student** on that **Work**, newest first, with date, attempt, grade or answered count, questions with results, and comments, so that I can review the history without opening the **Journal**.
+52. As a teacher, I want the app to set a **Group** sheet cell's background to white whenever a new **Defense** changes it, so that I can see which cells need my review.
 53. As a teacher, I want the app never to colour cells otherwise, so that colours I set by hand while giving **Final Grades** are mine.
 54. As a teacher, I want the **Lab Total** to be the average of the **Lab** cells that hold a number, so that I get an overall lab result automatically.
 55. As a teacher, I want the app to leave a **Lab Total** cell alone after I've typed my own value over it, so that my override sticks.
@@ -116,19 +116,21 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
   - *UI*: screens for Subjects, Subject connection, the Group roster (Students with a chip per **Work**), the **Student** screen (every attempt), the Defense editor (questions, results, grade, note; **Student** and **Work** fixed), and Students / Works / Prepared Questions management.
 - **Spreadsheet layout** (created by the app; when **Subjects** share a spreadsheet, each sheet name is prefixed with the **Subject** name):
   - *Students*: hidden ID, Full Name, Group, Subgroup.
-  - *Works*: hidden ID, Name, Kind (`Lab` / `Individual`). Row order is the column order of **Labs** in the **Summary**. At most one `Individual` row.
+  - *Works*: hidden ID, Name, Kind (`Lab` / `Individual`). Row order is the column order of **Labs** in the *Group sheets*. At most one `Individual` row.
   - *Questions*: hidden ID, Work (the Work's name or ID; the app writes its ID), Text.
   - *Journal*: one row per **Defense**: Defense ID (hidden), Date, Student ID (hidden), Student, Group, Subgroup, Work, Attempt, Grade, Answered, Questions (each question with its result, one per line), Comments.
-  - *Summary*: Full Name, Group, then one column per **Lab**, then **Lab Total**, then the **Individual Work** column (if any).
+  - *Group sheets*: one per **Group**, titled `<Subject>-<Group>` (`<Subject>-No Group` for **Students** without one): Full Name, one column per **Lab**, **Lab Total**, **Individual Work**. Each holds that **Group**'s **Students** only, by surname from row 3, with their IDs in the hidden column A and the **Works**' IDs in the hidden row 1. **Groups** whose titles differ only in case share one sheet. A **Subject** connected before the *Group sheets* keeps its old *Summary* sheet, which the app no longer writes, deletes or hides.
+  - *Group change*: when a **Student**'s **Group** changes, their row leaves the old **Group**'s sheet and is written on the new one from the phone's **Defenses** (values and notes); colours and **Final Grades** set by hand on the old row stay behind.
+  - *A Group with no Students left* keeps its sheet, since the teacher may have written there by hand; the app deletes the rows of the **Students** who left and stops writing to it. A *Group sheet* that was renamed or deleted by hand is made again on the next sync and filled from the phone's **Defenses**; the renamed one is left alone. A sheet of the teacher's own that has a *Group sheet*'s title is never written: sync stops and names it.
 - **IDs.** Every **Student**, **Work**, **Prepared Question** and **Defense** has a stable UUID stored in a hidden column. Rows the teacher added by hand without an ID get one assigned and written back on the next pull. Everything the phone records refers to IDs, never names, so renames and group moves in the spreadsheet are safe.
-- **Removed Students.** A **Student** whose row disappeared from *Students* (removed in the app or by hand in the sheet) is dropped from search and the roster, and their **Summary** row is removed; their **Journal** rows stay. The phone keeps the removed **Student**'s name, **Group** and **Subgroup** for as long as it holds any of their **Defenses**, and forgets them with the last one; their attempts open read-only (view and delete). The app refuses to remove a **Student** who has changes not yet synced ("Sync this Student's Defenses first", or "Sync this Student first" when they have no **Defenses**).
+- **Removed Students.** A **Student** whose row disappeared from *Students* (removed in the app or by hand in the sheet) is dropped from search and the roster, and their row on their **Group** sheet is removed; their **Journal** rows stay. The phone keeps the removed **Student**'s name, **Group** and **Subgroup** for as long as it holds any of their **Defenses**, and forgets them with the last one; their attempts open read-only (view and delete). The app refuses to remove a **Student** who has changes not yet synced ("Sync this Student's Defenses first", or "Sync this Student first" when they have no **Defenses**).
 - **Attempt Number** is the 1-based position of a **Defense** among the **Defenses** of the same **Student** and **Work**, ordered by date. Deleting a **Defense** renumbers the remaining ones.
-- **Summary cell value** for a **Student** × **Work**, from the latest **Defense**:
+- **Group sheet cell value** for a **Student** × **Work**, from the latest **Defense**:
   1. it has a **Defense Grade** → that grade;
   2. otherwise, every **Answer Result** is a status → `answered/asked`, with half counting 0.5 (e.g. `1.5/3`);
   3. otherwise (some score present) → round(average), mapping answered = 10, half = 5, not answered = 1;
   4. no **Defense** → empty.
-- **Summary cell note**: one block per **Defense**, newest first, blocks separated by a line:
+- **Group sheet cell note**: one block per **Defense**, newest first, blocks separated by a line:
   ```
   Date: 2026-09-15
   Attempt: 2
@@ -139,8 +141,8 @@ Each **Subject** is connected to a **Subject Spreadsheet** in the teacher's own 
   • <each line of the Defense Note>
   ```
   Empty sections are omitted.
-- **Cell ownership.** Whenever a **Defense** is saved, edited or deleted, the app rewrites that **Summary** cell's value and note and sets its background to white. If no **Defense** remains, it clears value and note and leaves the background as is. It never touches any other formatting. **Final Grades** and colours are set by the teacher by hand.
-- **Lab Total** is an average formula over the row's **Lab** cells, ignoring cells that don't hold a number. The app writes it when it creates a **Summary** row and doesn't write it again if the cell no longer holds the app's formula (the teacher's override).
+- **Cell ownership.** Whenever a **Defense** is saved, edited or deleted, the app rewrites that cell of the **Student**'s **Group** sheet (value and note) and sets its background to white. If no **Defense** remains, it clears value and note and leaves the background as is. It never touches any other formatting. **Final Grades** and colours are set by the teacher by hand.
+- **Lab Total** is an average formula over the row's **Lab** cells, ignoring cells that don't hold a number. The app writes it when it creates a row on the **Student**'s **Group** sheet and doesn't write it again if the cell no longer holds the app's formula (the teacher's override).
 - **Prepared Questions.** A question typed during a **Defense** is always added to that **Work**'s **Prepared Questions**.
 - **Student search**: case-insensitive match on any word of the full name; results from the selected **Group** (or **Subgroup**) first, then the rest of the **Subject**; within each part, sorted by surname.
 - **Dates** come from an injected clock and are written as `YYYY-MM-DD`.
