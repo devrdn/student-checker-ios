@@ -33,6 +33,8 @@ private struct FakeSheet {
     var hiddenColumns: Set<Int> = []
     /// Columns that hold plain text: they shift with the columns like the hidden flags.
     var textColumns: Set<Int> = []
+    /// Listed only in the sheet list.
+    var isHidden = false
 
     var gridSize: GridSize { GridSize(rows: rowCount, columns: columnCount) }
 
@@ -373,8 +375,10 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     func createSpreadsheet(title: String, sheets: [NewSheet]) async throws -> SpreadsheetID {
         var id: SpreadsheetID?
         try await write(in: nil) {
-            // Refused before the spreadsheet exists, so a refused creation leaves nothing behind.
+            // Refused before the spreadsheet exists, so a refused creation leaves nothing behind. Without sheets,
+            // Sheets adds a visible one of its own.
             if let error = Self.duplicateTitleError(in: sheets.map(\.title)) { throw error }
+            if !sheets.isEmpty, sheets.allSatisfy(\.isHidden) { throw Self.everySheetHiddenError }
             let created = makeSpreadsheet(title: title)
             id = created
             try addSheetsNow(sheets, in: created)
@@ -514,6 +518,11 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         try! withSheet(sheet, in: spreadsheet) { $0.hiddenColumns.contains(column) }
     }
 
+    /// The sheet is hidden: listed only in Sheets' sheet list.
+    func isSheetHidden(_ sheet: String, in spreadsheet: SpreadsheetID) -> Bool {
+        try! withSheet(sheet, in: spreadsheet) { $0.isHidden }
+    }
+
     func isTextColumn(_ column: Int, sheet: String, in spreadsheet: SpreadsheetID) -> Bool {
         try! withSheet(sheet, in: spreadsheet) { $0.textColumns.contains(column) }
     }
@@ -630,7 +639,7 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         if let error = Self.duplicateTitleError(in: copy.sheets.map(\.title) + sheets.map(\.title)) { throw error }
         for new in sheets {
             var sheet = FakeSheet(title: new.title, hiddenRows: new.hiddenRows, hiddenColumns: new.hiddenColumns,
-                                  textColumns: new.textColumns)
+                                  textColumns: new.textColumns, isHidden: new.isHidden)
             for (row, values) in new.rows.enumerated() {
                 sheet.setRow(values.map(Self.content), at: row)
             }
@@ -638,8 +647,12 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             sheet.columnCount = max(minimumGrid.columns, new.rows.map(\.count).max() ?? 0)
             copy.sheets.append(sheet)
         }
+        if !sheets.isEmpty, !copy.sheets.contains(where: { !$0.isHidden }) { throw Self.everySheetHiddenError }
         spreadsheets[index] = copy
     }
+
+    /// What Sheets answers when a request would leave no sheet visible.
+    private static let everySheetHiddenError = GatewayError.rejected("You can't hide all the sheets in a document.")
 
     /// What Sheets answers when a title appears twice, ignoring case (among the existing titles and the new ones, in
     /// that order). Lookups by title stay exact.

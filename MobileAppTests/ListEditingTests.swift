@@ -85,7 +85,7 @@ struct ListEditingTests {
         let added = try await world.session.importStudents(subjectID: subject.id, fullNames: "Bondar Oksana\nMelnyk Petro\nShevchenko Taras", group: "21-1", subgroup: nil)
         await world.session.waitForPushes()
 
-        #expect(world.sheets.writeBatches.dropFirst(before).filter { $0.contains("Students") }.count == 1)
+        #expect(world.sheets.writeBatches.dropFirst(before).filter { $0.contains(world.sheet(.students)) }.count == 1)
         #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).dropFirst().map { $0[0] } == added.map(\.id.uuidString))
     }
 
@@ -101,7 +101,7 @@ struct ListEditingTests {
 
         try await world.session.syncNow()
 
-        #expect(world.sheets.writeBatches.dropFirst(before).filter { $0.contains("Students") }.count == 2)
+        #expect(world.sheets.writeBatches.dropFirst(before).filter { $0.contains(world.sheet(.students)) }.count == 2)
         #expect(world.sheets.rows(world.sheet(.students), in: spreadsheet).dropFirst().map { $0[0] } == added.map(\.id.uuidString))
         #expect(!world.session.hasPendingChanges(subjectID: subject.id))
     }
@@ -156,7 +156,7 @@ struct ListEditingTests {
         try await world.session.syncNow()
 
         #expect(world.sheets.rows(world.sheet(.questions), in: spreadsheet).count == 1)
-        #expect(!world.sheets.writeBatches.dropFirst(before).contains { $0.contains("Questions") })
+        #expect(!world.sheets.writeBatches.dropFirst(before).contains { $0.contains(world.sheet(.questions)) })
         #expect(!world.session.hasPendingChanges(subjectID: subject.id))
     }
 
@@ -219,7 +219,7 @@ struct ListEditingTests {
         world.sheets.isOffline = false
 
         let other = world.sheets.makeSpreadsheet(title: "Group 21")
-        let studentsSheet = "Web development - Students"
+        let studentsSheet = world.sheet(.students)
         world.sheets.addTeacherSheet(studentsSheet, rows: [["ID", "Full Name", "Group", "Subgroup"], ["", "Melnyk Petro", "21-1"]], in: other)
         try await world.session.connectToExistingSpreadsheet(subjectID: subject.id, spreadsheetID: other)
 

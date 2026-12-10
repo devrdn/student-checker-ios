@@ -72,10 +72,13 @@ nonisolated struct SubjectState: Codable, Equatable, Sendable {
 /// Version 2 added `OutboxOperation.deleteStudent` and `SubjectState.removedStudents`: an app of version 1 could not
 /// read an outbox holding the new operation.
 ///
+/// Version 3 added `SpreadsheetConnection.titleStyle`: a version-2 app would read a joined connection as unprefixed
+/// sheets.
+///
 /// A file saved before Plan 5 may hold the `pair` key of the pair the teacher had started; it is not read, and the
 /// next save leaves it out.
 nonisolated struct WorkingCopy: Codable, Equatable, Sendable {
-    static let currentVersion = 2
+    static let currentVersion = 3
 
     /// The version of the app that saved the file; a file without one was saved before versioning (version 1).
     var version = WorkingCopy.currentVersion

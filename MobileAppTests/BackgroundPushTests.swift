@@ -28,7 +28,7 @@ struct BackgroundPushTests {
     }
 
     private func journalRows(_ world: TestWorld, _ classroom: Classroom) -> [[String]] {
-        Array(world.sheets.rows(world.sheet(.journal), in: classroom.spreadsheet).dropFirst())
+        Array(world.sheets.rows(world.sheet(.journal, of: classroom.subject.name), in: classroom.spreadsheet).dropFirst())
     }
 
     @Test func recordDefenseReturnsBeforeThePushFinishes() async throws {

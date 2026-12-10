@@ -1,17 +1,52 @@
 import Foundation
 
+/// How a connection titles its service sheets.
+nonisolated enum SheetTitleStyle: String, Codable, Sendable {
+    /// Before version 3: "<prefix> - <Sheet>", or "<Sheet>" without a prefix; sheets visible.
+    case spaced
+    /// "<prefix>-<Sheet>"; service sheets hidden.
+    case joined
+}
+
 nonisolated struct SpreadsheetConnection: Codable, Equatable, Sendable {
     var spreadsheetID: SpreadsheetID
-    /// Set when the Subject shares a spreadsheet with others: sheet titles read "<prefix> - <Sheet>".
+    /// The Subject's name as the service sheets' titles spell it; nil only for a spaced connection that took over the
+    /// unprefixed sheets of a spreadsheet made for the Subject.
     var sheetPrefix: String?
+    /// A connection saved before version 3 has none: it is `.spaced`, and keeps the titles it had.
+    var titleStyle: SheetTitleStyle
 
-    func title(of kind: SheetKind) -> String {
-        Self.title(of: kind, prefix: sheetPrefix)
+    init(spreadsheetID: SpreadsheetID, sheetPrefix: String?, titleStyle: SheetTitleStyle) {
+        self.spreadsheetID = spreadsheetID
+        self.sheetPrefix = sheetPrefix
+        self.titleStyle = titleStyle
     }
 
-    static func title(of kind: SheetKind, prefix: String?) -> String {
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        spreadsheetID = try container.decode(SpreadsheetID.self, forKey: .spreadsheetID)
+        sheetPrefix = try container.decodeIfPresent(String.self, forKey: .sheetPrefix)
+        titleStyle = try container.decodeIfPresent(SheetTitleStyle.self, forKey: .titleStyle) ?? .spaced
+    }
+
+    func title(of kind: SheetKind) -> String {
+        Self.title(of: kind, prefix: sheetPrefix, style: titleStyle)
+    }
+
+    static func title(of kind: SheetKind, prefix: String?, style: SheetTitleStyle) -> String {
         guard let prefix else { return kind.rawValue }
-        return "\(prefix) - \(kind.rawValue)"
+        switch style {
+        case .spaced: return "\(prefix) - \(kind.rawValue)"
+        case .joined: return "\(prefix)-\(kind.rawValue)"
+        }
+    }
+
+    /// The title of a Group's sheet (`GroupSheetLayout.title`), with " (Group)" added when it equals one of this
+    /// connection's service sheet titles ignoring case, as Sheets compares titles (a Group named "Students").
+    func groupSheetTitle(subject: String, group: String) -> String {
+        let title = GroupSheetLayout.title(subject: subject, group: group)
+        let isServiceTitle = SheetKind.allCases.contains { self.title(of: $0).lowercased() == title.lowercased() }
+        return isServiceTitle ? "\(title) (Group)" : title
     }
 }
 

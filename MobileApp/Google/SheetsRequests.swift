@@ -180,7 +180,8 @@ nonisolated enum SheetsRequests {
     private static func properties(of sheet: NewSheet, sheetId: Int?) -> SheetsJSON.NewSheetProperties {
         let size = gridSize(of: sheet)
         return SheetsJSON.NewSheetProperties(sheetId: sheetId, title: sheet.title,
-                                             gridProperties: SheetsJSON.GridProperties(rowCount: size.rows, columnCount: size.columns))
+                                             gridProperties: SheetsJSON.GridProperties(rowCount: size.rows, columnCount: size.columns),
+                                             hidden: sheet.isHidden ? true : nil)
     }
 
     /// Exactly the sheet's rows by its widest row, and at least one cell, as Google allows no smaller grid.

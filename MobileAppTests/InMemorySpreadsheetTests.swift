@@ -336,4 +336,30 @@ struct InMemorySpreadsheetTests {
         }
         #expect(sheets.sheetTitles(of: id) == titles)
     }
+
+    @Test func spreadsheetWithEverySheetHiddenIsRefused() async throws {
+        let sheets = InMemorySubjectSpreadsheet()
+        let message = "You can't hide all the sheets in a document."
+        let hidden = NewSheet(title: "H", rows: [["h"]], hiddenRows: [], hiddenColumns: [], isHidden: true)
+        let shown = NewSheet(title: "V", rows: [["v"]], hiddenRows: [], hiddenColumns: [])
+
+        await #expect(throws: GatewayError.rejected(message)) {
+            _ = try await sheets.createSpreadsheet(title: "All hidden", sheets: [hidden])
+        }
+        #expect(sheets.spreadsheetTitles == [])
+        #expect(sheets.writeBatchCount == 0)
+
+        let id = try await sheets.createSpreadsheet(title: "T", sheets: [shown, hidden])
+        #expect(sheets.isSheetHidden("H", in: id))
+        #expect(!sheets.isSheetHidden("V", in: id))
+
+        let empty = sheets.makeSpreadsheet(title: "Empty")
+        await #expect(throws: GatewayError.rejected(message)) { try await sheets.addSheets([hidden], in: empty) }
+        #expect(sheets.sheetTitles(of: empty) == [])
+
+        let other = NewSheet(title: "H2", rows: [], hiddenRows: [], hiddenColumns: [], isHidden: true)
+        try await sheets.addSheets([other], in: id)
+        #expect(sheets.isSheetHidden("H2", in: id))
+        #expect(sheets.writeBatchCount == 2)
+    }
 }

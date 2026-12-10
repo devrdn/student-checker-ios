@@ -437,7 +437,7 @@ import Testing
 
     @Test func everyRequestAsksForCompactJSON() async throws {
         let gateway = makeGateway()
-        let journal = SheetKind.journal.newSheet(prefix: nil)
+        let journal = SheetKind.journal.newSheet(prefix: nil, style: .spaced)
         let columns = journal.rows.map(\.count).max() ?? 1
         transport.enqueue(json: #"{"spreadsheetId":"S1","sheets":[{"properties":\#(Self.properties(journal.title, id: 7, rows: journal.rows.count, columns: columns))}]}"#)
         transport.enqueue(json: "{}")
@@ -641,7 +641,7 @@ import Testing
 
     @Test func createSpreadsheetSendsTheFiveSheetsWithExactGridsAndHiddenIDs() async throws {
         let gateway = makeGateway()
-        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil) } + [GroupSheetLayout.newSheet(title: "Summary")]
+        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil, style: .spaced) } + [GroupSheetLayout.newSheet(title: "Summary")]
         let created = sheets.enumerated().map { index, sheet in
             let columns = sheet.rows.map(\.count).max() ?? 1
             return #"{"properties":\#(Self.properties(sheet.title, id: 100 + index, rows: sheet.rows.count, columns: columns))}"#
@@ -694,7 +694,7 @@ import Testing
 
     @Test func createSpreadsheetFormatsGroupAndSubgroupAsText() async throws {
         let gateway = makeGateway()
-        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil) } + [GroupSheetLayout.newSheet(title: "Summary")]
+        let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil, style: .spaced) } + [GroupSheetLayout.newSheet(title: "Summary")]
         transport.enqueue(json: #"{"spreadsheetId":"new-id","sheets":[]}"#)
 
         _ = try await gateway.createSpreadsheet(title: "Web development", sheets: sheets)
@@ -729,7 +729,7 @@ import Testing
         try await warm(gateway, [("Students", 1, 3, 4)])
         transport.enqueue(json: "{}")
 
-        try await gateway.addSheets([SheetKind.journal.newSheet(prefix: "Algebra"), SheetKind.works.newSheet(prefix: "Algebra")],
+        try await gateway.addSheets([SheetKind.journal.newSheet(prefix: "Algebra", style: .spaced), SheetKind.works.newSheet(prefix: "Algebra", style: .spaced)],
                                     in: spreadsheet)
 
         let sent = try batch(try #require(transport.requests.last))
@@ -744,6 +744,39 @@ import Testing
         }
         #expect(formats == expected)
         #expect(!formats.contains { ($0["range"] as? NSDictionary)?["sheetId"] as? Int == worksID })
+    }
+
+    @Test func hiddenSheetIsAddedHidden() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Web development-No Group", 1, 2, 3)])
+        transport.enqueue(json: "{}")
+
+        try await gateway.addSheets([SheetKind.works.newSheet(prefix: "Algebra", style: .joined),
+                                     GroupSheetLayout.newSheet(title: "Algebra-21-1")], in: spreadsheet)
+
+        let added = try batch(try #require(transport.requests.last)).filter { $0.kind == "addSheet" }
+            .compactMap { $0.value["properties"] as? NSDictionary }
+        try #require(added.count == 2)
+        #expect(added[0]["title"] as? String == "Algebra-Works")
+        #expect(added[0]["hidden"] as? Bool == true)
+        #expect(added[1]["title"] as? String == "Algebra-21-1")
+        #expect(added[1]["hidden"] == nil)
+    }
+
+    @Test func hiddenSheetIsCreatedHidden() async throws {
+        transport.enqueue(json: #"{"spreadsheetId":"new-id","sheets":[]}"#)
+
+        _ = try await makeGateway().createSpreadsheet(title: "Algebra", sheets: [
+            GroupSheetLayout.newSheet(title: "Algebra-No Group"), SheetKind.students.newSheet(prefix: "Algebra", style: .joined),
+        ])
+
+        let create = try #require(transport.requests.first)
+        let sent = try #require(try body(of: create)["sheets"] as? [NSDictionary])
+        try #require(sent.count == 2)
+        let properties = sent.compactMap { $0["properties"] as? NSDictionary }
+        #expect(properties.map { $0["title"] as? String } == ["Algebra-No Group", "Algebra-Students"])
+        #expect(properties[0]["hidden"] == nil)
+        #expect(properties[1]["hidden"] as? Bool == true)
     }
 
     @Test func createdGridIsTheRowsByTheWidestRowAndAtLeastOneCell() async throws {
@@ -779,7 +812,7 @@ import Testing
         transport.enqueue(json: "{}")
         transport.enqueue(json: "{}")
 
-        try await gateway.addSheets([SheetKind.journal.newSheet(prefix: nil), GroupSheetLayout.newSheet(title: "Summary")], in: spreadsheet)
+        try await gateway.addSheets([SheetKind.journal.newSheet(prefix: nil, style: .spaced), GroupSheetLayout.newSheet(title: "Summary")], in: spreadsheet)
         try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "Journal")], in: spreadsheet)
 
         let requests = transport.requests

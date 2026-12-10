@@ -36,10 +36,11 @@ enum SheetKind: String, CaseIterable, Codable, Sendable {
 }
 
 extension SheetKind {
-    /// The sheet as created; `prefix` is the Subject's name when it shares its spreadsheet ("<prefix> - <Sheet>").
-    func newSheet(prefix: String?) -> NewSheet {
-        NewSheet(title: SpreadsheetConnection.title(of: self, prefix: prefix), rows: headerRows,
-                 hiddenRows: hiddenRows, hiddenColumns: hiddenColumns, textColumns: textColumns)
+    /// The sheet as created, titled as `SpreadsheetConnection.title(of:prefix:style:)` gives it; hidden in the
+    /// `.joined` style.
+    func newSheet(prefix: String?, style: SheetTitleStyle) -> NewSheet {
+        NewSheet(title: SpreadsheetConnection.title(of: self, prefix: prefix, style: style), rows: headerRows,
+                 hiddenRows: hiddenRows, hiddenColumns: hiddenColumns, textColumns: textColumns, isHidden: style == .joined)
     }
 }
 

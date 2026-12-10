@@ -178,7 +178,7 @@ struct GroupSheets {
                               defenses: [StudentWork: [Defense]]) throws -> [SheetChange] {
         guard sheetTitles != nil else { throw TeacherSessionError.notConnected }
         guard let student = state.students.first(where: { $0.id == studentID }) else { return [] }
-        let key = Self.key(of: GroupSheetLayout.title(subject: state.subject.name, group: student.group))
+        let key = Self.key(of: connection.groupSheetTitle(subject: state.subject.name, group: student.group))
         guard var sheet = sheets[key],
               let row = sheet.model.appRows.first(where: { sheet.model.rowID($0) == studentID }),
               let column = sheet.model.appColumns.first(where: { sheet.model.columnKey($0) == .work(workID) }) else { return [] }
@@ -202,7 +202,7 @@ struct GroupSheets {
         for sheet in sheets.values { known[Self.key(of: sheet.title)] = sheet.title }
 
         func title(of group: String) -> String {
-            GroupSheetLayout.title(subject: state.subject.name, group: group)
+            connection.groupSheetTitle(subject: state.subject.name, group: group)
         }
         let groups = Set(state.students.map(\.group)).sorted { first, second in
             switch first.localizedStandardCompare(second) {

@@ -16,8 +16,8 @@ import Testing
         var sheets: InMemorySubjectSpreadsheet { world.sheets }
 
         /// The teacher types a new Student into the spreadsheet.
-        func teacherAddsStudent(_ name: String, to spreadsheet: SpreadsheetID? = nil) {
-            sheets.teacherAppendRow(["", name, "21-1"], sheet: world.sheet(.students), in: spreadsheet ?? self.spreadsheet)
+        func teacherAddsStudent(_ name: String, to spreadsheet: SpreadsheetID? = nil, of subject: String = "Web development") {
+            sheets.teacherAppendRow(["", name, "21-1"], sheet: world.sheet(.students, of: subject), in: spreadsheet ?? self.spreadsheet)
         }
 
         func lists(_ name: String, in subjectID: UUID? = nil) -> Bool {
@@ -70,7 +70,7 @@ import Testing
         await s.settle()
         s.sheets.requestErrors[s.spreadsheet] = nil
         s.teacherAddsStudent("Antonenko Ivan")
-        s.teacherAddsStudent("Melnyk Petro", to: other.spreadsheet)
+        s.teacherAddsStudent("Melnyk Petro", to: other.spreadsheet, of: "Databases")
 
         s.session.appBecameActive()
         await s.settle()

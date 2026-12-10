@@ -33,7 +33,7 @@ struct PullingListsTests {
 
         try await world.session.syncNow()
 
-        let lists: Set<String> = ["Students", "Works", "Questions"]
+        let lists: Set<String> = [world.sheet(.students), world.sheet(.works), world.sheet(.questions)]
         #expect(world.sheets.writeBatches.dropFirst(before).filter { !$0.isDisjoint(with: lists) } == [lists])
         let lab1 = try #require(world.session.works(subjectID: subject.id).first)
         #expect(world.sheets.rows(world.sheet(.questions), in: spreadsheet)[1][1] == lab1.id.uuidString)
@@ -63,8 +63,8 @@ struct PullingListsTests {
         try await world.session.syncNow()
 
         let reads = Array(world.sheets.reads.dropFirst(before))
-        #expect(reads.filter { $0 == "Students, Works, Questions" }.count == 1)
-        #expect(!reads.contains("Students"))
+        #expect(reads.filter { $0 == [world.sheet(.students), world.sheet(.works), world.sheet(.questions)].joined(separator: ", ") }.count == 1)
+        #expect(!reads.contains(world.sheet(.students)))
     }
 
     @Test func failedSummaryLayoutOnPullLeavesTheListsAsTheyWere() async throws {

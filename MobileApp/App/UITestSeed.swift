@@ -31,7 +31,7 @@ enum UITestSeed {
     static func seed(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet, moreLabs: Bool = false) async throws {
         let subject = try session.createSubject(name: "Web development")
         try await session.connectToNewSpreadsheet(subjectID: subject.id)
-        guard let spreadsheet = session.subjects.first(where: { $0.id == subject.id })?.connection?.spreadsheetID else {
+        guard let connection = session.subjects.first(where: { $0.id == subject.id })?.connection else {
             throw TeacherSessionError.notConnected
         }
         let more: [(SheetKind, [String])] = moreLabs ? ["Lab 3", "Lab 6", "Lab 7 REST", "Lab 8"].map { (.works, ["", $0, "Lab"]) } : []
@@ -45,7 +45,7 @@ enum UITestSeed {
             (.questions, ["", "Lab 2", "What does a PHP session store?"]),
         ]
         for (sheet, row) in rows {
-            sheets.teacherAppendRow(row, sheet: sheet.rawValue, in: spreadsheet)
+            sheets.teacherAppendRow(row, sheet: connection.title(of: sheet), in: connection.spreadsheetID)
         }
         try await session.syncNow()
     }
@@ -68,11 +68,11 @@ enum UITestSeed {
     /// Launch argument `-UITestSkippedQuestions`, after `seed`: the teacher types a question of "Lab 9", which is no
     /// Work, and a "Lab 1" row without text into the Questions sheet (rows 4 and 5), and the app syncs.
     static func seedSkippedQuestions(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet) async throws {
-        guard let spreadsheet = session.subjects.first(where: { $0.name == "Web development" })?.connection?.spreadsheetID else {
+        guard let connection = session.subjects.first(where: { $0.name == "Web development" })?.connection else {
             throw TeacherSessionError.notConnected
         }
-        sheets.teacherAppendRow(["", "Lab 9", "What is REST?"], sheet: SheetKind.questions.rawValue, in: spreadsheet)
-        sheets.teacherAppendRow(["", "Lab 1", ""], sheet: SheetKind.questions.rawValue, in: spreadsheet)
+        sheets.teacherAppendRow(["", "Lab 9", "What is REST?"], sheet: connection.title(of: .questions), in: connection.spreadsheetID)
+        sheets.teacherAppendRow(["", "Lab 1", ""], sheet: connection.title(of: .questions), in: connection.spreadsheetID)
         try await session.syncNow()
     }
 
@@ -118,12 +118,12 @@ enum UITestSeed {
     /// After `seed`: the teacher deletes Petrov Ivan's row in the spreadsheet and the app pulls, so the Defenses of
     /// his that the phone holds stay with their Student gone.
     static func removePetrovByHand(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet) async throws {
-        guard let spreadsheet = session.subjects.first(where: { $0.name == "Web development" })?.connection?.spreadsheetID else {
+        guard let connection = session.subjects.first(where: { $0.name == "Web development" })?.connection else {
             throw TeacherSessionError.notConnected
         }
         await session.waitForPushes()
         // Students sheet: header, Ivanova Anna, Petrov Ivan.
-        sheets.teacherDeleteRow(at: 2, sheet: SheetKind.students.rawValue, in: spreadsheet)
+        sheets.teacherDeleteRow(at: 2, sheet: connection.title(of: .students), in: connection.spreadsheetID)
         try await session.syncNow()
     }
 

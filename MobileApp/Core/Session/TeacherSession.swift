@@ -100,27 +100,55 @@ final class TeacherSession {
         return subject
     }
 
-    /// Creates a spreadsheet titled with the Subject's name, with the Subject's four service sheets unprefixed. Its
-    /// Group sheets come with its Students.
+    /// Creates a spreadsheet titled with the Subject's name. It opens on the Subject's visible "<Subject>-No Group"
+    /// sheet, followed by its four service sheets, "<Subject>-<Sheet>" and hidden (Sheets refuses a spreadsheet with
+    /// no visible sheet). Its other Group sheets come with its Students.
     func connectToNewSpreadsheet(subjectID: UUID) async throws {
         let subject = try disconnectedSubject(subjectID)
-        let spreadsheetID = try await gateway.createSpreadsheet(title: subject.name, sheets: SheetKind.allCases.map { $0.newSheet(prefix: nil) })
-        try await connect(subject, to: SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: nil))
+        var connection = SpreadsheetConnection(spreadsheetID: SpreadsheetID(rawValue: ""), sheetPrefix: subject.name, titleStyle: .joined)
+        let noGroup = GroupSheetLayout.newSheet(title: connection.groupSheetTitle(subject: subject.name, group: ""))
+        let serviceSheets = SheetKind.allCases.map { $0.newSheet(prefix: connection.sheetPrefix, style: connection.titleStyle) }
+        connection.spreadsheetID = try await gateway.createSpreadsheet(title: subject.name, sheets: [noGroup] + serviceSheets)
+        try await connect(subject, to: connection)
     }
 
-    /// Adds the Subject's service sheets, prefixed with its name, to a spreadsheet the teacher already has. The four
-    /// unprefixed ones are used as they are only when they are this Subject's: the spreadsheet is titled with the
-    /// Subject's name (the app created it for a Subject of that name) and no other Subject on the phone uses them.
+    /// Connects the Subject to a spreadsheet the teacher already has, reusing the first set of its service sheets that
+    /// applies:
+    /// 1. "<Subject>-<Sheet>", all four: those of a Subject connected since version 3.
+    /// 2. The four unprefixed "<Sheet>", only when they are this Subject's: the spreadsheet is titled with the Subject's
+    ///    name (an older app created it for a Subject of that name) and no other Subject on the phone uses them.
+    /// 3. "<Subject> - <Sheet>", all four: those an older app added to a shared spreadsheet.
+    /// 4. Otherwise "<Subject>-<Sheet>": the missing ones are added hidden.
+    /// Titles are compared ignoring case, as Sheets compares them; the Subject's name is taken as the spreadsheet
+    /// spells it.
     func connectToExistingSpreadsheet(subjectID: UUID, spreadsheetID: SpreadsheetID) async throws {
         let subject = try disconnectedSubject(subjectID)
         let info = try await gateway.info(of: spreadsheetID)
-        let titles = Set(info.sheetTitles)
-        let hasUnprefixedSheets = SheetKind.allCases.allSatisfy { titles.contains($0.rawValue) }
+
+        /// The connection whose four service sheets all exist, its prefix spelled as in the spreadsheet; nil when one
+        /// is missing.
+        func existing(prefix: String?, style: SheetTitleStyle) -> SpreadsheetConnection? {
+            var titles: [SheetKind: String] = [:]
+            for kind in SheetKind.allCases {
+                let wanted = SpreadsheetConnection.title(of: kind, prefix: prefix, style: style).lowercased()
+                guard let found = info.sheetTitles.first(where: { $0.lowercased() == wanted }) else { return nil }
+                titles[kind] = found
+            }
+            let suffix = SpreadsheetConnection.title(of: .students, prefix: "", style: style)
+            let spelled = prefix.map { _ in String(titles[.students]!.dropLast(suffix.count)) }
+            return SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: spelled, titleStyle: style)
+        }
+
         let isTitledForSubject = info.title.caseInsensitiveCompare(subject.name) == .orderedSame
-        let unprefixed = SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: nil)
-        let isTakenByAnotherSubject = copy.subjects.contains { $0.subject.id != subject.id && $0.subject.connection == unprefixed }
-        let usesUnprefixed = hasUnprefixedSheets && isTitledForSubject && !isTakenByAnotherSubject
-        try await connect(subject, to: usesUnprefixed ? unprefixed : SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: subject.name))
+        let unprefixed = existing(prefix: nil, style: .spaced).flatMap { unprefixed in
+            let isTaken = copy.subjects.contains { $0.subject.id != subject.id && $0.subject.connection == unprefixed }
+            return isTitledForSubject && !isTaken ? unprefixed : nil
+        }
+        let connection = existing(prefix: subject.name, style: .joined)
+            ?? unprefixed
+            ?? existing(prefix: subject.name, style: .spaced)
+            ?? SpreadsheetConnection(spreadsheetID: spreadsheetID, sheetPrefix: subject.name, titleStyle: .joined)
+        try await connect(subject, to: connection)
     }
 
     /// Keeps the spreadsheet and its sheets; only the phone forgets the connection, its Group sheets, and the Subject's
@@ -308,9 +336,12 @@ final class TeacherSession {
         try await refreshSubject(subject.id)
     }
 
+    /// Adds the connection's missing service sheets, in its own style: hidden for `.joined`. A title that exists in
+    /// another case counts as there, as Sheets would refuse to add it.
     private func ensureSheets(of connection: SpreadsheetConnection) async throws {
-        let existing = Set(try await gateway.info(of: connection.spreadsheetID).sheetTitles)
-        let missing = SheetKind.allCases.map { $0.newSheet(prefix: connection.sheetPrefix) }.filter { !existing.contains($0.title) }
+        let existing = Set(try await gateway.info(of: connection.spreadsheetID).sheetTitles.map { $0.lowercased() })
+        let missing = SheetKind.allCases.map { $0.newSheet(prefix: connection.sheetPrefix, style: connection.titleStyle) }
+            .filter { !existing.contains($0.title.lowercased()) }
         try await gateway.addSheets(missing, in: connection.spreadsheetID)
     }
 

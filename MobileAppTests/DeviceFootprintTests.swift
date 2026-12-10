@@ -215,7 +215,7 @@ struct DeviceFootprintTests {
         try await s.session.deleteDefense(id: first.id)
         await s.session.waitForPushes()
 
-        #expect(s.sheets.writeBatches.dropFirst(before).filter { $0.contains("Journal") }.count == 1)
+        #expect(s.sheets.writeBatches.dropFirst(before).filter { $0.contains(s.world.sheet(.journal)) }.count == 1)
         #expect(s.journal.dropFirst().map { $0[7] } == ["1", "2"])
         #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
     }
@@ -227,9 +227,9 @@ struct DeviceFootprintTests {
         try await s.record(grade: 7)
         await s.session.waitForPushes()
 
-        let touched = s.sheets.writeBatches.dropFirst(before).filter { $0.contains("Questions") || $0.contains("Journal") }
+        let touched = s.sheets.writeBatches.dropFirst(before).filter { $0.contains(s.world.sheet(.questions)) || $0.contains(s.world.sheet(.journal)) }
         #expect(touched.count == 1)
-        #expect(touched.first?.isSuperset(of: ["Questions", "Journal"]) == true)
+        #expect(touched.first?.isSuperset(of: [s.world.sheet(.questions), s.world.sheet(.journal)]) == true)
     }
 
     /// Gateway reads and write batches of one online Defense save in a Subject with `studentCount` Students and one Lab.

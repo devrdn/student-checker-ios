@@ -276,7 +276,7 @@ import Testing
         sleeper.resume()
         await Self.settle(session, sleeper)
 
-        #expect(world.sheets.rows(journal, in: b.spreadsheet).dropFirst().count == 1)
+        #expect(world.sheets.rows(world.sheet(.journal, of: "Databases"), in: b.spreadsheet).dropFirst().count == 1)
         #expect(!session.hasPendingChanges(subjectID: b.subject.id))
         #expect(session.hasPendingChanges(subjectID: a.subject.id))
         #expect(session.lastSyncError as? GatewayError == .sheetNotFound(journal))
@@ -433,7 +433,7 @@ import Testing
         // A's requests fail with a cancellation of their own (a stray `URLError.cancelled`), though nothing cancelled
         // the sync.
         world.sheets.cancelsRequests = [a.spreadsheet]
-        world.sheets.teacherAppendRow(["", "Bondarenko Olena", "21-2"], sheet: world.sheet(.students), in: b.spreadsheet)
+        world.sheets.teacherAppendRow(["", "Bondarenko Olena", "21-2"], sheet: world.sheet(.students, of: "Databases"), in: b.spreadsheet)
 
         session.requestSync()
         await Self.settle(session, sleeper)

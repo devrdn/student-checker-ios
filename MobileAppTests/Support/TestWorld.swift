@@ -51,8 +51,11 @@ final class TestWorld {
         return directory
     }
 
-    /// The unprefixed title of a sheet in a spreadsheet the app created.
-    func sheet(_ kind: SheetKind) -> String { kind.rawValue }
+    /// The title of a Subject's service sheet in a spreadsheet the app created or a Subject connected since version 3:
+    /// "<subject>-<Sheet>".
+    func sheet(_ kind: SheetKind, of subject: String = "Web development") -> String {
+        SpreadsheetConnection.title(of: kind, prefix: subject, style: .joined)
+    }
 
     /// The title of a Group's sheet.
     func groupSheet(_ group: String, of subject: String = "Web development") -> String {
@@ -64,9 +67,9 @@ final class TestWorld {
         let subject = try session.createSubject(name: name)
         try await session.connectToNewSpreadsheet(subjectID: subject.id)
         let spreadsheet = try #require(session.subjects.first { $0.id == subject.id }?.connection?.spreadsheetID)
-        for row in students { sheets.teacherAppendRow(row, sheet: sheet(.students), in: spreadsheet) }
-        for row in works { sheets.teacherAppendRow(row, sheet: sheet(.works), in: spreadsheet) }
-        for row in questions { sheets.teacherAppendRow(row, sheet: sheet(.questions), in: spreadsheet) }
+        for row in students { sheets.teacherAppendRow(row, sheet: sheet(.students, of: name), in: spreadsheet) }
+        for row in works { sheets.teacherAppendRow(row, sheet: sheet(.works, of: name), in: spreadsheet) }
+        for row in questions { sheets.teacherAppendRow(row, sheet: sheet(.questions, of: name), in: spreadsheet) }
         try await session.syncNow()
         return (subject, spreadsheet)
     }

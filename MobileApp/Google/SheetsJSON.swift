@@ -125,11 +125,12 @@ nonisolated enum SheetsJSON {
         var data: [StartingGrid]
     }
 
-    /// A new sheet's properties; Google picks the `sheetId` when it is nil.
+    /// A new sheet's properties; Google picks the `sheetId` when it is nil. `hidden` is sent only for a hidden sheet.
     struct NewSheetProperties: Encodable {
         var sheetId: Int?
         var title: String
         var gridProperties: GridProperties
+        var hidden: Bool?
     }
 
     /// Cells from the top-left corner, and one metadata entry per row and per column of the grid.
