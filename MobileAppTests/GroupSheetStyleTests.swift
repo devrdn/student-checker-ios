@@ -149,6 +149,31 @@ struct GroupSheetStyleTests {
         #expect(world.sheets.headerLook(title, in: spreadsheet) == FakeHeaderLook(fill: "#356854", text: "#FFFFFF", isBold: true))
     }
 
+    @Test func groupSheetWhoseStylingWasRefusedStillGetsItsRowsAndDefenses() async throws {
+        let world = try TestWorld()
+        // Google refuses the style of every sheet the app adds: the sheets are made, plain.
+        world.sheets.refusesStyling = true
+        let (subject, spreadsheet) = try await world.connectedSubject(
+            students: [["", "Shevchenko Taras", "21-1"], ["", "Bondar Oksana", "21-1"]], works: [["", "Lab 1", "Lab"]])
+        let g1 = world.groupSheet("21-1")
+        let session = world.session
+
+        #expect(world.sheets.sheetStyle(g1, in: spreadsheet) == nil)
+        #expect(world.sheets.rows(g1, in: spreadsheet).dropFirst(2).map { $0[1] } == ["Bondar Oksana", "Shevchenko Taras"])
+        // Its rows were inserted, so the header got the app's cell formats again and reads without the banding.
+        #expect(world.sheets.headerLook(g1, in: spreadsheet) == FakeHeaderLook(fill: "#356854", text: "#FFFFFF", isBold: true))
+        let lab1 = try #require(session.works(subjectID: subject.id).first)
+        let bondar = try #require(session.students(subjectID: subject.id).first { $0.fullName == "Bondar Oksana" })
+
+        _ = try await session.recordDefense(subjectID: subject.id, workID: lab1.id, studentID: bondar.id, questions: [],
+                                            grade: 8, note: "")
+        await session.waitForPushes()
+
+        #expect(world.sheets.cell(g1, "C3", in: spreadsheet).content == .number(8))
+        #expect(session.syncError(subjectID: subject.id) == nil)
+        #expect(!session.hasPendingChanges(subjectID: subject.id))
+    }
+
     @Test func addingALabKeepsTheStyle() async throws {
         let s = try await setUp()
         // Bondar Oksana's Lab 1 cell, coloured by hand.

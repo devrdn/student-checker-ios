@@ -124,9 +124,8 @@ nonisolated enum SheetsRequests {
             firstBandColorStyle: colorStyle(GroupSheetStyle.bandColors[0]),
             secondBandColorStyle: colorStyle(GroupSheetStyle.bandColors[1]))
         return cellFormatRequests(sheetId: sheetId, grid: grid) + [
-            // The sheet ID is unique in the spreadsheet, and the app adds one banded range per sheet.
             SheetsJSON.Request(addBanding: SheetsJSON.AddBanding(bandedRange: SheetsJSON.BandedRange(
-                bandedRangeId: sheetId, range: range, rowProperties: banding))),
+                range: range, rowProperties: banding))),
             SheetsJSON.Request(setBasicFilter: SheetsJSON.SetBasicFilter(filter: SheetsJSON.BasicFilter(range: range))),
         ]
     }
@@ -222,8 +221,9 @@ nonisolated enum SheetsRequests {
         }
     }
 
-    /// The requests that add `sheet` with the ID `sheetId`, fill it and, when it is styled, style it, and the grid it
-    /// starts with.
+    /// The requests that add `sheet` with the ID `sheetId` and fill it, and the grid it starts with. A styled sheet's
+    /// look goes in a request of its own (`styleRequests(of:sheetId:)`), so a style Google refuses never stops the sheet
+    /// from being added.
     static func addSheet(_ sheet: NewSheet, sheetId: Int) -> (requests: [SheetsJSON.Request], grid: SheetGrid) {
         let size = gridSize(of: sheet)
         var requests = [
@@ -243,7 +243,6 @@ nonisolated enum SheetsRequests {
                 range: gridRange(sheetId, .columns, column), cell: SheetsJSON.CellData(userEnteredFormat: textFormat),
                 fields: "userEnteredFormat.numberFormat")))
         }
-        requests += styleRequests(of: sheet, sheetId: sheetId)
         return (requests, SheetGrid(sheetId: sheetId, rowCount: size.rows, columnCount: size.columns))
     }
 

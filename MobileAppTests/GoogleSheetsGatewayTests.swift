@@ -258,6 +258,24 @@ import Testing
         #expect(transport.requests.count == 1)
     }
 
+    @Test func readContentsWithAMissingSheetFindsTheOtherInAnotherCase() async throws {
+        // One sheet is gone, so Google refuses the read; the other exists under a title in another case, and is
+        // re-read rather than taken as missing.
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "Unable to parse range: 'Gone'"))
+        transport.enqueue(json: Self.infoJSON(sheets: ["Algebra-21-1"]))
+        transport.enqueue(json: #"""
+        {"sheets":[{"properties":\#(Self.properties("Algebra-21-1", id: 0)),
+          "data":[{"rowData":[{"values":[{"userEnteredValue":{"stringValue":"ID"}}]}]}]}]}
+        """#)
+
+        let contents = try await makeGateway().readContents(sheets: ["algebra-21-1", "Gone"], in: spreadsheet)
+
+        #expect(contents == [[[.text("ID")]], nil])
+        let requests = transport.requests
+        try #require(requests.count == 3)
+        #expect(query("ranges", of: requests[2]) == ["'algebra-21-1'"])
+    }
+
     @Test func batchOnATitleInAnotherCaseGoesToThatSheet() async throws {
         let gateway = makeGateway()
         transport.enqueue(json: #"""
@@ -649,7 +667,7 @@ import Testing
         #expect((grid["columnMetadata"] as? [NSDictionary])?.map { $0["hiddenByUser"] as? Bool } == [false, false])
     }
 
-    @Test func createSpreadsheetSendsTheFiveSheetsWithExactGridsAndHiddenIDs() async throws {
+    @Test func createSpreadsheetSendsTheFourServiceSheetsAndAGroupSheetWithExactGridsAndHiddenIDs() async throws {
         let gateway = makeGateway()
         let sheets = SheetKind.allCases.map { $0.newSheet(prefix: nil, style: .spaced) } + [Self.unstyled(GroupSheetLayout.newSheet(title: "Summary"))]
         let created = sheets.enumerated().map { index, sheet in
@@ -760,11 +778,13 @@ import Testing
         let gateway = makeGateway()
         try await warm(gateway, [("Web development-No Group", 1, 2, 3)])
         transport.enqueue(json: "{}")
+        transport.enqueue(json: "{}")
 
         try await gateway.addSheets([SheetKind.works.newSheet(prefix: "Algebra", style: .joined),
                                      GroupSheetLayout.newSheet(title: "Algebra-21-1")], in: spreadsheet)
 
-        let added = try batch(try #require(transport.requests.last)).filter { $0.kind == "addSheet" }
+        // The add, before the Group sheet's style.
+        let added = try batch(try #require(transport.requests.dropFirst().first)).filter { $0.kind == "addSheet" }
             .compactMap { $0.value["properties"] as? NSDictionary }
         try #require(added.count == 2)
         #expect(added[0]["title"] as? String == "Algebra-Works")
@@ -896,11 +916,12 @@ import Testing
         ]
     }
 
-    /// The banding and the basic filter of a Group sheet, open to the right and downwards from the header row.
+    /// The banding and the basic filter of a Group sheet, open to the right and downwards from the header row. The
+    /// banded range has no ID: Google picks one.
     private static func bandingAndFilter(_ sheetId: Int) -> [NSDictionary] {
         let range: NSDictionary = ["sheetId": sheetId, "startRowIndex": 1]
         return [
-            ["bandedRange": ["bandedRangeId": sheetId, "range": range, "rowProperties": [
+            ["bandedRange": ["range": range, "rowProperties": [
                 "headerColorStyle": ["rgbColor": color(0x356854)],
                 "firstBandColorStyle": ["rgbColor": color(0xFFFFFF)],
                 "secondBandColorStyle": ["rgbColor": color(0xF6F8FA)],
@@ -920,27 +941,78 @@ import Testing
 
     private static let styleKinds = ["repeatCell", "repeatCell", "updateBorders", "addBanding", "setBasicFilter"]
 
-    @Test func addingAGroupSheetStylesIt() async throws {
+    @Test func addingAGroupSheetStylesItInASecondRequest() async throws {
         let gateway = makeGateway()
         try await warm(gateway, [("Algebra-Students", 1, 3, 4)])
+        transport.enqueue(json: "{}")
         transport.enqueue(json: "{}")
 
         try await gateway.addSheets([GroupSheetLayout.newSheet(title: "Algebra-21-1")], in: spreadsheet)
 
-        let sent = try batch(try #require(transport.requests.last))
-        #expect(sent.map(\.kind) == ["addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties"] + Self.styleKinds)
-        try #require(sent.count == 9)
-        let properties = try #require(sent[0].value["properties"] as? NSDictionary)
+        // The sheet is added first, on its own, so a style Google refuses can never stop a Group sheet from being made.
+        let requests = transport.requests
+        try #require(requests.count == 3)
+        let add = try batch(requests[1])
+        #expect(add.map(\.kind) == ["addSheet", "updateCells", "updateDimensionProperties", "updateDimensionProperties"])
+        let properties = try #require(add.first?.value["properties"] as? NSDictionary)
         let sheetId = try #require(properties["sheetId"] as? Int)
         #expect(properties["gridProperties"] as? NSDictionary
                 == ["rowCount": 2, "columnCount": 3, "frozenColumnCount": 2])
-        #expect(Array(sent[4...].map(\.value)) == Self.cellFormats(sheetId, rows: 2, columns: 3) + Self.bandingAndFilter(sheetId))
-        let banding = try #require(sent[7].value["bandedRange"] as? NSDictionary)
+        let style = try batch(requests[2])
+        #expect(style.map(\.kind) == Self.styleKinds)
+        #expect(style.map(\.value) == Self.cellFormats(sheetId, rows: 2, columns: 3) + Self.bandingAndFilter(sheetId))
+        let banding = try #require(style[3].value["bandedRange"] as? NSDictionary)
         let header = try #require((banding["rowProperties"] as? NSDictionary)?["headerColorStyle"] as? NSDictionary)
         #expect(header == ["rgbColor": ["red": Double(0x35) / 255, "green": Double(0x68) / 255, "blue": Double(0x54) / 255]])
         // No style request touches a background below the header row, so a colour set by hand or the white of a
         // changed cell stays.
-        #expect(!sent[4...].contains(where: Self.touchesBodyBackground))
+        #expect(!style.contains(where: Self.touchesBodyBackground))
+    }
+
+    @Test func refusedOrLostStyleBatchAfterAddStillAddsTheSheet() async throws {
+        let gateway = makeGateway()
+        try await warm(gateway, [("Algebra-Students", 1, 3, 4)])
+        // Refused by Google, then lost on the way: either way the sheet was added and is kept, plain.
+        transport.enqueue(json: "{}")
+        transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "Invalid requests[3].addBanding"))
+        transport.enqueue(json: "{}")
+        transport.enqueue(URLError(.networkConnectionLost))
+        transport.enqueue(json: "{}")
+
+        try await gateway.addSheets([GroupSheetLayout.newSheet(title: "Algebra-21-1")], in: spreadsheet)
+        try await gateway.addSheets([GroupSheetLayout.newSheet(title: "Algebra-21-2")], in: spreadsheet)
+        try await gateway.batchUpdate([.writeRow([.text("a")], row: 1, sheet: "Algebra-21-1"),
+                                       .writeRow([.text("b")], row: 1, sheet: "Algebra-21-2")], in: spreadsheet)
+
+        // No metadata request before the batch: both added sheets are in the map.
+        let requests = transport.requests
+        try #require(requests.count == 6)
+        let first = try batch(requests[1]), second = try batch(requests[3])
+        #expect(first.first?.kind == "addSheet")
+        #expect(try batch(requests[2]).map(\.kind) == Self.styleKinds)
+        #expect(second.first?.kind == "addSheet")
+        #expect(try batch(requests[4]).map(\.kind) == Self.styleKinds)
+        let ids = [first, second].map { ($0.first?.value["properties"] as? NSDictionary)?["sheetId"] as? Int }
+        #expect(try updatedSheetIDs(requests[5]) == ids)
+    }
+
+    @Test func noRequestNamesABandedRangeID() async throws {
+        let gateway = makeGateway()
+        let created = Self.properties("Algebra-No Group", id: 0, rows: 2, columns: 3)
+        transport.enqueue(json: #"{"spreadsheetId":"new-id","sheets":[{"properties":\#(created)}]}"#)
+        transport.enqueue(json: "{}")
+        transport.enqueue(json: "{}")
+        transport.enqueue(json: "{}")
+
+        let id = try await gateway.createSpreadsheet(title: "Algebra", sheets: [GroupSheetLayout.newSheet(title: "Algebra-No Group")])
+        try await gateway.addSheets([GroupSheetLayout.newSheet(title: "Algebra-21-1")], in: id)
+
+        // Google picks the banded range's ID: one the app picked could clash with another banding of the spreadsheet.
+        let requests = transport.requests
+        try #require(requests.count == 4)
+        let bodies = try requests.map { String(decoding: try #require($0.httpBody), as: UTF8.self) }
+        #expect(bodies.filter { $0.contains("addBanding") }.count == 2)
+        #expect(!bodies.contains { $0.contains("bandedRangeId") })
     }
 
     @Test func restyleCoversColumnsInsertedEarlierInTheBatch() async throws {

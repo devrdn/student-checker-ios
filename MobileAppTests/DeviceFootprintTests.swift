@@ -177,7 +177,7 @@ struct DeviceFootprintTests {
         #expect(!s.session.hasPendingChanges(subjectID: s.subject.id))
     }
 
-    @Test func firstPullOfReferenceListsSendsThreeBatchesAndThreeReads() async throws {
+    @Test func firstPullOfReferenceListsSendsFourBatchesAndThreeReads() async throws {
         let world = try TestWorld()
         let (_, spreadsheet) = try await world.connectedSubject()
         let lists = ReferenceDataSet.teacherRows()
@@ -188,9 +188,11 @@ struct DeviceFootprintTests {
 
         try await world.session.syncNow()
 
-        // Writes: the IDs, the 20 new Group sheets, and their layout. Reads: the lists, the Group sheets, and the
-        // spreadsheet's titles, asked once because Group sheets are to be made (a title may differ only in case).
-        #expect(world.sheets.writeBatchCount - batches <= 3)
+        // Writes: the IDs, the 20 new Group sheets, their style (one more request, only on a sync that makes Group
+        // sheets, so a style Google refuses never stops a sheet from being made), and their layout. Reads: the lists,
+        // the Group sheets, and the spreadsheet's titles, asked once because Group sheets are to be made (a title may
+        // differ only in case).
+        #expect(world.sheets.writeBatchCount - batches <= 4)
         #expect(world.sheets.readCount - reads <= 3)
         let groups = Set(lists.students.map { $0[2] })
         #expect(groups.count == 20)

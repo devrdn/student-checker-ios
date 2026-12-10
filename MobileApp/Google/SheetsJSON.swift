@@ -288,9 +288,8 @@ nonisolated enum SheetsJSON {
     }
 
     /// Alternating row colours over `range`; its first row takes the header colour. A cell's own background shows
-    /// over the banding.
+    /// over the banding. It has no ID: Google picks one, so it cannot clash with another banding of the spreadsheet.
     struct BandedRange: Encodable {
-        var bandedRangeId: Int
         var range: GridRange
         var rowProperties: BandingProperties
     }

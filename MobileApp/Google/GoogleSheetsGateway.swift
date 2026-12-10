@@ -124,9 +124,10 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
 
     @concurrent func addSheets(_ sheets: [NewSheet], in spreadsheet: SpreadsheetID) async throws {
         guard !sheets.isEmpty else { return }
-        // The app picks the sheet IDs, so one request both adds the sheets and fills them.
+        // The app picks the sheet IDs, so one request both adds the sheets and fills them, and the next styles them.
         var taken = Set(knownSheets(in: spreadsheet).values.map(\.sheetId))
         var requests: [SheetsJSON.Request] = []
+        var styleRequests: [SheetsJSON.Request] = []
         var added: [(title: String, grid: SheetGrid)] = []
         for sheet in sheets {
             var sheetId: Int
@@ -134,6 +135,7 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
             taken.insert(sheetId)
             let new = SheetsRequests.addSheet(sheet, sheetId: sheetId)
             requests += new.requests
+            styleRequests += SheetsRequests.styleRequests(of: sheet, sheetId: sheetId)
             added.append((sheet.title, new.grid))
         }
         do {
@@ -142,6 +144,11 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
             throw GatewayError.rejected(refusal.message)
         }
         remember(added, in: spreadsheet, listsEverySheet: false)
+        guard !styleRequests.isEmpty else { return }
+        // Deliberately swallowed (controller's ruling), as after `createSpreadsheet`: the sheets exist, and a refused
+        // or failed styling leaves them plain but usable, while throwing would stop the layout that fills them, and
+        // with it every Defense of the Subject. The style requests touch only formats, never the grid in the map.
+        try? await post(styleRequests, to: spreadsheet)
     }
 
     @concurrent func readRows(sheets titles: [String], in spreadsheet: SpreadsheetID) async throws -> [[[String]]] {
@@ -221,8 +228,9 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         do {
             return try await fetchGrids(titles, ranges: ranges, cellField: cellField, in: spreadsheet)
         } catch let refusal as BadRequest {
-            let existing = Set(try await info(of: spreadsheet).sheetTitles)
-            let present = titles.indices.filter { existing.contains(titles[$0]) }
+            let existing = try await info(of: spreadsheet).sheetTitles
+            // Ignoring case, as Google resolves a range's sheet name (`fetchGrids`).
+            let present = titles.indices.filter { index in existing.contains { Self.isSameTitle($0, titles[index]) } }
             guard present.count < titles.count else { throw GatewayError.rejected(refusal.message) }
             var result = [[[SheetsJSON.ReadCellData]]?](repeating: nil, count: titles.count)
             guard !present.isEmpty else { return result }

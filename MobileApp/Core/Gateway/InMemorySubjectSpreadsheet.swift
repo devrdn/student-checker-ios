@@ -91,6 +91,17 @@ private struct FakeSheet {
         return nil
     }
 
+    /// What the app's style requests (`GroupSheetStyle`) leave on the sheet: the banding, the filter and the cell
+    /// formats over the grid as it is now.
+    mutating func takeAppStyle() {
+        style = FakeSheetStyle(
+            headerFill: GroupSheetStyle.headerFill, headerText: GroupSheetStyle.headerText, isHeaderBold: true,
+            fontFamily: GroupSheetStyle.fontFamily, bandColors: GroupSheetStyle.bandColors,
+            filterFromRow: GroupSheetStyle.headerRow, frozenRows: frozenRows, frozenColumns: frozenColumns,
+            formattedGrid: gridSize)
+        headerFormat = .app
+    }
+
     func cell(row: Int, column: Int) -> FakeCell {
         guard row >= 0, column >= 0, row < cells.count, column < cells[row].count else { return FakeCell() }
         return cells[row][column]
@@ -396,6 +407,9 @@ private struct FakeSpreadsheet {
 final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
     /// Every gateway call throws `.offline`.
     var isOffline = false
+    /// Google refuses the request that styles sheets added by `addSheets`, as it might refuse an open-ended banding:
+    /// the sheets stay added, plain but usable, and the call succeeds (the adapter swallows the refusal).
+    var refusesStyling = false
     /// The phone's network is in Low Data Mode: a deferrable request (`DeferrableRequest`) throws
     /// `DeferredInLowDataMode` before it applies or reads anything; the others answer as usual.
     var isInLowDataMode = false
@@ -467,11 +481,26 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
         return finishRead([], SpreadsheetInfo(title: spreadsheets[index].title, sheetTitles: spreadsheets[index].sheets.map(\.title)))
     }
 
+    /// As the adapter sends it: one request adds the sheets plain, and the next styles the styled ones. That second
+    /// request's failure (`refusesStyling`, or any other) is swallowed and leaves the sheets plain.
     func addSheets(_ sheets: [NewSheet], in spreadsheet: SpreadsheetID) async throws {
         guard !sheets.isEmpty else { return }
         try await write(in: spreadsheet) {
-            try addSheetsNow(sheets, in: spreadsheet)
+            try addSheetsNow(sheets.map { sheet in
+                var plain = sheet
+                plain.isStyled = false
+                return plain
+            }, in: spreadsheet)
             return Set(sheets.map(\.title))
+        }
+        let styled = sheets.filter(\.isStyled).map(\.title)
+        guard !styled.isEmpty else { return }
+        try? await write(in: spreadsheet) {
+            if refusesStyling { throw GatewayError.rejected("Invalid requests[3].addBanding: the range is not valid.") }
+            for title in styled {
+                try mutateSheet(title, in: spreadsheet) { $0.takeAppStyle() }
+            }
+            return Set(styled)
         }
     }
 
@@ -741,16 +770,9 @@ final class InMemorySubjectSpreadsheet: SubjectSpreadsheetGateway {
             }
             sheet.rowCount = max(minimumGrid.rows, new.rows.count)
             sheet.columnCount = max(minimumGrid.columns, new.rows.map(\.count).max() ?? 0)
-            if new.isStyled {
-                sheet.style = FakeSheetStyle(
-                    headerFill: GroupSheetStyle.headerFill, headerText: GroupSheetStyle.headerText, isHeaderBold: true,
-                    fontFamily: GroupSheetStyle.fontFamily, bandColors: GroupSheetStyle.bandColors,
-                    filterFromRow: GroupSheetStyle.headerRow, frozenRows: new.frozenRows,
-                    frozenColumns: new.frozenColumns, formattedGrid: sheet.gridSize)
-            }
             sheet.frozenRows = new.frozenRows
             sheet.frozenColumns = new.frozenColumns
-            if new.isStyled { sheet.headerFormat = .app }
+            if new.isStyled { sheet.takeAppStyle() }
             if let error = sheet.freezeError { throw error }
             copy.sheets.append(sheet)
         }
