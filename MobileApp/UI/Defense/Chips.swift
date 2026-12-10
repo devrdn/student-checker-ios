@@ -79,28 +79,66 @@ extension View {
     }
 }
 
-/// The score of one Asked Question: ten round chips 1–10 in a row that wraps. The same size as the Grade chips, with a
-/// lighter font; never below the 44 pt touch target.
+/// The largest a Grade or score chip gets at accessibility sizes: five still fit on a line of an iPhone.
+let largestChipSide: CGFloat = 60
+
+/// The score of one Asked Question, 1–10, one tap. Outlined rounded rectangles, so a row of scores never looks like
+/// the round, filled Defense Grade chips.
+///
+/// Up to the largest standard text size the ten cells share one line: each is a tenth of the row wide and the full
+/// 44 pt high, with no gap between their touch areas, while the drawn box inside is smaller. At accessibility sizes the
+/// cells wrap as squares no bigger than `largestChipSide`.
 struct ScoreChips: View {
     @Binding var score: Int?
-    @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 44
-    @ScaledMetric(relativeTo: .body) private var stylePadding: CGFloat = 14
-    private var content: CGFloat { max(diameter - stylePadding, 0) }
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var boxHeight: CGFloat = 32
 
     var body: some View {
-        WrappingRow(spacing: 6) {
-            ForEach(1...10, id: \.self) { value in
-                Button { score = score == value ? nil : value } label: {
-                    Text("\(value)")
-                        .font(.callout)
-                        .monospacedDigit()
-                        .frame(width: content, height: content)
+        if typeSize.isAccessibilitySize {
+            let square = min(side, largestChipSide)
+            WrappingRow(spacing: 6) {
+                ForEach(1...10, id: \.self) { value in
+                    cell(value, boxHeight: square - 6)
+                        .frame(width: square, height: square)
                 }
-                .chip(isChosen: score == value, shape: .circle)
-                .accessibilityLabel("Score \(value)")
-                .accessibilityAddTraits(score == value ? .isSelected : [])
+            }
+        } else {
+            HStack(spacing: 0) {
+                ForEach(1...10, id: \.self) { value in
+                    cell(value, boxHeight: boxHeight)
+                        .frame(maxWidth: .infinity, minHeight: max(side, 44))
+                }
             }
         }
+    }
+
+    private func cell(_ value: Int, boxHeight: CGFloat) -> some View {
+        let isChosen = score == value
+        return Button { score = isChosen ? nil : value } label: {
+            Text("\(value)")
+                .font(.callout.weight(isChosen ? .bold : .regular))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .foregroundStyle(isChosen ? Color.white : Color.primary)
+                .frame(maxWidth: .infinity)
+                .frame(height: boxHeight)
+                .background {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(isChosen ? Color.accentColor : Color.clear)
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(isChosen ? Color.accentColor : Color.secondary, lineWidth: 1)
+                }
+                .padding(.horizontal, 2)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.rect)
+        }
+        .buttonStyle(RowButtonStyle())
+        .accessibilityLabel("Score \(value)")
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 

@@ -6,9 +6,12 @@ struct GradePicker: View {
     @Binding var grade: Int?
     @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 44
     /// The bordered button styles add their own padding around the label; the label is smaller by that much, so the
-    /// drawn chip is `diameter` (at least 44 pt, the touch target).
+    /// drawn chip is `diameter` (at least 44 pt, the touch target), capped at `largestChipSide` at accessibility sizes.
     @ScaledMetric(relativeTo: .body) private var stylePadding: CGFloat = 14
-    private var content: CGFloat { diameter - stylePadding }
+    private var content: CGFloat {
+        let side = min(diameter, largestChipSide)
+        return side - stylePadding * side / diameter
+    }
 
     var body: some View {
         WrappingRow(spacing: 8) {
@@ -24,6 +27,8 @@ struct GradePicker: View {
                 Button { grade = value } label: {
                     Text("\(value)")
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .frame(width: content, height: content)
                 }
                 .chip(isChosen: grade == value, shape: .circle)
