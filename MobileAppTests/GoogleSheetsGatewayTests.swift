@@ -235,6 +235,35 @@ import Testing
         #expect(query("ranges", of: requests[2]) == ["'Web development-21-1'"])
     }
 
+    @Test func readContentsFindsASheetTitledInAnotherCase() async throws {
+        // Google may resolve a range's sheet name ignoring case, as its formulas do, and answers with the real title.
+        transport.enqueue(json: #"""
+        {"sheets":[{"properties":\#(Self.properties("Algorithms-21-1", id: 5)),
+          "data":[{"rowData":[{"values":[{"userEnteredValue":{"stringValue":"ID"}}]}]}]}]}
+        """#)
+
+        let contents = try await makeGateway().readContents(sheets: ["algorithms-21-1"], in: spreadsheet)
+
+        #expect(contents == [[[.text("ID")]]])
+        #expect(transport.requests.count == 1)
+    }
+
+    @Test func batchOnATitleInAnotherCaseGoesToThatSheet() async throws {
+        let gateway = makeGateway()
+        transport.enqueue(json: #"""
+        {"sheets":[{"properties":\#(Self.properties("Algorithms-21-1", id: 5, rows: 2, columns: 3)),"data":[{}]}]}
+        """#)
+        _ = try await gateway.readContents(sheets: ["algorithms-21-1"], in: spreadsheet)
+        transport.enqueue(json: "{}")
+
+        try await gateway.batchUpdate([.writeRow([.text("x")], row: 1, sheet: "algorithms-21-1")], in: spreadsheet)
+
+        // No metadata request: the read put the sheet in the map under its own title.
+        let requests = transport.requests
+        try #require(requests.count == 2)
+        #expect(try updatedSheetIDs(requests[1]) == [5])
+    }
+
     @Test func readContentsOfOnlyMissingSheetsSkipsTheReRead() async throws {
         transport.enqueue(status: 400, json: Self.errorJSON(400, "INVALID_ARGUMENT", "Unable to parse range: 'Gone'"))
         transport.enqueue(json: Self.infoJSON(sheets: ["Summary"]))

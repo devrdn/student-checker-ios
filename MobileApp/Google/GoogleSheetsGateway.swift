@@ -157,10 +157,11 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
 
     @concurrent func batchUpdate(_ changes: [SheetChange], in spreadsheet: SpreadsheetID) async throws {
         guard !changes.isEmpty else { return }
-        let titles = changes.map(SheetsRequests.title(of:))
-        let known = knownSheets(in: spreadsheet)
-        if titles.contains(where: { known[$0] == nil }) {
+        let asked = changes.map(SheetsRequests.title(of:))
+        var titles = Self.resolved(asked, in: knownSheets(in: spreadsheet))
+        if titles.contains(where: { knownSheets(in: spreadsheet)[$0] == nil }) {
             _ = try await info(of: spreadsheet)
+            titles = Self.resolved(asked, in: knownSheets(in: spreadsheet))
         }
         var batch = try SheetsRequests.batch(changes, titles: titles, grids: knownSheets(in: spreadsheet))
         do {
@@ -169,6 +170,7 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
             // The map may be out of date: the teacher deleted, re-made or resized a sheet. Ask Google once more.
             forgetSheets(in: spreadsheet)
             _ = try await info(of: spreadsheet)
+            titles = Self.resolved(asked, in: knownSheets(in: spreadsheet))
             batch = try SheetsRequests.batch(changes, titles: titles, grids: knownSheets(in: spreadsheet))
             do {
                 try await post(batch.requests, to: spreadsheet)
@@ -225,14 +227,17 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
         let response: SheetsJSON.Spreadsheet = try await get(spreadsheet, query: ranges.map { ("ranges", $0) } + [("fields", fields)])
         let sheets = response.sheets ?? []
         remember(sheets, in: spreadsheet, listsEverySheet: false)
-        // Google lists the sheets in the spreadsheet's order, each with one grid per range asked of it, in order.
+        // Google lists the sheets in the spreadsheet's order, each with one grid per range asked of it, in order. It
+        // may resolve a range's sheet name ignoring case and answer with the sheet's own title; titles are unique
+        // ignoring case, so that sheet is the one asked for.
         var gridsTaken: [String: Int] = [:]
         return try titles.map { title in
-            guard let sheet = sheets.first(where: { $0.properties.title == title }) else {
+            guard let sheet = sheets.first(where: { $0.properties.title == title })
+                    ?? sheets.first(where: { Self.isSameTitle($0.properties.title, title) }) else {
                 throw GatewayError.sheetNotFound(title)
             }
-            let index = gridsTaken[title, default: 0]
-            gridsTaken[title] = index + 1
+            let index = gridsTaken[sheet.properties.title, default: 0]
+            gridsTaken[sheet.properties.title] = index + 1
             let grids = sheet.data ?? []
             let rows = index < grids.count ? grids[index].rowData ?? [] : []
             return rows.map { $0.values ?? [] }
@@ -284,6 +289,19 @@ nonisolated final class GoogleSheetsGateway: SubjectSpreadsheetGateway, Sendable
                 grids[change.title] = grids[change.title] == change.before ? change.after : nil
             }
             map[spreadsheet] = grids
+        }
+    }
+
+    /// Sheets compares titles ignoring case, and never holds two that differ only in case.
+    private static func isSameTitle(_ first: String, _ second: String) -> Bool {
+        first.caseInsensitiveCompare(second) == .orderedSame
+    }
+
+    /// Each title as the sheet map knows it: itself when known, else the known title equal to it ignoring case (a
+    /// change planned on a sheet a read found under another case), else itself.
+    private static func resolved(_ titles: [String], in known: [String: SheetGrid]) -> [String] {
+        titles.map { title in
+            known[title] != nil ? title : known.keys.first { isSameTitle($0, title) } ?? title
         }
     }
 
