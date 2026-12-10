@@ -26,17 +26,21 @@ enum UITestSeed {
     /// One connected Subject "Web development" with Students Ivanova Anna (21-1, 21-1/1) and Petrov Ivan (21-1),
     /// Labs "Lab 1" and "Lab 2", and the Prepared Question "What does a PHP session store?" on both Labs. The rows are
     /// typed into the fake spreadsheet as the teacher would, then pulled.
-    static func seed(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet) async throws {
+    /// With `moreLabs` (launch argument `-UITestMoreLabs`, for screenshots of a fuller roster) the Works sheet also
+    /// lists "Lab 3", "Lab 6", "Lab 7 REST" and "Lab 8".
+    static func seed(_ session: TeacherSession, sheets: InMemorySubjectSpreadsheet, moreLabs: Bool = false) async throws {
         let subject = try session.createSubject(name: "Web development")
         try await session.connectToNewSpreadsheet(subjectID: subject.id)
         guard let spreadsheet = session.subjects.first(where: { $0.id == subject.id })?.connection?.spreadsheetID else {
             throw TeacherSessionError.notConnected
         }
+        let more: [(SheetKind, [String])] = moreLabs ? ["Lab 3", "Lab 6", "Lab 7 REST", "Lab 8"].map { (.works, ["", $0, "Lab"]) } : []
         let rows: [(SheetKind, [String])] = [
             (.students, ["", "Ivanova Anna", "21-1", "21-1/1"]),
             (.students, ["", "Petrov Ivan", "21-1"]),
             (.works, ["", "Lab 1", "Lab"]),
             (.works, ["", "Lab 2", "Lab"]),
+        ] + more + [
             (.questions, ["", "Lab 1", "What does a PHP session store?"]),
             (.questions, ["", "Lab 2", "What does a PHP session store?"]),
         ]

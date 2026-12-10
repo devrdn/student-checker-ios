@@ -3,10 +3,16 @@ import SwiftUI
 /// One Work in a roster row: its name over the latest Defense's value, as the Summary cell shows it. A Grade sits in
 /// a filled capsule, a share of answers or a score is plain, "—" means not defended yet, and a small "×2" counts the
 /// attempts. Tapping it starts a new Defense of the Student on the Work. Content, not a floating control: no glass.
+///
+/// Every chip of a roster has the same width (`sharedWidth`, laid out by `WrappingRow`), so each Work stays in its own
+/// column from row to row.
 struct WorkChip: View {
     let mark: WorkMark
     let action: () -> Void
     @ScaledMetric(relativeTo: .body) private var minSide: CGFloat = 44
+
+    /// The space on each side of the chip's text.
+    static let horizontalPadding: CGFloat = 10
 
     init(mark: WorkMark, action: @escaping () -> Void) {
         self.mark = mark
@@ -16,10 +22,13 @@ struct WorkChip: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 2) {
+                // The name decides where the Defense goes: primary text, readable at arm's length. Regular weight, so
+                // the bold value still leads.
                 Text(mark.work.name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .font(Self.nameFont)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
                     .minimumScaleFactor(0.8)
                 HStack(spacing: 3) {
                     value
@@ -30,12 +39,11 @@ struct WorkChip: View {
                     }
                 }
                 .lineLimit(1)
-                // The value is what the chip is for: it keeps its full width; the name scales down first.
-                .fixedSize()
+                .minimumScaleFactor(0.7)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Self.horizontalPadding)
             .padding(.vertical, 6)
-            .frame(minWidth: minSide, minHeight: minSide)
+            .frame(maxWidth: .infinity, minHeight: minSide, maxHeight: .infinity)
             .background(.fill.tertiary, in: .rect(cornerRadius: 10))
             .contentShape(.rect(cornerRadius: 10))
         }
@@ -61,10 +69,21 @@ struct WorkChip: View {
             GradeBadge(grade: value)
         case let value?:
             Text(value)
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
+                .font(Self.valueFont)
                 .foregroundStyle(.primary)
         }
+    }
+
+    static let nameFont = Font.footnote
+    /// The widest value a chip is laid out for ("10/10", or a Grade with "×2"); a wider one scales down.
+    static let widestValue = "10/10"
+    static let valueFont = Font.subheadline.weight(.semibold).monospacedDigit()
+
+    /// The one width every chip of a roster takes: the widest name (or value) at the current text size and its
+    /// padding, never below `minimum` (the touch target, and five chips a line on an iPhone at the default size) and
+    /// never above `maximum` (a long name wraps or scales inside it instead of widening every chip).
+    static func sharedWidth(widestContent: CGFloat, padding: CGFloat, minimum: CGFloat, maximum: CGFloat) -> CGFloat {
+        min(max((widestContent + 2 * padding).rounded(.up), minimum), maximum)
     }
 
     /// What VoiceOver reads: the Work, what the value means, and the latest attempt's number.

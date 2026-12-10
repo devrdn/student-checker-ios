@@ -66,7 +66,7 @@ final class AppModel {
             }
             Task {
                 do {
-                    try await UITestSeed.seed(session, sheets: uiTestSheets)
+                    try await UITestSeed.seed(session, sheets: uiTestSheets, moreLabs: arguments.contains("-UITestMoreLabs"))
                     if screen == .emptySubject || screen == .studentNoWorks { try await UITestSeed.seedEmptySubject(session) }
                     if screen == .studentNoWorks { try await UITestSeed.seedStudentWithoutWorks(session) }
                     // Offline before the Defenses are recorded, so they stay pending.

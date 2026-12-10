@@ -7,6 +7,8 @@ struct RosterRowView: View {
     let openStudent: () -> Void
     let openWork: (Work) -> Void
     let removeStudent: () -> Void
+    /// The one width of every chip in the roster (`WorkChip.sharedWidth`); nil lets each chip take its own.
+    var chipWidth: CGFloat? = nil
     @ScaledMetric(relativeTo: .body) private var minHeight: CGFloat = 44
 
     var body: some View {
@@ -36,7 +38,7 @@ struct RosterRowView: View {
             .accessibilityLabel(Text(verbatim: row.student.fullName))
             .accessibilityValue(row.hasPendingChanges ? Text("Waiting to sync") : Text(verbatim: ""))
             .accessibilityHint("Opens the Student")
-            WrappingRow(spacing: 8) {
+            WrappingRow(spacing: 8, itemWidth: chipWidth) {
                 ForEach(row.marks) { mark in
                     WorkChip(mark: mark) { openWork(mark.work) }
                 }

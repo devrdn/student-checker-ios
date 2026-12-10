@@ -145,4 +145,15 @@ struct ScreenHelperTests {
         #expect(StudentView.visibleSections([empty, done], isStudentListed: true) == [empty, done])
         #expect(StudentView.visibleSections([empty], isStudentListed: false).isEmpty)
     }
+
+    // MARK: Chips share one width
+
+    @Test func chipsTakeTheWidestNameWithinLimits() {
+        // Narrow names: the minimum, so short Lab names still make a 44 pt target and line up.
+        #expect(WorkChip.sharedWidth(widestContent: 20, padding: 8, minimum: 56, maximum: 120) == 56)
+        // The widest name and its padding.
+        #expect(WorkChip.sharedWidth(widestContent: 70.2, padding: 8, minimum: 56, maximum: 120) == 87)
+        // A very long name does not widen every chip past the limit; it wraps or scales inside it.
+        #expect(WorkChip.sharedWidth(widestContent: 300, padding: 8, minimum: 56, maximum: 120) == 120)
+    }
 }

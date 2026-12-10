@@ -1,9 +1,14 @@
 import SwiftUI
 
 /// Lays its views out left to right, starting a new line when the next one does not fit. A view wider than the row
-/// on its own gets the row's width, so nothing reaches past the edge.
+/// on its own is asked to fit the row's width (a view that insists on its own width keeps it).
+///
+/// With `itemWidth`, the views form a grid: as many even columns of at least that width as fit (two at the least, so
+/// at the largest text sizes two still sit side by side), and the views of a line share its height. Rows of the same
+/// width get the same columns, so the views line up from row to row.
 struct WrappingRow: Layout {
     var spacing: CGFloat
+    var itemWidth: CGFloat? = nil
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let frames = frames(for: subviews, width: proposal.width ?? .infinity)
@@ -19,23 +24,45 @@ struct WrappingRow: Layout {
     }
 
     private func frames(for subviews: Subviews, width: CGFloat) -> [CGRect] {
+        let sharedWidth = itemWidth.map { gridColumnWidth(item: $0, row: width) }
         var frames: [CGRect] = []
         var origin = CGPoint.zero
         var lineHeight: CGFloat = 0
+        var lineStart = 0
+        /// In a grid, the views of the finished line all take its height.
+        func closeLine() {
+            guard sharedWidth != nil else { return }
+            for index in lineStart..<frames.count { frames[index].size.height = lineHeight }
+        }
         for subview in subviews {
-            var size = subview.sizeThatFits(.unspecified)
-            if size.width > width {
-                size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            var size: CGSize
+            if let sharedWidth {
+                size = CGSize(width: sharedWidth, height: subview.sizeThatFits(ProposedViewSize(width: sharedWidth, height: nil)).height)
+            } else {
+                size = subview.sizeThatFits(.unspecified)
+                if size.width > width {
+                    size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+                }
             }
             if origin.x > 0, origin.x + size.width > width {
+                closeLine()
                 origin = CGPoint(x: 0, y: origin.y + lineHeight + spacing)
                 lineHeight = 0
+                lineStart = frames.count
             }
             frames.append(CGRect(origin: origin, size: size))
             origin.x += size.width + spacing
             lineHeight = max(lineHeight, size.height)
         }
+        closeLine()
         return frames
+    }
+
+    /// As many columns of at least `item` as the row holds (two at the least), widened to fill the row evenly.
+    private func gridColumnWidth(item: CGFloat, row: CGFloat) -> CGFloat {
+        guard row.isFinite, row > 0 else { return item }
+        let columns = max(((row + spacing) / (item + spacing)).rounded(.down), 2)
+        return max((row - (columns - 1) * spacing) / columns, 0)
     }
 }
 

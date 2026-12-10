@@ -26,6 +26,10 @@ struct SubjectView: View {
     @State private var isImporting = false
     @State private var isAddingWork = false
     @State private var studentToRemove: Student?
+    /// The widest Work name (or chip value) at the current text size, measured off screen.
+    @State private var widestChipContent: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var chipMinimum: CGFloat = 56
+    @ScaledMetric(relativeTo: .body) private var chipMaximum: CGFloat = 120
 
     init(model: AppModel, session: TeacherSession, subjectID: UUID) {
         self.model = model
@@ -94,7 +98,10 @@ struct SubjectView: View {
         let choice = currentGroup(among: choices)
         let rows = session.roster(subjectID: subjectID, choice: choice, query: query)
         let hasStudents = !session.students(subjectID: subjectID).isEmpty
-        let hasWorks = !session.works(subjectID: subjectID).isEmpty
+        let works = session.works(subjectID: subjectID)
+        let hasWorks = !works.isEmpty
+        let chipWidth = WorkChip.sharedWidth(widestContent: widestChipContent, padding: WorkChip.horizontalPadding,
+                                             minimum: chipMinimum, maximum: chipMaximum)
         return List {
             if let banner = bannerError {
                 Section {
@@ -115,7 +122,8 @@ struct SubjectView: View {
                                 isSearchFocused = false
                                 editor = EditorRequest(mode: .new(studentID: row.student.id, workID: $0.id))
                             },
-                            removeStudent: { studentToRemove = row.student }
+                            removeStudent: { studentToRemove = row.student },
+                            chipWidth: chipWidth
                         )
                     }
                     if rows.isEmpty, !query.isEmpty {
@@ -137,6 +145,7 @@ struct SubjectView: View {
                 }
             }
         }
+        .background { chipContentMeasure(works) }
         .searchable(text: $query, isPresented: $isSearching, prompt: Text("Search Students"))
         .searchFocused($isSearchFocused)
         .refreshable {
@@ -151,6 +160,20 @@ struct SubjectView: View {
                 chosenGroup = RosterGroupMemory().choice(subjectID: subjectID, among: choices)
             }
         }
+    }
+
+    /// Every Work name and the widest value, drawn invisibly in the chip's fonts to find the widest at the current text
+    /// size: the width all chips share.
+    private func chipContentMeasure(_ works: [Work]) -> some View {
+        ZStack {
+            ForEach(works) { work in
+                Text(work.name).font(WorkChip.nameFont).fixedSize()
+            }
+            Text(verbatim: WorkChip.widestValue).font(WorkChip.valueFont).fixedSize()
+        }
+        .hidden()
+        .accessibilityHidden(true)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { widestChipContent = $0 }
     }
 
     /// The chosen Group while it still has Students; otherwise the first, until `onChange` reads the remembered one.
